@@ -42,6 +42,7 @@ import {
 } from '@/lib/broadcast';
 import {
   formatChannelOptionLabel,
+  getBroadcastChannelAccessKey,
   getAllowedBroadcastChannelsForUser,
   getChannelNamingConventionHelp
 } from '@/lib/channel';
@@ -442,7 +443,16 @@ export default function Tournament() {
           : [],
     [bracketRounds, currentTournament?.status, remainingMatches]
   );
-  const allowedBroadcastChannels = useMemo(() => getAllowedBroadcastChannelsForUser(currentUser), [currentUser]);
+  const broadcastChannelAccessKey = getBroadcastChannelAccessKey(currentUser);
+  const allowedBroadcastChannels = useMemo(
+    () => {
+      const user = getCurrentUser();
+      return getBroadcastChannelAccessKey(user) === broadcastChannelAccessKey
+        ? getAllowedBroadcastChannelsForUser(user)
+        : [];
+    },
+    [broadcastChannelAccessKey]
+  );
   const channelNamingConventionHelp = useMemo(() => getChannelNamingConventionHelp(), []);
   useEffect(() => {
     if (carouselMatches.length === 0) {

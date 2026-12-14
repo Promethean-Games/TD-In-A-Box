@@ -16,6 +16,12 @@ export interface ChannelRecord {
   tier?: 'BASIC' | 'PRO' | 'PRO_PLUS' | 'VENUE';
 }
 
+export function getBroadcastChannelAccessKey(
+  user: Pick<AppUser, 'id' | 'role' | 'tier' | 'tdProfileId' | 'venueIds'>
+): string {
+  return JSON.stringify([user.id, user.role, user.tier, user.tdProfileId ?? '', user.venueIds]);
+}
+
 export interface EventChannelLink {
   eventId: string;
   channelId: string;
