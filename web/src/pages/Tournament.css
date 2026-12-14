@@ -1794,7 +1794,6 @@
   pointer-events: none;
 }
 
-.broadcast-preview-overlay__meta,
 .broadcast-preview-overlay__players,
 .broadcast-preview-overlay__players > div {
   display: flex;
@@ -1803,7 +1802,6 @@
   gap: 10px;
 }
 
-.broadcast-preview-overlay__meta,
 .broadcast-preview-overlay > span,
 .broadcast-preview-overlay small {
   color: rgba(235, 244, 250, 0.78);
@@ -2762,6 +2760,12 @@
   color: rgba(255, 255, 255, 0.65);
 }
 
+.camera-pairing-code .small-action-btn.active {
+  border-color: rgba(91, 220, 167, 0.5);
+  background: rgba(35, 191, 127, 0.16);
+  color: #abf6d4;
+}
+
 .camera-action-row {
   display: inline-flex;
   gap: 6px;
@@ -2846,31 +2850,22 @@
   width: 100%;
 }
 
-.camera-table-map-list {
-  display: grid;
-  gap: 8px;
-  margin-top: 6px;
+.camera-broadcast-source {
+  margin: 8px 0;
 }
 
-.camera-table-map-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
+.camera-inline-table-map {
+  margin: 4px 0;
+  gap: 3px;
 }
 
-.camera-table-map-row span {
-  font-size: 0.82rem;
-  color: rgba(255, 255, 255, 0.84);
+.camera-inline-table-map span {
+  font-size: 0.74rem;
+  color: rgba(255, 255, 255, 0.78);
 }
 
-.camera-table-map-row select {
-  min-width: 120px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  color: white;
-  padding: 6px 8px;
+.camera-inline-table-map select {
+  max-width: 190px;
 }
 
 .broadcast-modal-backdrop {

@@ -432,10 +432,6 @@ export default function TdtvViewer() {
                 <BroadcastLowerThird frame={activeOverlay} />
               ) : activeOverlay ? (
                 <>
-                  <div className="overlay-slot-meta">
-                    <span className="overlay-slot-label">{activeOverlay.label}</span>
-                    <span className="overlay-slot-duration">{activeOverlay.durationSeconds}s</span>
-                  </div>
                   {activeOverlay.logoDataUrl ? (
                     <div className="loop-sponsor-lockup">
                       <img src={activeOverlay.logoDataUrl} alt={`${activeOverlay.title} logo`} />

@@ -208,9 +208,6 @@ export default function Tournament() {
   const [previewOverlayIndex, setPreviewOverlayIndex] = useState(0);
   const [networkCameraName, setNetworkCameraName] = useState('Network Camera');
   const [networkCameraUrl, setNetworkCameraUrl] = useState('');
-  const [pendingCameraTable, setPendingCameraTable] = useState(1);
-  const [pendingCameraAssignmentId, setPendingCameraAssignmentId] = useState<string | null>(null);
-  const [isTableAssignModalOpen, setIsTableAssignModalOpen] = useState(false);
   const [isGoLiveConfirmOpen, setIsGoLiveConfirmOpen] = useState(false);
   const [sponsorConfirmChecked, setSponsorConfirmChecked] = useState(false);
   const [tosConfirmChecked, setTosConfirmChecked] = useState(false);
@@ -695,19 +692,6 @@ export default function Tournament() {
     allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
     allowedBroadcastChannels[0] ??
     null;
-  const cameraDiagnostics = useMemo(() => {
-    const items: string[] = [
-      `Mode: ${cameraInputMode}`,
-      `Source: ${selectedCameraSource?.name ?? 'none selected'}`,
-      `Source type: ${selectedCameraSource?.type ?? 'none'}`,
-      `Browser camera API: ${typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia ? 'available' : 'unavailable'}`,
-      `Network URL: ${cameraInputMode === 'NETWORK' ? (networkCameraUrl.trim() || '(empty)') : 'N/A'}`,
-      `Active preview stream: ${activePreviewStream ? 'present' : 'not attached'}`,
-      `Preview state: ${cameraConnectionState}`
-    ];
-    if (cameraError) items.push(`Last error: ${cameraError}`);
-    return items;
-  }, [activePreviewStream, cameraConnectionState, cameraError, cameraInputMode, networkCameraUrl, selectedCameraSource]);
   const activeCameraTable =
     selectedCameraSource && broadcastConfig.cameraTableMap
       ? broadcastConfig.cameraTableMap[selectedCameraSource.id] ?? null
@@ -1358,6 +1342,17 @@ export default function Tournament() {
     }));
   };
 
+  const assignCameraToDefaultTable = (cameraId: string) => {
+    updateBroadcastConfig((current) =>
+      current.cameraTableMap?.[cameraId]
+        ? current
+        : {
+            ...current,
+            cameraTableMap: { ...(current.cameraTableMap ?? {}), [cameraId]: 1 }
+          }
+    );
+  };
+
   const markCameraConnected = (cameraId: string, selectCamera = true) => {
     updateBroadcastConfig((current) => {
       const connected = new Set(current.connectedCameraIds ?? []);
@@ -1370,13 +1365,6 @@ export default function Tournament() {
     });
   };
 
-  const openTableAssignmentPrompt = (cameraId: string) => {
-    const existingTable = broadcastConfig.cameraTableMap?.[cameraId] ?? 1;
-    setPendingCameraAssignmentId(cameraId);
-    setPendingCameraTable(Math.max(1, Math.min(totalTables, existingTable)));
-    setIsTableAssignModalOpen(true);
-  };
-
   const registerConnectedRemoteCamera = () => {
     setCameraPairStatus('Paired and streaming.');
     setCameraConnectionState('CONNECTED');
@@ -1385,7 +1373,7 @@ export default function Tournament() {
 
     remoteCameraRegisteredRef.current = true;
     markCameraConnected('remote-phone');
-    openTableAssignmentPrompt('remote-phone');
+    assignCameraToDefaultTable('remote-phone');
   };
 
   useEffect(() => {
@@ -1431,9 +1419,9 @@ export default function Tournament() {
         ]
       }));
       markCameraConnected(session.cameraId, session.cameraId === selectedPhoneCameraIdRef.current);
+      assignCameraToDefaultTable(session.cameraId);
       if (!wasAlreadyRegistered) {
-        openTableAssignmentPrompt(session.cameraId);
-        setCameraStatusNote(`Phone camera ${Number(session.cameraId.replace('remote-phone-', '')) || 1} connected. Assign it to a table.`);
+        setCameraStatusNote(`Phone camera ${Number(session.cameraId.replace('remote-phone-', '')) || 1} connected. Choose its table below.`);
       }
     });
     };
@@ -1521,6 +1509,33 @@ export default function Tournament() {
     updateBroadcastConfig((current) => ({ ...current, cameraId }));
   };
 
+  const handleSelectBroadcastCamera = (cameraId: string) => {
+    const source = connectedCameraSources.find((camera) => camera.id === cameraId);
+    if (!source) return;
+
+    updateBroadcastConfig((current) => ({ ...current, cameraId }));
+    setCameraConnectionState('DISCONNECTED');
+    setCameraError(null);
+    if (cameraId.startsWith('remote-phone-')) {
+      setCameraInputMode('QR');
+      handleSelectPhoneCamera(cameraId);
+      setCameraStatusNote(`${source.name} selected for the broadcast.`);
+      return;
+    }
+
+    setCameraSourceId(cameraId);
+    if (source.type === 'NETWORK') {
+      const networkSource = broadcastConfig.cameraList.find((camera) => camera.id === cameraId);
+      if (!networkSource) return;
+      setNetworkCameraName(networkSource.name);
+      setNetworkCameraUrl(networkSource.streamUrl ?? '');
+      setCameraInputMode('NETWORK');
+    } else {
+      setCameraInputMode('USB');
+    }
+    setCameraStatusNote(`${source.name} selected for the broadcast.`);
+  };
+
   const handleCopyPairLink = async () => {
     if (!cameraPairUrl || !navigator.clipboard?.writeText) return;
     try {
@@ -1529,14 +1544,6 @@ export default function Tournament() {
     } catch {
       setCameraPairStatus('Copy failed. Share the pair code and scan the QR instead.');
     }
-  };
-
-  const handleConfirmTableAssignment = () => {
-    if (!pendingCameraAssignmentId) return;
-    assignCameraToTable(pendingCameraAssignmentId, pendingCameraTable);
-    setPendingCameraAssignmentId(null);
-    setIsTableAssignModalOpen(false);
-    setCameraStatusNote(`Camera mapped to Table ${pendingCameraTable}.`);
   };
 
   const stopActiveCameraStream = () => {
@@ -2433,7 +2440,7 @@ export default function Tournament() {
         cameraId: selectedCameraSource.id
       }));
       markCameraConnected(selectedCameraSource.id);
-      openTableAssignmentPrompt(selectedCameraSource.id);
+      assignCameraToDefaultTable(selectedCameraSource.id);
       setCameraConnectionState('CONNECTED');
       setCameraStatusNote(`Connected to ${selectedCameraSource.name}.`);
       if (cameraInputMode === 'USB') {
@@ -3309,10 +3316,6 @@ export default function Tournament() {
                         </div>
                       ) : previewVideoActive && activePreviewOverlay ? (
                         <div className="broadcast-preview-overlay" aria-live="polite">
-                          <div className="broadcast-preview-overlay__meta">
-                            <span>{activePreviewOverlay.label}</span>
-                            <span>{activePreviewOverlay.durationSeconds}s</span>
-                          </div>
                           {activePreviewOverlay.logoDataUrl ? (
                             <div className="broadcast-preview-overlay__logo">
                               <img src={activePreviewOverlay.logoDataUrl} alt={`${activePreviewOverlay.title} logo`} />
@@ -3383,6 +3386,26 @@ export default function Tournament() {
                           Output {broadcastConfig.streamStatus === 'LIVE' ? 'live' : 'standby'}
                         </div>
                       </div>
+                      {connectedCameraSources.length > 0 ? (
+                        <label className="control-group camera-broadcast-source">
+                          <span>On-air camera</span>
+                          <select
+                            value={
+                              connectedCameraSources.some((camera) => camera.id === broadcastConfig.cameraId)
+                                ? broadcastConfig.cameraId
+                                : connectedCameraSources[0].id
+                            }
+                            onChange={(event) => handleSelectBroadcastCamera(event.target.value)}
+                          >
+                            {connectedCameraSources.map((camera) => (
+                              <option key={`on-air-${camera.id}`} value={camera.id}>
+                                {camera.name}{camera.type === 'NETWORK' ? ' • Network' : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <small>Switch the broadcast output between connected cameras.</small>
+                        </label>
+                      ) : null}
 
                       <div className="camera-control-deck">
                         <div className="camera-mode-grid" role="tablist" aria-label="Camera source type">
@@ -3454,6 +3477,19 @@ export default function Tournament() {
                                       <div className="camera-pairing-code">
                                         <b className="camera-pairing-camera-title">Phone Camera {cameraNumber}</b>
                                         <small>{session.status === 'connected' ? 'Connected and receiving video.' : session.error ?? `Scan this unique code to pair Camera ${cameraNumber}.`}</small>
+                                        <label className="control-group camera-inline-table-map">
+                                          <span>Table coverage</span>
+                                          <select
+                                            value={broadcastConfig.cameraTableMap?.[session.cameraId] ?? 1}
+                                            onChange={(event) => assignCameraToTable(session.cameraId, Number(event.target.value))}
+                                          >
+                                            {tableOptions.map((tableNumber) => (
+                                              <option key={`${session.cameraId}-table-${tableNumber}`} value={tableNumber}>
+                                                Table {tableNumber}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </label>
                                         <strong>{session.pairCode}</strong>
                                         <div className="camera-pairing-row">
                                           <button
@@ -3467,10 +3503,10 @@ export default function Tournament() {
                                           </button>
                                           <button
                                             type="button"
-                                            className="small-action-btn"
+                                            className={`small-action-btn ${broadcastConfig.cameraId === session.cameraId ? 'active' : ''}`}
                                             onClick={() => handleSelectPhoneCamera(session.cameraId)}
                                           >
-                                            {selectedPhoneCameraId === session.cameraId ? 'Selected preview' : 'Select preview'}
+                                            {broadcastConfig.cameraId === session.cameraId ? 'On-air camera' : 'Use for broadcast'}
                                           </button>
                                           <button type="button" className="small-action-btn" onClick={() => void stopRemotePhoneCameraSession(session.cameraId)}>
                                             Disconnect
@@ -3487,18 +3523,6 @@ export default function Tournament() {
                                 <small>Generate a separate QR code for each phone. Each feed is identified independently and can be assigned to its own table.</small>
                               </div>
                             )}
-                            {phoneCameraSessions.some((session) => session.status === 'connected') ? (
-                              <label className="control-group">
-                                <span>Preview and broadcast phone feed</span>
-                                <select value={selectedPhoneCameraId} onChange={(event) => handleSelectPhoneCamera(event.target.value)}>
-                                  {phoneCameraSessions.filter((session) => session.stream).map((session) => (
-                                    <option key={session.cameraId} value={session.cameraId}>
-                                      Phone Camera {Number(session.cameraId.replace('remote-phone-', '')) || 1}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            ) : null}
                           </div>
                         )}
 
@@ -3565,22 +3589,24 @@ export default function Tournament() {
                           </>
                         )}
 
-                        <label className="control-group">
-                          <span>Selected camera table mapping</span>
-                          <select
-                            value={activeCameraTable ?? 1}
-                            onChange={(event) => {
-                              if (!selectedCameraSource) return;
-                              assignCameraToTable(selectedCameraSource.id, Number(event.target.value));
-                            }}
-                          >
-                            {tableOptions.map((tableNumber) => (
-                              <option key={`active-map-${tableNumber}`} value={tableNumber}>
-                                Table {tableNumber}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                        {cameraInputMode !== 'QR' ? (
+                          <label className="control-group">
+                            <span>Table coverage</span>
+                            <select
+                              value={activeCameraTable ?? 1}
+                              onChange={(event) => {
+                                if (!selectedCameraSource) return;
+                                assignCameraToTable(selectedCameraSource.id, Number(event.target.value));
+                              }}
+                            >
+                              {tableOptions.map((tableNumber) => (
+                                <option key={`active-map-${tableNumber}`} value={tableNumber}>
+                                  Table {tableNumber}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : null}
 
                         <div className="camera-connect-row">
                           <button
@@ -3614,42 +3640,8 @@ export default function Tournament() {
                       </div>
 
                       <div className="camera-preview-shell">
-                        <div className="camera-preview-stage">
-                          <strong>Connected camera-to-table map</strong>
-                          {mappedConnectedCameraIds.length === 0 ? (
-                            <span>No connected feeds mapped to a table yet.</span>
-                          ) : (
-                            <div className="camera-table-map-list">
-                              {connectedCameraSources
-                                .filter((camera) => Number(broadcastConfig.cameraTableMap?.[camera.id] ?? 0) > 0)
-                                .map((camera) => (
-                                  <label key={`camera-map-${camera.id}`} className="camera-table-map-row">
-                                    <span>{camera.name}</span>
-                                    <select
-                                      value={broadcastConfig.cameraTableMap?.[camera.id] ?? 1}
-                                      onChange={(event) => assignCameraToTable(camera.id, Number(event.target.value))}
-                                    >
-                                      {tableOptions.map((tableNumber) => (
-                                        <option key={`camera-${camera.id}-table-${tableNumber}`} value={tableNumber}>
-                                          Table {tableNumber}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </label>
-                                ))}
-                            </div>
-                          )}
-                        </div>
                         <span className="camera-status-note">{cameraStatusNote}</span>
                         {cameraError && <span className="camera-status-error">{cameraError}</span>}
-                        <div className="camera-debug-panel" aria-live="polite">
-                          <strong>Camera debug</strong>
-                          <ul>
-                            {cameraDiagnostics.map((item) => (
-                              <li key={item}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
                         {!canUseNetworkCamera && canUseQrCamera && (
                           <span className="camera-status-note">
                             QR phone pairing and USB camera input are included on Pro. Network camera sources unlock with Pro+, Venue, or Platform Admin access.
@@ -3848,7 +3840,7 @@ export default function Tournament() {
                     ) : (
                       <>
                         <div className="channel-convention-card">
-                          <strong>Channel naming map</strong>
+                          <strong>CHANNEL NAMING MAP</strong>
                           <ul>
                             {channelNamingConventionHelp.map((hint) => (
                               <li key={hint}>{hint}</li>
@@ -3862,7 +3854,7 @@ export default function Tournament() {
                         ) : (
                           <>
                             <label className="control-group">
-                              <span>Select eligible channel</span>
+                              <span>Choose broadcast channel</span>
                               <select
                                 value={broadcastConfig.channelId ?? ''}
                                 onChange={(event) => handleSelectChannel(event.target.value)}
@@ -3873,6 +3865,7 @@ export default function Tournament() {
                                   </option>
                                 ))}
                               </select>
+                              <small>Available selections follow the venue and TD channel ranges above. TDTV-000 is a lobby loop, not a user broadcast channel.</small>
                             </label>
                             <div className="channel-selection-brief">
                               <span>This tournament will occupy:</span>
@@ -3890,43 +3883,6 @@ export default function Tournament() {
                   </article>
                 </>
               )}
-            </div>
-          )}
-
-          {isTableAssignModalOpen && (
-            <div className="broadcast-modal-backdrop" role="dialog" aria-modal="true" aria-label="Camera table assignment">
-              <div className="broadcast-modal">
-                <h3>Assign camera coverage</h3>
-                <p>Select which table this camera is covering so overlays remain accurate.</p>
-                <label className="control-group">
-                  <span>Covered table</span>
-                  <select
-                    value={pendingCameraTable}
-                    onChange={(event) => setPendingCameraTable(Number(event.target.value))}
-                  >
-                    {tableOptions.map((tableNumber) => (
-                      <option key={`pending-table-${tableNumber}`} value={tableNumber}>
-                        Table {tableNumber}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="camera-route-row">
-                  <button type="button" className="primary-action" onClick={handleConfirmTableAssignment}>
-                    Save mapping
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-action"
-                    onClick={() => {
-                      setIsTableAssignModalOpen(false);
-                      setPendingCameraAssignmentId(null);
-                    }}
-                  >
-                    Later
-                  </button>
-                </div>
-              </div>
             </div>
           )}
 
