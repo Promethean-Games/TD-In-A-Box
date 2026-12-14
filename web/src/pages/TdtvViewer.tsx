@@ -48,6 +48,7 @@ export default function TdtvViewer() {
   const [isMuted, setIsMuted] = useState(true);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
   const [relayError, setRelayError] = useState<string | null>(null);
+  const [relayNotice, setRelayNotice] = useState<string | null>(null);
   const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
   const cameraTransitionTimerRef = useRef<number | null>(null);
   const sourceTrackIdRef = useRef('');
@@ -170,6 +171,7 @@ export default function TdtvViewer() {
     let retryTimer: number | null = null;
     setRelayStream(null);
     setRelayError(null);
+    setRelayNotice(null);
     if (relayRef.current) {
       const previousRelay = relayRef.current;
       relayRef.current = null;
@@ -181,11 +183,16 @@ export default function TdtvViewer() {
         const relay = await createViewerChannelRelay(channelKey, (stream) => {
           if (!cancelled) {
             setRelayStream(stream);
-            if (stream) setRelayError(null);
+            if (stream) {
+              setRelayError(null);
+              setRelayNotice(null);
+            }
           }
         }, (message) => {
           if (!cancelled) setRelayError(message);
-        }, triggerCameraTransition);
+        }, triggerCameraTransition, (message) => {
+          if (!cancelled) setRelayNotice(message);
+        });
         if (cancelled) {
           await relay.stop();
           return;
@@ -445,11 +452,19 @@ export default function TdtvViewer() {
             </div>
             {!isLobbyChannel && !isVideoReady ? (
               <div className="viewer-feed-status" role="status" aria-live="polite">
-                <strong>{relayError ? 'Live feed connection failed' : 'Waiting for live video'}</strong>
+                <strong>
+                  {relayError
+                    ? 'Live feed connection failed'
+                    : relayNotice
+                      ? 'Using fallback network configuration'
+                      : 'Waiting for live video'}
+                </strong>
                 <span>
-                  {relayError ?? (activePublication?.status === 'LIVE'
-                    ? 'The channel is live; establishing the video connection.'
-                    : 'No live video is available on this channel right now.')}
+                  {relayError ??
+                    relayNotice ??
+                    (activePublication?.status === 'LIVE'
+                      ? 'The channel is live; establishing the video connection.'
+                      : 'No live video is available on this channel right now.')}
                 </span>
               </div>
             ) : null}

@@ -151,11 +151,6 @@ export async function createHostChannelRelay(
       return;
     }
 
-    if (message.type === 'host-camera-transition') {
-      onCameraTransition?.();
-      return;
-    }
-
     const pendingSetup = pendingPeerSetupByViewerId.get(viewerId);
     if (pendingSetup) return;
 
@@ -297,14 +292,15 @@ export async function createViewerChannelRelay(
   channelId: string,
   onStream: (stream: MediaStream | null) => void,
   onError?: (message: string) => void,
-  onCameraTransition?: () => void
+  onCameraTransition?: () => void,
+  onDiagnostic?: (message: string) => void
 ): Promise<ViewerChannelRelay> {
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId));
   const viewerId = randomRelayId();
   let iceConfiguration: Awaited<ReturnType<typeof getTemporaryIceConfiguration>>;
   try {
     iceConfiguration = await getTemporaryIceConfiguration({
-      onDiagnostic: (message) => onError?.(message)
+      onDiagnostic
     });
   } catch (error) {
     await relayChannel.unsubscribe();
@@ -335,6 +331,9 @@ export async function createViewerChannelRelay(
 
   peer.onconnectionstatechange = () => {
     if (peer.connectionState !== 'failed' && peer.connectionState !== 'disconnected') return;
+    if (peer.connectionState === 'failed') {
+      onError?.('The live video connection failed. Check the network and TURN relay configuration.');
+    }
     onStream(null);
     hasReceivedOffer = false;
     remoteDescriptionTask = null;
@@ -385,6 +384,11 @@ export async function createViewerChannelRelay(
         pendingIceCandidates.length = 0;
         startReadyRetry();
       }
+      return;
+    }
+
+    if (message.type === 'host-camera-transition') {
+      onCameraTransition?.();
       return;
     }
 
