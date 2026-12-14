@@ -69,6 +69,7 @@ import {
 } from '@/lib/webrtcPairing';
 import { createHostChannelRelay, type HostChannelRelay } from '@/lib/liveRelay';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
+import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import { getAppRouteUrl } from '@/lib/appPaths';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getPairingAvailabilityError } from '@/lib/webrtcPairing';
@@ -3187,7 +3188,11 @@ export default function Tournament() {
                           </span>
                         </div>
                       ) : null}
-                      {previewVideoActive && activePreviewOverlay ? (
+                      {previewVideoActive && activePreviewOverlay?.kind === 'RACE' ? (
+                        <div className="broadcast-preview-overlay broadcast-preview-overlay--lower-third" aria-live="polite">
+                          <BroadcastLowerThird frame={activePreviewOverlay} />
+                        </div>
+                      ) : previewVideoActive && activePreviewOverlay ? (
                         <div className="broadcast-preview-overlay" aria-live="polite">
                           <div className="broadcast-preview-overlay__meta">
                             <span>{activePreviewOverlay.label}</span>
@@ -3204,7 +3209,7 @@ export default function Tournament() {
                               {activePreviewOverlay.players.map((player, index) => (
                                 <div key={`${activePreviewOverlay.id}-${player.id || index}`}>
                                   <span>{player.name}</span>
-                                  <b>{activePreviewOverlay.showScores ? player.score : `ID ${player.id.slice(0, 8) || 'pending'}`}</b>
+                                  {activePreviewOverlay.showScores ? <b>{player.score}</b> : null}
                                 </div>
                               ))}
                             </div>

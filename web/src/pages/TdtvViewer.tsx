@@ -11,6 +11,7 @@ import {
   TDTV_LOOP_CHANNEL_ID
 } from '@/lib/broadcast';
 import { createViewerChannelRelay, type ViewerChannelRelay } from '@/lib/liveRelay';
+import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './TdtvViewer.css';
 
@@ -411,7 +412,11 @@ export default function TdtvViewer() {
                 </span>
               </div>
             ) : null}
-            <div className={`player-overlay ${isVideoReady && !isLobbyChannel ? 'player-overlay--compact' : ''}`}>
+            <div
+              className={`player-overlay ${isVideoReady && !isLobbyChannel ? 'player-overlay--compact' : ''} ${
+                activeOverlay?.kind === 'RACE' ? 'player-overlay--race' : ''
+              }`}
+            >
               {isLobbyChannel ? (
                 <>
                   {activeLobbySlide?.logoDataUrl ? (
@@ -422,6 +427,8 @@ export default function TdtvViewer() {
                   <h1>{activeLobbySlide?.title ?? activeChannel.now}</h1>
                   <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
                 </>
+              ) : activeOverlay?.kind === 'RACE' ? (
+                <BroadcastLowerThird frame={activeOverlay} />
               ) : activeOverlay ? (
                 <>
                   <div className="overlay-slot-meta">
@@ -439,7 +446,7 @@ export default function TdtvViewer() {
                       {activeOverlay.players.map((player, index) => (
                         <div key={`${activeOverlay.id}-${player.id || index}`} className="overlay-race-player">
                           <strong>{player.name}</strong>
-                          <span>{activeOverlay.showScores ? player.score : `ID ${player.id.slice(0, 8) || 'pending'}`}</span>
+                          {activeOverlay.showScores ? <span>{player.score}</span> : null}
                         </div>
                       ))}
                     </div>

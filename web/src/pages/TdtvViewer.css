@@ -525,6 +525,18 @@
   backdrop-filter: blur(8px);
 }
 
+.player-overlay--race {
+  left: 3%;
+  right: 3%;
+  bottom: 76px;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
 .player-overlay--compact h1 {
   font-size: clamp(1.25rem, 3vw, 2rem);
 }
