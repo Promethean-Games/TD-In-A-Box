@@ -71,6 +71,14 @@ import {
 import { createHostChannelRelay, type HostChannelRelay } from '@/lib/liveRelay';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
+import {
+  createRemotePhoneCameraSession,
+  getRemotePhoneCameraSessions,
+  MAX_REMOTE_PHONE_CAMERAS,
+  subscribeToRemotePhoneCameraSessions,
+  stopRemotePhoneCameraSession,
+  type RemotePhoneCameraSession
+} from '@/lib/remoteCameraPairing';
 import { getAppRouteUrl } from '@/lib/appPaths';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getPairingAvailabilityError } from '@/lib/webrtcPairing';
@@ -188,6 +196,13 @@ export default function Tournament() {
   const [cameraPairCode, setCameraPairCode] = useState(() => broadcastHostSession.pairCode);
   const [cameraPairQrDataUrl, setCameraPairQrDataUrl] = useState('');
   const [cameraPairStatus, setCameraPairStatus] = useState('Not paired');
+  const [phoneCameraSessions, setPhoneCameraSessions] = useState<RemotePhoneCameraSession[]>(getRemotePhoneCameraSessions);
+  const [selectedPhoneCameraId, setSelectedPhoneCameraId] = useState(
+    () => getRemotePhoneCameraSessions()[0]?.cameraId ?? 'remote-phone-1'
+  );
+  const selectedPhoneCameraIdRef = useRef(selectedPhoneCameraId);
+  selectedPhoneCameraIdRef.current = selectedPhoneCameraId;
+  const [phonePairQrDataUrls, setPhonePairQrDataUrls] = useState<Record<string, string>>({});
   const [activePreviewStream, setActivePreviewStream] = useState<MediaStream | null>(() => broadcastHostSession.stream);
   const [previewVideoActive, setPreviewVideoActive] = useState(false);
   const [previewOverlayIndex, setPreviewOverlayIndex] = useState(0);
@@ -204,6 +219,8 @@ export default function Tournament() {
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const activeCameraStreamRef = useRef<MediaStream | null>(broadcastHostSession.stream);
   const remoteVideoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const registeredPhoneCameraIdsRef = useRef(new Set<string>());
+  const knownPhoneCameraIdsRef = useRef(new Set<string>());
   const pairSignalClientRef = useRef<PairSignalClient | null>(null);
   const pairPeerRef = useRef<RTCPeerConnection | null>(null);
   const activePairCodeRef = useRef<string>('');
@@ -266,7 +283,7 @@ export default function Tournament() {
   const handleSelectCameraInputMode = (nextMode: CameraInputMode) => {
     setCameraInputMode(nextMode);
     if (nextMode === 'QR') {
-      setCameraSourceId('remote-phone');
+      setCameraSourceId(selectedPhoneCameraId);
       return;
     }
     if (nextMode === 'USB') {
@@ -493,30 +510,7 @@ export default function Tournament() {
   }, [allowedBroadcastChannels]);
   useEffect(() => {
     if (cameraInputMode === 'QR') {
-      if (broadcastConfig.cameraId === 'remote-phone') {
-        if ((broadcastConfig.connectedCameraIds ?? []).includes('remote-phone') && activePreviewStream) {
-          setCameraConnectionState('CONNECTED');
-        } else if (cameraConnectionState !== 'DISCONNECTED') {
-          setCameraConnectionState('DISCONNECTED');
-        }
-        return;
-      }
-
-      const preferredCamera =
-        broadcastConfig.cameraList.find((camera) => camera.id === broadcastConfig.cameraId) ?? null;
-      if (preferredCamera?.type === 'NETWORK' && canUseNetworkCamera) {
-        setCameraInputMode('NETWORK');
-        setNetworkCameraName(preferredCamera.name);
-        setNetworkCameraUrl(preferredCamera.streamUrl ?? '');
-        setCameraSourceId(preferredCamera.id);
-        return;
-      }
-      if (preferredCamera && (preferredCamera.type === 'USB' || preferredCamera.type === 'OBS')) {
-        setCameraInputMode('USB');
-        setCameraSourceId(preferredCamera.id);
-        return;
-      }
-      if ((broadcastConfig.connectedCameraIds ?? []).includes('remote-phone') && activePreviewStream) {
+      if (phoneCameraSessions.some((session) => session.cameraId === selectedPhoneCameraId && session.stream)) {
         setCameraConnectionState('CONNECTED');
       } else if (cameraConnectionState !== 'DISCONNECTED') {
         setCameraConnectionState('DISCONNECTED');
@@ -574,7 +568,7 @@ export default function Tournament() {
     } else if (cameraConnectionState !== 'DISCONNECTED') {
       setCameraConnectionState('DISCONNECTED');
     }
-  }, [activePreviewStream, broadcastConfig.cameraId, broadcastConfig.cameraList, broadcastConfig.connectedCameraIds, cameraConnectionState, cameraInputMode, cameraSourceId, canUseNetworkCamera, canUseUsbCamera]);
+  }, [activePreviewStream, broadcastConfig.cameraId, broadcastConfig.cameraList, broadcastConfig.connectedCameraIds, cameraConnectionState, cameraInputMode, cameraSourceId, canUseNetworkCamera, canUseUsbCamera, phoneCameraSessions, selectedPhoneCameraId]);
   useEffect(() => {
     if (workflowTab !== 'BROADCAST' || !canUseUsbCamera || usbAndCaptureSources.length > 0) return;
     void syncCameraInventory();
@@ -605,6 +599,50 @@ export default function Tournament() {
       cancelled = true;
     };
   }, [cameraPairUrl]);
+  useEffect(() => {
+    let cancelled = false;
+    const qrEntries = phoneCameraSessions.map(async (session) => {
+      const url = getAppRouteUrl(`/camera-link/${session.pairCode}`);
+      const dataUrl = await QRCode.toDataURL(url, {
+        width: 220,
+        margin: 2,
+        color: { dark: '#020617', light: '#ffffff' }
+      });
+      return [session.cameraId, dataUrl] as const;
+    });
+    void Promise.all(qrEntries).then((entries) => {
+      if (!cancelled) setPhonePairQrDataUrls(Object.fromEntries(entries));
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        setCameraError(error instanceof Error ? `Unable to generate phone camera QR codes: ${error.message}` : 'Unable to generate phone camera QR codes.');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [phoneCameraSessions]);
+  const selectedCameraSource =
+    cameraInputMode === 'QR'
+      ? (() => {
+          const phoneCamera = phoneCameraSessions.find((session) => session.cameraId === selectedPhoneCameraId);
+          return {
+            id: selectedPhoneCameraId,
+            name: `Phone Camera ${Number(selectedPhoneCameraId.replace('remote-phone-', '')) || 1}`,
+            type: 'WIFI' as const,
+            connection: phoneCamera?.status === 'connected' ? 'Strong' as const : 'Medium' as const
+          };
+        })()
+      : cameraInputMode === 'NETWORK'
+        ? ({
+            id: `network:${networkCameraUrl || networkCameraName}`,
+            name: networkCameraName.trim() || 'Network Camera',
+            type: 'NETWORK',
+            connection: 'Medium',
+            streamUrl: networkCameraUrl.trim()
+          } as BroadcastCameraSource)
+        : usbAndCaptureSources.find((camera) => camera.id === cameraSourceId) ??
+          usbAndCaptureSources[0] ??
+          null;
   useEffect(() => {
     const video = previewVideoRef.current;
     if (!video) return;
@@ -657,25 +695,6 @@ export default function Tournament() {
     allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
     allowedBroadcastChannels[0] ??
     null;
-  const selectedCameraSource =
-    cameraInputMode === 'QR'
-      ? ({
-          id: 'remote-phone',
-          name: 'QR Paired Phone Camera',
-          type: 'WIFI',
-          connection: 'Strong'
-        } as BroadcastCameraSource)
-      : cameraInputMode === 'NETWORK'
-        ? ({
-            id: `network:${networkCameraUrl || networkCameraName}`,
-            name: networkCameraName.trim() || 'Network Camera',
-            type: 'NETWORK',
-            connection: 'Medium',
-            streamUrl: networkCameraUrl.trim()
-          } as BroadcastCameraSource)
-        : usbAndCaptureSources.find((camera) => camera.id === cameraSourceId) ??
-          usbAndCaptureSources[0] ??
-          null;
   const cameraDiagnostics = useMemo(() => {
     const items: string[] = [
       `Mode: ${cameraInputMode}`,
@@ -982,8 +1001,9 @@ export default function Tournament() {
   const canGoLive = broadcastReadinessChecklist.every((item) => item.ready);
   const connectedCameraSources = connectedCameraIds
     .map((cameraId) => {
-      if (cameraId === 'remote-phone') {
-        return { id: 'remote-phone', name: 'QR Paired Phone Camera', type: 'WIFI' as const };
+      if (cameraId.startsWith('remote-phone')) {
+        const index = Number(cameraId.replace('remote-phone-', '')) || 1;
+        return { id: cameraId, name: `Phone Camera ${index}`, type: 'WIFI' as const };
       }
       const found = broadcastConfig.cameraList.find((camera) => camera.id === cameraId);
       return found ? { id: found.id, name: found.name, type: found.type } : null;
@@ -1338,14 +1358,14 @@ export default function Tournament() {
     }));
   };
 
-  const markCameraConnected = (cameraId: string) => {
+  const markCameraConnected = (cameraId: string, selectCamera = true) => {
     updateBroadcastConfig((current) => {
       const connected = new Set(current.connectedCameraIds ?? []);
       connected.add(cameraId);
       return {
         ...current,
         connectedCameraIds: maxCameraFeeds === null ? Array.from(connected) : Array.from(connected).slice(0, maxCameraFeeds),
-        cameraId
+        cameraId: selectCamera ? cameraId : current.cameraId
       };
     });
   };
@@ -1367,6 +1387,75 @@ export default function Tournament() {
     markCameraConnected('remote-phone');
     openTableAssignmentPrompt('remote-phone');
   };
+
+  useEffect(() => {
+    const syncPhoneCameraSessions = () => {
+      const sessions = getRemotePhoneCameraSessions();
+    const currentIds = new Set(sessions.map((session) => session.cameraId));
+    const removedIds = Array.from(knownPhoneCameraIdsRef.current).filter((cameraId) => !currentIds.has(cameraId));
+    if (removedIds.length > 0) {
+      removedIds.forEach((cameraId) => registeredPhoneCameraIdsRef.current.delete(cameraId));
+      updateBroadcastConfig((current) => {
+        const remainingCameraIds = (current.connectedCameraIds ?? []).filter((cameraId) => !removedIds.includes(cameraId));
+        return {
+          ...current,
+          cameraId: removedIds.includes(current.cameraId) ? remainingCameraIds[0] ?? '' : current.cameraId,
+          connectedCameraIds: remainingCameraIds,
+          cameraTableMap: Object.fromEntries(
+            Object.entries(current.cameraTableMap ?? {}).filter(([cameraId]) => !removedIds.includes(cameraId))
+          )
+        };
+      });
+    }
+    knownPhoneCameraIdsRef.current = currentIds;
+    setPhoneCameraSessions(sessions);
+    setSelectedPhoneCameraId((current) =>
+      sessions.some((session) => session.cameraId === current)
+        ? current
+        : sessions[0]?.cameraId ?? 'remote-phone-1'
+    );
+    sessions.forEach((session) => {
+      if (session.status !== 'connected' || !session.stream || registeredPhoneCameraIdsRef.current.has(session.cameraId)) return;
+      registeredPhoneCameraIdsRef.current.add(session.cameraId);
+      const wasAlreadyRegistered = getBroadcastRuntimeConfig().connectedCameraIds.includes(session.cameraId);
+      updateBroadcastConfig((current) => ({
+        ...current,
+        cameraList: [
+          ...current.cameraList.filter((camera) => camera.id !== session.cameraId),
+          {
+            id: session.cameraId,
+            name: `Phone Camera ${Number(session.cameraId.replace('remote-phone-', '')) || 1}`,
+            type: 'WIFI',
+            connection: 'Strong'
+          }
+        ]
+      }));
+      markCameraConnected(session.cameraId, session.cameraId === selectedPhoneCameraIdRef.current);
+      if (!wasAlreadyRegistered) {
+        openTableAssignmentPrompt(session.cameraId);
+        setCameraStatusNote(`Phone camera ${Number(session.cameraId.replace('remote-phone-', '')) || 1} connected. Assign it to a table.`);
+      }
+    });
+    };
+    syncPhoneCameraSessions();
+    return subscribeToRemotePhoneCameraSessions(syncPhoneCameraSessions);
+  }, [maxCameraFeeds, totalTables]);
+
+  useEffect(() => {
+    if (cameraInputMode !== 'QR') return;
+    const selectedSession = phoneCameraSessions.find((session) => session.cameraId === selectedPhoneCameraId);
+    if (selectedSession?.stream) {
+      activeCameraStreamRef.current = selectedSession.stream;
+      setActivePreviewStream(selectedSession.stream);
+      setCameraConnectionState(selectedSession.status === 'connected' ? 'CONNECTED' : 'DISCONNECTED');
+      return;
+    }
+    if (activeCameraStreamRef.current) {
+      activeCameraStreamRef.current = null;
+      setActivePreviewStream(null);
+      setCameraConnectionState('DISCONNECTED');
+    }
+  }, [cameraInputMode, phoneCameraSessions, selectedPhoneCameraId]);
 
   const setPlayerIdentity = (
     playerId: string,
@@ -1426,6 +1515,12 @@ export default function Tournament() {
     }));
   };
 
+  const handleSelectPhoneCamera = (cameraId: string) => {
+    setSelectedPhoneCameraId(cameraId);
+    setCameraSourceId(cameraId);
+    updateBroadcastConfig((current) => ({ ...current, cameraId }));
+  };
+
   const handleCopyPairLink = async () => {
     if (!cameraPairUrl || !navigator.clipboard?.writeText) return;
     try {
@@ -1447,7 +1542,8 @@ export default function Tournament() {
   const stopActiveCameraStream = () => {
     const activeStream = activeCameraStreamRef.current;
     if (activeStream) {
-      activeStream.getTracks().forEach((track) => track.stop());
+      const managedPhoneStream = phoneCameraSessions.some((session) => session.stream === activeStream);
+      if (!managedPhoneStream) activeStream.getTracks().forEach((track) => track.stop());
       activeCameraStreamRef.current = null;
     }
     broadcastHostSession.stream = null;
@@ -2142,7 +2238,6 @@ export default function Tournament() {
   };
 
   const handleStartRemotePairing = async () => {
-    console.debug('[tdtv-host] starting remote pairing', { canUseQrCamera, isSupabaseConfigured });
     if (!canUseQrCamera) {
       setCameraError('Broadcast camera pairing unlocks with Pro or higher.');
       return;
@@ -2158,7 +2253,11 @@ export default function Tournament() {
       setCameraError('WebRTC is not supported in this browser.');
       return;
     }
-    if (maxCameraFeeds !== null && !connectedCameraIds.includes('remote-phone') && connectedFeedCount >= maxCameraFeeds) {
+    if (phoneCameraSessions.length >= MAX_REMOTE_PHONE_CAMERAS) {
+      setCameraError(`A maximum of ${MAX_REMOTE_PHONE_CAMERAS} phone cameras can be paired at once.`);
+      return;
+    }
+    if (maxCameraFeeds !== null && connectedFeedCount + phoneCameraSessions.filter((session) => session.status !== 'connected').length >= maxCameraFeeds) {
       setCameraError(`Feed limit reached for your tier (${maxCameraFeeds}). Disconnect another feed first.`);
       return;
     }
@@ -2168,9 +2267,13 @@ export default function Tournament() {
     reportHostConnectionEvent('pairing-start-requested', 'Host pairing start requested.');
 
     try {
-      stopActiveCameraStream();
-      const nextPairCode = generatePairCode();
-      await prepareHostPairingSession(nextPairCode);
+      const session = await createRemotePhoneCameraSession();
+      const currentSelectionIsLive = phoneCameraSessions.some(
+        (existing) => existing.cameraId === selectedPhoneCameraId && existing.stream
+      );
+      if (!currentSelectionIsLive) handleSelectPhoneCamera(session.cameraId);
+      setCameraPairStatus(`QR ready for Phone Camera ${Number(session.cameraId.replace('remote-phone-', ''))}.`);
+      setCameraStatusNote(`Scan the unique QR code for Phone Camera ${Number(session.cameraId.replace('remote-phone-', ''))}.`);
     } catch (error) {
       offerInFlightRef.current = false;
       reportHostConnectionEvent(
@@ -2357,26 +2460,28 @@ export default function Tournament() {
 
   const handleDisconnectWirelessCamera = () => {
     const disconnectCameraId = selectedCameraSource?.id ?? '';
-    const existingPublication = getBroadcastPublicationByTournamentId(currentTournament.id);
-    stopActiveCameraStream();
-    void stopPairingSession();
-    setCameraPairCode('');
-    broadcastHostSession.pairCode = '';
-    updateBroadcastConfig((current) => ({
-      ...current,
-      cameraId: '',
-      connectedCameraIds: (current.connectedCameraIds ?? []).filter((cameraId) => cameraId !== disconnectCameraId),
-      cameraTableMap: Object.fromEntries(
-        Object.entries(current.cameraTableMap ?? {}).filter(([cameraId]) => cameraId !== disconnectCameraId)
-      ),
-      streamStatus: 'STANDBY'
-    }));
+    if (disconnectCameraId.startsWith('remote-phone-')) {
+      void stopRemotePhoneCameraSession(disconnectCameraId);
+    } else {
+      stopActiveCameraStream();
+      void stopPairingSession();
+      setCameraPairCode('');
+      broadcastHostSession.pairCode = '';
+    }
+    updateBroadcastConfig((current) => {
+      const remainingCameraIds = (current.connectedCameraIds ?? []).filter((cameraId) => cameraId !== disconnectCameraId);
+      return {
+        ...current,
+        cameraId: current.cameraId === disconnectCameraId ? remainingCameraIds[0] ?? '' : current.cameraId,
+        connectedCameraIds: remainingCameraIds,
+        cameraTableMap: Object.fromEntries(
+          Object.entries(current.cameraTableMap ?? {}).filter(([cameraId]) => cameraId !== disconnectCameraId)
+        )
+      };
+    });
     setCameraConnectionState('DISCONNECTED');
     setCameraError(null);
     setCameraStatusNote('Camera disconnected.');
-    if (existingPublication) {
-      clearPublishedBroadcastLiveStream(existingPublication.channelId);
-    }
   };
 
   const handleGoLiveToChannel = () => {
@@ -3271,8 +3376,8 @@ export default function Tournament() {
                         <div className={`camera-status-chip ${hasConnectedCameraFeed ? 'active' : ''}`}>
                           Camera {hasConnectedCameraFeed ? 'connected' : 'disconnected'}
                         </div>
-                        <div className={`camera-status-chip ${cameraPairCode ? 'active' : ''}`}>
-                          Pairing {cameraPairCode ? 'ready' : 'offline'}
+                        <div className={`camera-status-chip ${phoneCameraSessions.length > 0 ? 'active' : ''}`}>
+                            Pairing {phoneCameraSessions.length > 0 ? `${phoneCameraSessions.length}/${MAX_REMOTE_PHONE_CAMERAS} paired` : 'offline'}
                         </div>
                         <div className={`camera-status-chip ${broadcastConfig.streamStatus === 'LIVE' ? 'active' : ''}`}>
                           Output {broadcastConfig.streamStatus === 'LIVE' ? 'live' : 'standby'}
@@ -3311,7 +3416,7 @@ export default function Tournament() {
                         {cameraInputMode === 'QR' && (
                           <div className="camera-pairing-shell">
                             <div className="camera-pairing-head">
-                              <strong>Scan to pair phone camera</strong>
+                              <strong>Pair up to {MAX_REMOTE_PHONE_CAMERAS} phone cameras</strong>
                               <span>{cameraPairStatus}</span>
                             </div>
                             <div className="camera-pairing-row">
@@ -3319,42 +3424,81 @@ export default function Tournament() {
                                 type="button"
                                 className="secondary-action"
                                 onClick={() => void handleStartRemotePairing()}
-                                disabled={isRemotePairConnecting || !canUseQrCamera}
+                                disabled={
+                                  isRemotePairConnecting ||
+                                  !canUseQrCamera ||
+                                  phoneCameraSessions.length >= MAX_REMOTE_PHONE_CAMERAS ||
+                                  (maxCameraFeeds !== null &&
+                                    connectedFeedCount + phoneCameraSessions.filter((session) => session.status !== 'connected').length >= maxCameraFeeds)
+                                }
                               >
-                                {isRemotePairConnecting ? 'Starting…' : 'Generate QR code'}
+                                {isRemotePairConnecting
+                                  ? 'Starting…'
+                                  : phoneCameraSessions.length > 0
+                                    ? 'Generate another QR code'
+                                    : 'Generate QR code'}
                               </button>
-                              <button
-                                type="button"
-                                className="secondary-action"
-                                onClick={handleDisconnectWirelessCamera}
-                                disabled={!cameraPairCode}
-                              >
-                                End pairing
-                              </button>
-                              {cameraPairCode ? (
-                                <button type="button" className="small-action-btn" onClick={() => void handleCopyPairLink()}>
-                                  Send phone link
-                                </button>
-                              ) : null}
                             </div>
-                            {cameraPairCode ? (
-                              <div className="camera-pairing-active">
-                                {cameraPairQrDataUrl ? (
-                                  <div className="camera-qr-shell">
-                                    <img src={cameraPairQrDataUrl} alt="QR code for phone camera pairing" />
-                                  </div>
-                                ) : null}
-                                <div className="camera-pairing-code">
-                                  <strong>{cameraPairCode}</strong>
-                                  <small>Scan the QR code on the phone, allow camera access, and the rear camera will join this broadcast.</small>
-                                </div>
+                            {phoneCameraSessions.length > 0 ? (
+                              <div className="camera-pairing-session-list">
+                                {phoneCameraSessions.map((session, index) => {
+                                  const cameraNumber = Number(session.cameraId.replace('remote-phone-', '')) || index + 1;
+                                  const pairUrl = getAppRouteUrl(`/camera-link/${session.pairCode}`);
+                                  return (
+                                    <div key={session.cameraId} className={`camera-pairing-active camera-pairing-active--${session.status}`}>
+                                      {phonePairQrDataUrls[session.cameraId] ? (
+                                        <div className="camera-qr-shell">
+                                          <img src={phonePairQrDataUrls[session.cameraId]} alt={`QR code for Phone Camera ${cameraNumber}`} />
+                                        </div>
+                                      ) : null}
+                                      <div className="camera-pairing-code">
+                                        <b className="camera-pairing-camera-title">Phone Camera {cameraNumber}</b>
+                                        <small>{session.status === 'connected' ? 'Connected and receiving video.' : session.error ?? `Scan this unique code to pair Camera ${cameraNumber}.`}</small>
+                                        <strong>{session.pairCode}</strong>
+                                        <div className="camera-pairing-row">
+                                          <button
+                                            type="button"
+                                            className="small-action-btn"
+                                            onClick={() => {
+                                              void navigator.clipboard?.writeText(pairUrl).then(() => setCameraPairStatus(`Phone Camera ${cameraNumber} link copied.`)).catch(() => setCameraPairStatus('Copy failed. Scan the QR code instead.'));
+                                            }}
+                                          >
+                                            Copy link
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="small-action-btn"
+                                            onClick={() => handleSelectPhoneCamera(session.cameraId)}
+                                          >
+                                            {selectedPhoneCameraId === session.cameraId ? 'Selected preview' : 'Select preview'}
+                                          </button>
+                                          <button type="button" className="small-action-btn" onClick={() => void stopRemotePhoneCameraSession(session.cameraId)}>
+                                            Disconnect
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             ) : (
                               <div className="camera-pairing-code">
-                                <strong>{cameraPairCode || 'Pending'}</strong>
-                                <small>Generate a new QR code to start the remote camera pairing flow.</small>
+                                <strong>No phone cameras paired</strong>
+                                <small>Generate a separate QR code for each phone. Each feed is identified independently and can be assigned to its own table.</small>
                               </div>
                             )}
+                            {phoneCameraSessions.some((session) => session.status === 'connected') ? (
+                              <label className="control-group">
+                                <span>Preview and broadcast phone feed</span>
+                                <select value={selectedPhoneCameraId} onChange={(event) => handleSelectPhoneCamera(event.target.value)}>
+                                  {phoneCameraSessions.filter((session) => session.stream).map((session) => (
+                                    <option key={session.cameraId} value={session.cameraId}>
+                                      Phone Camera {Number(session.cameraId.replace('remote-phone-', '')) || 1}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            ) : null}
                           </div>
                         )}
 
@@ -3457,7 +3601,11 @@ export default function Tournament() {
                             type="button"
                             className="secondary-action"
                             onClick={handleDisconnectWirelessCamera}
-                            disabled={cameraConnectionState !== 'CONNECTED' && !cameraPairCode}
+                            disabled={
+                              cameraConnectionState !== 'CONNECTED' &&
+                              !cameraPairCode &&
+                              !phoneCameraSessions.some((session) => session.cameraId === selectedCameraSource?.id)
+                            }
                           >
                             Disconnect
                           </button>

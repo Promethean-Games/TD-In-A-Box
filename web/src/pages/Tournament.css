@@ -2697,6 +2697,23 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
   align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+  padding: 8px;
+}
+
+.camera-pairing-session-list {
+  display: grid;
+  gap: 8px;
+}
+
+.camera-pairing-active--connected {
+  border-color: rgba(91, 220, 167, 0.35);
+}
+
+.camera-pairing-active--error {
+  border-color: rgba(255, 112, 112, 0.42);
 }
 
 .camera-qr-shell {
@@ -2729,6 +2746,12 @@
   letter-spacing: 0.16em;
   line-height: 0.95;
   font-size: clamp(2rem, 7vw, 3.5rem);
+}
+
+.camera-pairing-camera-title {
+  color: #fff;
+  font-size: 0.94rem;
+  letter-spacing: 0.02em;
 }
 
 .camera-pairing-code a {

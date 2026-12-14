@@ -13,6 +13,7 @@ import {
 import { createViewerChannelRelay, type ViewerChannelRelay } from '@/lib/liveRelay';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import { useTournamentStore } from '@/store/tournamentStore';
+import { getPublicAssetPath } from '@/lib/appPaths';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -535,6 +536,13 @@ export default function TdtvViewer() {
               </div>
             ) : null}
           </div>
+        </aside>
+
+        <aside className="viewer-ad" aria-label="Promethean Games advertisement">
+          <img
+            src={getPublicAssetPath('images/promethean-games-ad.png')}
+            alt="Promethean Games: Play, Learn, Connect. Card games, video games, and VR experiences. American made, veteran owned."
+          />
         </aside>
       </div>
     </div>
