@@ -624,7 +624,7 @@ export default function Tournament() {
     video.srcObject = null;
     video.removeAttribute('src');
     video.load();
-  }, [activePreviewStream]);
+  }, [activePreviewStream, workflowTab]);
 
   useEffect(() => {
     return () => {
