@@ -202,6 +202,7 @@ export default function Tournament() {
   const activePairCodeRef = useRef<string>('');
   const activeHostSessionIdRef = useRef<string>('');
   const activeSenderSessionIdRef = useRef<string>('');
+  const remoteCameraRegisteredRef = useRef(false);
   const hostSignalSequenceRef = useRef(0);
   const hostIceSequenceRef = useRef(0);
   const hostPreviewAttachSequenceRef = useRef(0);
@@ -218,6 +219,7 @@ export default function Tournament() {
   const matchCarouselTrackRef = useRef<HTMLDivElement | null>(null);
   const matchCarouselCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const matchCarouselFrameRef = useRef<number | null>(null);
+  const matchCarouselScrollTimeoutRef = useRef<number | null>(null);
   const cameraPairUrl = cameraPairCode ? getAppRouteUrl(`/camera-link/${cameraPairCode}`) : '';
 
   const reportHostConnectionEvent = useCallback(
@@ -455,6 +457,9 @@ export default function Tournament() {
       if (matchCarouselFrameRef.current !== null && typeof window !== 'undefined') {
         window.cancelAnimationFrame(matchCarouselFrameRef.current);
       }
+      if (matchCarouselScrollTimeoutRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(matchCarouselScrollTimeoutRef.current);
+      }
     };
   }, []);
   useEffect(() => {
@@ -587,7 +592,7 @@ export default function Tournament() {
   useEffect(() => {
     const video = previewVideoRef.current;
     if (!video) return;
-    if (cameraConnectionState === 'CONNECTED' && activePreviewStream) {
+    if (activePreviewStream) {
       if (video.srcObject !== activePreviewStream) {
         video.srcObject = activePreviewStream;
         hostPreviewAttachSequenceRef.current += 1;
@@ -619,7 +624,7 @@ export default function Tournament() {
     video.srcObject = null;
     video.removeAttribute('src');
     video.load();
-  }, [activePreviewStream, cameraConnectionState]);
+  }, [activePreviewStream]);
 
   useEffect(() => {
     return () => {
@@ -1312,6 +1317,17 @@ export default function Tournament() {
     setIsTableAssignModalOpen(true);
   };
 
+  const registerConnectedRemoteCamera = () => {
+    setCameraPairStatus('Paired and streaming.');
+    setCameraConnectionState('CONNECTED');
+    setCameraStatusNote('Remote camera connected and streaming.');
+    if (remoteCameraRegisteredRef.current) return;
+
+    remoteCameraRegisteredRef.current = true;
+    markCameraConnected('remote-phone');
+    openTableAssignmentPrompt('remote-phone');
+  };
+
   const setPlayerIdentity = (
     playerId: string,
     mode: 'LINKED' | 'LOCAL_ONLY',
@@ -1433,6 +1449,7 @@ export default function Tournament() {
     offerInFlightRef.current = false;
     hostIceSentLoggedRef.current = false;
     senderIceReceivedLoggedRef.current = false;
+    remoteCameraRegisteredRef.current = false;
 
     const pairPeer = pairPeerRef.current;
     if (pairPeer) {
@@ -1497,12 +1514,8 @@ export default function Tournament() {
         peer.iceConnectionState === 'connected' ||
         peer.iceConnectionState === 'completed';
       if (remoteTrackReady) {
-        setCameraConnectionState('CONNECTED');
-        markCameraConnected('remote-phone');
-        openTableAssignmentPrompt('remote-phone');
-        setCameraStatusNote('QR-paired phone camera connected.');
+        registerConnectedRemoteCamera();
       } else {
-        setCameraConnectionState('DISCONNECTED');
         setCameraStatusNote('Remote track received; waiting for stable ICE connection before marking camera online.');
       }
       reportHostConnectionEvent(
@@ -1557,9 +1570,7 @@ export default function Tournament() {
         nextPairCode
       );
       if (peer.connectionState === 'connected') {
-        setCameraPairStatus('Paired and streaming.');
-        setCameraConnectionState('CONNECTED');
-        setCameraStatusNote('Remote camera connected and streaming.');
+        registerConnectedRemoteCamera();
         offerInFlightRef.current = false;
         reportHostConnectionEvent('host-peer-connected', 'Host WebRTC peer reached connected state.', 'INFO', nextPairCode);
         void describeSelectedCandidatePair(peer).then((summary) => {
@@ -2592,32 +2603,42 @@ export default function Tournament() {
     centerCarouselMatch(matchId);
   };
   const handleCarouselScroll = () => {
-    if (typeof window === 'undefined' || matchCarouselFrameRef.current !== null) return;
-    matchCarouselFrameRef.current = window.requestAnimationFrame(() => {
+    if (typeof window === 'undefined') return;
+    if (matchCarouselFrameRef.current !== null) {
+      window.cancelAnimationFrame(matchCarouselFrameRef.current);
       matchCarouselFrameRef.current = null;
-      const track = matchCarouselTrackRef.current;
-      if (!track || carouselMatches.length === 0) return;
-      const trackBounds = track.getBoundingClientRect();
-      const trackCenter = trackBounds.left + (trackBounds.width / 2);
-      let nearestId: string | null = null;
-      let nearestDistance = Number.POSITIVE_INFINITY;
+    }
+    if (matchCarouselScrollTimeoutRef.current !== null) {
+      window.clearTimeout(matchCarouselScrollTimeoutRef.current);
+    }
+    matchCarouselScrollTimeoutRef.current = window.setTimeout(() => {
+      matchCarouselScrollTimeoutRef.current = null;
+      matchCarouselFrameRef.current = window.requestAnimationFrame(() => {
+        matchCarouselFrameRef.current = null;
+        const track = matchCarouselTrackRef.current;
+        if (!track || carouselMatches.length === 0) return;
+        const trackBounds = track.getBoundingClientRect();
+        const trackCenter = trackBounds.left + (trackBounds.width / 2);
+        let nearestId: string | null = null;
+        let nearestDistance = Number.POSITIVE_INFINITY;
 
-      carouselMatches.forEach((match) => {
-        const card = matchCarouselCardRefs.current[match.id];
-        if (!card) return;
-        const bounds = card.getBoundingClientRect();
-        const cardCenter = bounds.left + (bounds.width / 2);
-        const distance = Math.abs(trackCenter - cardCenter);
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
-          nearestId = match.id;
+        carouselMatches.forEach((match) => {
+          const card = matchCarouselCardRefs.current[match.id];
+          if (!card) return;
+          const bounds = card.getBoundingClientRect();
+          const cardCenter = bounds.left + (bounds.width / 2);
+          const distance = Math.abs(trackCenter - cardCenter);
+          if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearestId = match.id;
+          }
+        });
+
+        if (nearestId && nearestId !== activeBracketMatchId) {
+          setActiveBracketMatchId(nearestId);
         }
       });
-
-      if (nearestId && nearestId !== activeBracketMatchId) {
-        setActiveBracketMatchId(nearestId);
-      }
-    });
+    }, 120);
   };
   return (
     <div className="tournament-page">

@@ -592,7 +592,7 @@ export default function Tournaments() {
 
                     <div className="actions-cell" onClick={(event) => event.stopPropagation()}>
                       {id && !id.startsWith('invalid-') && (
-                        <button type="button" className="mini-btn play-btn" onClick={() => navigate(`/tournament/${id}`)} aria-label="Open tournament">▶</button>
+                        <button type="button" className="mini-btn play-btn" onClick={() => navigate(`/tournament/${id}`)} aria-label="Open tournament" title="Open tournament">▶</button>
                       )}
 
                       {!isEditing ? (
@@ -601,19 +601,20 @@ export default function Tournaments() {
                           className="mini-btn"
                           onClick={() => startEdit(id, name, format, dateValue)}
                           aria-label="Quick edit tournament name, date, and format"
+                          title="Quick edit tournament name, date, and format"
                         >
                           ✎
                         </button>
                       ) : (
                         <>
-                          <button type="button" className="mini-btn success" onClick={() => saveEdit(id)} aria-label="Save tournament">✓</button>
-                          <button type="button" className="mini-btn" onClick={cancelEdit} aria-label="Cancel editing">✕</button>
+                          <button type="button" className="mini-btn success" onClick={() => saveEdit(id)} aria-label="Save tournament" title="Save tournament">✓</button>
+                          <button type="button" className="mini-btn" onClick={cancelEdit} aria-label="Cancel editing" title="Cancel editing">✕</button>
                         </>
                       )}
 
-                      <button type="button" className="mini-btn" onClick={() => openSettings(id)} aria-label="Open full tournament settings">⚙</button>
-                      <button type="button" className="mini-btn" onClick={() => downloadBackup(tournament, name)} aria-label="Backup tournament">⤓</button>
-                      <button type="button" className="mini-btn danger" onClick={() => confirmDelete(id, name)} aria-label="Delete tournament">🗑</button>
+                      <button type="button" className="mini-btn" onClick={() => openSettings(id)} aria-label="Open full tournament settings" title="Open full tournament settings">⚙</button>
+                      <button type="button" className="mini-btn" onClick={() => downloadBackup(tournament, name)} aria-label="Backup tournament" title="Backup tournament">⤓</button>
+                      <button type="button" className="mini-btn danger" onClick={() => confirmDelete(id, name)} aria-label="Delete tournament" title="Delete tournament">🗑</button>
                     </div>
                   </article>
                 );
