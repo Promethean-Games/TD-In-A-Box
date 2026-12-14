@@ -68,6 +68,7 @@ import {
   type PairSignalMessage
 } from '@/lib/webrtcPairing';
 import { createHostChannelRelay, type HostChannelRelay } from '@/lib/liveRelay';
+import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import { getAppRouteUrl } from '@/lib/appPaths';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getPairingAvailabilityError } from '@/lib/webrtcPairing';
@@ -182,10 +183,10 @@ export default function Tournament() {
   const [isRemotePairConnecting, setIsRemotePairConnecting] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraStatusNote, setCameraStatusNote] = useState<string>('Idle');
-  const [cameraPairCode, setCameraPairCode] = useState('');
+  const [cameraPairCode, setCameraPairCode] = useState(() => broadcastHostSession.pairCode);
   const [cameraPairQrDataUrl, setCameraPairQrDataUrl] = useState('');
   const [cameraPairStatus, setCameraPairStatus] = useState('Not paired');
-  const [activePreviewStream, setActivePreviewStream] = useState<MediaStream | null>(null);
+  const [activePreviewStream, setActivePreviewStream] = useState<MediaStream | null>(() => broadcastHostSession.stream);
   const [previewVideoActive, setPreviewVideoActive] = useState(false);
   const [previewOverlayIndex, setPreviewOverlayIndex] = useState(0);
   const [networkCameraName, setNetworkCameraName] = useState('Network Camera');
@@ -199,7 +200,7 @@ export default function Tournament() {
   const [identityPromptOpenByPlayerId, setIdentityPromptOpenByPlayerId] = useState<Record<string, boolean>>({});
   const [activeBracketMatchId, setActiveBracketMatchId] = useState<string | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
-  const activeCameraStreamRef = useRef<MediaStream | null>(null);
+  const activeCameraStreamRef = useRef<MediaStream | null>(broadcastHostSession.stream);
   const remoteVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const pairSignalClientRef = useRef<PairSignalClient | null>(null);
   const pairPeerRef = useRef<RTCPeerConnection | null>(null);
@@ -218,7 +219,7 @@ export default function Tournament() {
   const senderAnswerSeenRef = useRef(false);
   const hostIceSentLoggedRef = useRef(false);
   const senderIceReceivedLoggedRef = useRef(false);
-  const liveRelayRef = useRef<HostChannelRelay | null>(null);
+  const liveRelayRef = useRef<HostChannelRelay | null>(broadcastHostSession.relay);
   const pendingIncomingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const matchCarouselTrackRef = useRef<HTMLDivElement | null>(null);
   const matchCarouselCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -641,22 +642,6 @@ export default function Tournament() {
     video.load();
   }, [activePreviewStream, cameraInputMode, selectedCameraSource?.streamUrl, workflowTab]);
 
-  useEffect(() => {
-    return () => {
-      const liveRelay = liveRelayRef.current;
-      liveRelayRef.current = null;
-      if (liveRelay) {
-        void liveRelay.stop();
-      }
-      void stopPairingSession(false);
-      const stream = activeCameraStreamRef.current;
-      if (!stream) return;
-      stream.getTracks().forEach((track) => track.stop());
-      activeCameraStreamRef.current = null;
-      setActivePreviewStream(null);
-    };
-  }, []);
-
   const selectedBroadcastChannel =
     allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
     allowedBroadcastChannels[0] ??
@@ -827,6 +812,7 @@ export default function Tournament() {
       if (liveRelayRef.current) {
         void liveRelayRef.current.stop();
         liveRelayRef.current = null;
+        broadcastHostSession.relay = null;
       }
       return;
     }
@@ -835,6 +821,7 @@ export default function Tournament() {
 
     if (liveRelayRef.current?.channelId === activeChannelId) {
       liveRelayRef.current.updateStream(activePreviewStream);
+      broadcastHostSession.relay = liveRelayRef.current;
       return;
     }
 
@@ -843,6 +830,7 @@ export default function Tournament() {
         if (liveRelayRef.current) {
           await liveRelayRef.current.stop();
           liveRelayRef.current = null;
+          broadcastHostSession.relay = null;
         }
         const relay = await createHostChannelRelay(activeChannelId, activePreviewStream, (message) => {
           setCameraError(message);
@@ -852,6 +840,7 @@ export default function Tournament() {
           return;
         }
         liveRelayRef.current = relay;
+        broadcastHostSession.relay = relay;
       } catch (error) {
         if (!cancelled) {
           setCameraError(error instanceof Error ? error.message : 'Unable to relay live stream to TDTV viewers.');
@@ -919,6 +908,7 @@ export default function Tournament() {
         audio: false
       });
       activeCameraStreamRef.current = stream;
+      broadcastHostSession.stream = stream;
       setActivePreviewStream(stream);
       if (previewVideoRef.current) {
         await attachAndPlayPreview(previewVideoRef.current, stream);
@@ -1449,6 +1439,7 @@ export default function Tournament() {
       activeStream.getTracks().forEach((track) => track.stop());
       activeCameraStreamRef.current = null;
     }
+    broadcastHostSession.stream = null;
     setActivePreviewStream(null);
     setPreviewVideoActive(false);
     if (previewVideoRef.current) {
@@ -1459,6 +1450,12 @@ export default function Tournament() {
   };
 
   const stopPairingSession = async (notifySender = true) => {
+    if (broadcastHostSession.stopPairing && broadcastHostSession.stopPairing !== stopPairingSession) {
+      await broadcastHostSession.stopPairing();
+    }
+    if (broadcastHostSession.stopPairing === stopPairingSession) {
+      broadcastHostSession.stopPairing = null;
+    }
     if (offerTimeoutRef.current !== null) {
       window.clearTimeout(offerTimeoutRef.current);
       offerTimeoutRef.current = null;
@@ -1500,6 +1497,7 @@ export default function Tournament() {
 
     pendingIncomingIceCandidatesRef.current = [];
     setCameraPairCode('');
+    broadcastHostSession.pairCode = '';
     setCameraPairStatus('Not paired');
   };
 
@@ -1510,6 +1508,7 @@ export default function Tournament() {
     }
 
     await stopPairingSession(false);
+    broadcastHostSession.stopPairing = stopPairingSession;
     activePairCodeRef.current = nextPairCode;
     activeHostSessionIdRef.current = generatePairSessionId();
     activeSenderSessionIdRef.current = '';
@@ -1551,6 +1550,7 @@ export default function Tournament() {
       stopActiveCameraStream();
       remoteVideoTrackRef.current = event.track;
       activeCameraStreamRef.current = incomingStream;
+      broadcastHostSession.stream = incomingStream;
       setActivePreviewStream(incomingStream);
       setPreviewVideoActive(false);
       event.track.onunmute = () => {
@@ -1692,6 +1692,7 @@ export default function Tournament() {
     };
 
     setCameraPairCode(nextPairCode);
+    broadcastHostSession.pairCode = nextPairCode;
     setCameraPairStatus('Waiting for phone to scan the QR code...');
     setCameraStatusNote('QR code ready for phone camera pairing.');
     reportHostConnectionEvent('host-waiting-sender', 'Host is waiting for sender ready signal.', 'INFO', nextPairCode);
@@ -2258,6 +2259,7 @@ export default function Tournament() {
 
       await stopPairingSession();
       setCameraPairCode('');
+      broadcastHostSession.pairCode = '';
       stopActiveCameraStream();
 
       if (cameraInputMode === 'NETWORK') {
@@ -2298,6 +2300,7 @@ export default function Tournament() {
         });
 
         activeCameraStreamRef.current = stream;
+        broadcastHostSession.stream = stream;
         setActivePreviewStream(stream);
         if (previewVideoRef.current) {
           previewVideoRef.current.srcObject = stream;
@@ -2347,6 +2350,7 @@ export default function Tournament() {
     stopActiveCameraStream();
     void stopPairingSession();
     setCameraPairCode('');
+    broadcastHostSession.pairCode = '';
     updateBroadcastConfig((current) => ({
       ...current,
       cameraId: '',

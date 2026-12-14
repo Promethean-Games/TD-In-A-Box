@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
+import { CalendarDays, Maximize, Pause, Play, Radio, Trophy, Volume2, VolumeX } from 'lucide-react';
 import {
   deriveBroadcastChannelsFromTournaments,
   getBroadcastOverlayFrames,
@@ -32,7 +33,6 @@ export default function TdtvViewer() {
   const [, setPublicationVersion] = useState(0);
   const channels = deriveBroadcastChannelsFromTournaments(tournaments);
   const lobbySlides = useMemo(() => getTdtvLobbySlides(tournaments), [tournaments]);
-  const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [lobbySlideIndex, setLobbySlideIndex] = useState(0);
   const [overlayIndex, setOverlayIndex] = useState(0);
@@ -41,21 +41,41 @@ export default function TdtvViewer() {
   const relayRef = useRef<ViewerChannelRelay | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isVideoReady, setIsVideoReady] = useState(false);
+  const [isVideoPaused, setIsVideoPaused] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
   const [relayError, setRelayError] = useState<string | null>(null);
 
-  const filteredChannels = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return channels;
-    return channels.filter((channel) => {
-      return `${channel.name} ${channel.venue} ${channel.location} ${channel.now} ${channel.next}`.toLowerCase().includes(q);
-    });
-  }, [channels, query]);
+  const schedule = useMemo(() => channels
+    .filter((channel) => channel.id !== TDTV_LOOP_CHANNEL_ID)
+    .map((channel) => {
+      const publication = getBroadcastPublicationByChannelId(channel.id);
+      const tournament = tournaments.find((entry) =>
+        entry.id === (publication?.tournamentId ?? channel.id)
+      );
+      return {
+        channel,
+        status: publication?.status ?? channel.status,
+        date: tournament?.date ?? null
+      };
+    })
+    .sort((left, right) => {
+      const statusRank = (status: string) => status === 'LIVE' ? 0 : status === 'UP_NEXT' ? 1 : 2;
+      const byStatus = statusRank(left.status) - statusRank(right.status);
+      if (byStatus !== 0) return byStatus;
+      const leftDate = left.date ? new Date(left.date).getTime() : Number.MAX_SAFE_INTEGER;
+      const rightDate = right.date ? new Date(right.date).getTime() : Number.MAX_SAFE_INTEGER;
+      return leftDate - rightDate;
+    }), [channels, tournaments]);
 
   const activeChannel = useMemo(() => {
+    const activePublicationChannel = channels.find((channel) =>
+      channel.id !== TDTV_LOOP_CHANNEL_ID &&
+      getBroadcastPublicationByChannelId(channel.id)?.status === 'LIVE'
+    );
     const fallback = channelId
       ? channels.find((channel) => channel.id === channelId) ?? null
-      : filteredChannels[0] ?? channels[0] ?? null;
+      : activePublicationChannel ?? schedule[0]?.channel ?? channels[0] ?? null;
 
     return {
       id: channelId ?? fallback?.id ?? 'empty',
@@ -73,7 +93,7 @@ export default function TdtvViewer() {
         { id: 'player-2', name: 'Player 2', score: 0 }
       ]
     };
-  }, [channelId, filteredChannels, channels]);
+  }, [channelId, schedule, channels]);
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id);
@@ -90,6 +110,18 @@ export default function TdtvViewer() {
     [effectiveStream]
   );
   const shouldAttemptLiveVideo = !isLobbyChannel && (streamHasLiveVideoTrack || liveStreamUrl.trim().length > 0);
+  const formatScheduleDate = (date: string | null, fallback: string) => {
+    if (!date) return fallback;
+    const parsedDate = new Date(date);
+    if (Number.isNaN(parsedDate.getTime())) return fallback;
+    return parsedDate.toLocaleString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit'
+    });
+  };
 
   useEffect(() => {
     return subscribeToBroadcastPublications(() => {
@@ -166,9 +198,9 @@ export default function TdtvViewer() {
   }, []);
 
   useEffect(() => {
-    const index = filteredChannels.findIndex((channel) => channel.id === activeChannel.id);
+    const index = schedule.findIndex((entry) => entry.channel.id === activeChannel.id);
     if (index >= 0) setSelectedIndex(index);
-  }, [activeChannel.id, filteredChannels]);
+  }, [activeChannel.id, schedule]);
 
   useEffect(() => {
     if (!isLobbyChannel || lobbySlides.length === 0) return;
@@ -183,6 +215,11 @@ export default function TdtvViewer() {
   useEffect(() => {
     setOverlayIndex(0);
   }, [activeChannel.id, activePublication?.updatedAt, overlayFrames.length]);
+
+  useEffect(() => {
+    setIsVideoPaused(false);
+    setIsVideoReady(false);
+  }, [activeChannel.id]);
 
   useEffect(() => {
     if (isLobbyChannel || overlayFrames.length <= 1) return;
@@ -209,7 +246,7 @@ export default function TdtvViewer() {
       }
       return;
     }
-    video.muted = true;
+    video.muted = isMuted;
     video.playsInline = true;
     if (effectiveStream) {
       if (video.srcObject !== effectiveStream) {
@@ -231,7 +268,19 @@ export default function TdtvViewer() {
       setIsVideoReady(false);
       setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not start live video playback.');
     });
-  }, [effectiveStream, isLobbyChannel, liveStreamUrl, shouldAttemptLiveVideo]);
+  }, [effectiveStream, isMuted, isLobbyChannel, liveStreamUrl, shouldAttemptLiveVideo]);
+
+  useEffect(() => {
+    const video = liveVideoRef.current;
+    if (!video || !isVideoReady) return;
+    if (isVideoPaused) {
+      video.pause();
+    } else {
+      void video.play().catch((error) => {
+        setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not resume live video.');
+      });
+    }
+  }, [isVideoPaused, isVideoReady]);
 
   useEffect(() => {
     const syncFullscreenState = () => {
@@ -285,189 +334,200 @@ export default function TdtvViewer() {
   };
 
   const handleRemoteKeys: React.KeyboardEventHandler<HTMLDivElement> = (event) => {
-    if (filteredChannels.length === 0) return;
+    if (schedule.length === 0) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      const next = Math.min(selectedIndex + 1, filteredChannels.length - 1);
+      const next = Math.min(selectedIndex + 1, schedule.length - 1);
       setSelectedIndex(next);
-      navigate(`/tdtv/channel/${filteredChannels[next].id}`);
+      navigate(`/tv-guide/channel/${schedule[next].channel.id}`);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       const next = Math.max(selectedIndex - 1, 0);
       setSelectedIndex(next);
-      navigate(`/tdtv/channel/${filteredChannels[next].id}`);
+      navigate(`/tv-guide/channel/${schedule[next].channel.id}`);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const target = filteredChannels[selectedIndex];
-      if (target) navigate(`/tdtv/channel/${target.id}`);
+      const target = schedule[selectedIndex];
+      if (target) navigate(`/tv-guide/channel/${target.channel.id}`);
     }
   };
 
   return (
     <div className="tdtv-viewer-page" tabIndex={0} onKeyDown={handleRemoteKeys}>
       <header className="viewer-header">
-        <div className="viewer-brand">
-          <strong>TDTV</strong>
-          <span>Live pool streams across the states</span>
+        <div className="viewer-brand-lockup">
+          <div className="viewer-brand">
+            <strong>TDTV</strong>
+            <span>Live tournaments • Tournament broadcasts</span>
+          </div>
+          <div className="viewer-header-title">
+            <span>Tournament Director</span>
+            <strong>Broadcasting</strong>
+          </div>
         </div>
-        <input
-          className="viewer-search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search states, venues, channels..."
-          aria-label="Search TDTV channels"
-        />
       </header>
 
       <div className="viewer-layout">
-        {filteredChannels.length === 0 ? (
-          <main className="viewer-main viewer-main--empty">
-            <section className="viewer-player viewer-player--empty" ref={playerRef}>
-              <div className="player-head">
-                <span className="live-pill live-pill--standby">STANDBY</span>
-              </div>
-              <div className="player-overlay">
-                <h1>No live channel available</h1>
-                <p>Assign a tournament to a live table to publish stream data.</p>
-              </div>
-            </section>
-            <section className="viewer-info">
-              <div>
-                <h2>Broadcast queue empty</h2>
-                <p>Once a featured table becomes active, it will appear here automatically.</p>
-              </div>
-            </section>
-          </main>
-        ) : (
-          <main className="viewer-main">
-            <section className="viewer-player" ref={playerRef}>
-              {shouldAttemptLiveVideo ? (
-                <video
-                  ref={liveVideoRef}
-                  className={`viewer-live-video ${isVideoReady ? 'is-ready' : ''}`}
-                  autoPlay
-                  muted
-                  playsInline
-                  controls={false}
-                  onLoadedData={() => setIsVideoReady(true)}
-                  onCanPlay={() => setIsVideoReady(true)}
-                  onPlaying={() => {
-                    setIsVideoReady(true);
-                    setRelayError(null);
-                  }}
-                  onWaiting={() => setIsVideoReady(false)}
-                  onError={() => {
-                    setIsVideoReady(false);
-                    setRelayError('The selected channel source could not be played.');
-                  }}
-                />
-              ) : null}
-              <div className="player-head">
-                <span className={`live-pill ${!isLobbyChannel && !isVideoReady ? 'live-pill--standby' : ''}`}>
-                  {isLobbyChannel
-                    ? 'TDTV LOOP'
-                    : isVideoReady
-                      ? 'LIVE NOW'
-                      : relayError
-                        ? 'FEED ERROR'
-                        : activePublication?.status === 'LIVE'
-                          ? 'CONNECTING FEED'
-                          : 'NO LIVE VIDEO'}
+        <main className="viewer-main">
+          <section className="viewer-player" ref={playerRef}>
+            {shouldAttemptLiveVideo ? (
+              <video
+                ref={liveVideoRef}
+                className={`viewer-live-video ${isVideoReady ? 'is-ready' : ''}`}
+                autoPlay
+                muted={isMuted}
+                playsInline
+                controls={false}
+                onLoadedData={() => setIsVideoReady(true)}
+                onCanPlay={() => setIsVideoReady(true)}
+                onPlaying={() => {
+                  setIsVideoReady(true);
+                  setIsVideoPaused(false);
+                  setRelayError(null);
+                }}
+                onWaiting={() => setIsVideoReady(false)}
+                onPause={() => setIsVideoPaused(true)}
+                onError={() => {
+                  setIsVideoReady(false);
+                  setRelayError('The selected channel source could not be played.');
+                }}
+              />
+            ) : null}
+            <div className="player-head">
+              <span className={`live-pill ${!isLobbyChannel && !isVideoReady ? 'live-pill--standby' : ''}`}>
+                {isLobbyChannel ? 'TDTV LOOP' : isVideoReady ? <><Radio size={16} /> LIVE</> : 'WAITING FOR LIVE'}
+              </span>
+              <button type="button" className="fullscreen-btn" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
+                <Maximize size={20} />
+              </button>
+            </div>
+            {!isLobbyChannel && !isVideoReady ? (
+              <div className="viewer-feed-status" role="status" aria-live="polite">
+                <strong>{relayError ? 'Live feed connection failed' : 'Waiting for live video'}</strong>
+                <span>
+                  {relayError ?? (activePublication?.status === 'LIVE'
+                    ? 'The channel is live; establishing the video connection.'
+                    : 'No live video is available on this channel right now.')}
                 </span>
-                <button type="button" className="fullscreen-btn" onClick={toggleFullscreen}>
-                  {isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
-                </button>
               </div>
-              {!isLobbyChannel && !isVideoReady ? (
-                <div className="viewer-feed-status" role="status" aria-live="polite">
-                  <strong>{relayError ? 'Live feed connection failed' : 'Waiting for live video'}</strong>
-                  <span>
-                    {relayError ?? (activePublication?.status === 'LIVE'
-                      ? 'The channel is live; establishing the video connection.'
-                      : 'This channel has no active video stream yet.')}
-                  </span>
-                </div>
-              ) : null}
-              <div className="player-overlay">
-                {isLobbyChannel ? (
-                  <>
-                    {activeLobbySlide?.logoDataUrl ? (
-                      <div className="loop-sponsor-lockup">
-                        <img src={activeLobbySlide.logoDataUrl} alt={`${activeLobbySlide.title} logo`} />
-                      </div>
-                    ) : null}
-                    <h1>{activeLobbySlide?.title ?? activeChannel.now}</h1>
-                    <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
-                  </>
-                ) : activeOverlay ? (
-                  <>
-                    <div className="overlay-slot-meta">
-                      <span className="overlay-slot-label">{activeOverlay.label}</span>
-                      <span className="overlay-slot-duration">{activeOverlay.durationSeconds}s</span>
+            ) : null}
+            <div className={`player-overlay ${isVideoReady && !isLobbyChannel ? 'player-overlay--compact' : ''}`}>
+              {isLobbyChannel ? (
+                <>
+                  {activeLobbySlide?.logoDataUrl ? (
+                    <div className="loop-sponsor-lockup">
+                      <img src={activeLobbySlide.logoDataUrl} alt={`${activeLobbySlide.title} logo`} />
                     </div>
-                    {activeOverlay.logoDataUrl ? (
-                      <div className="loop-sponsor-lockup">
-                        <img src={activeOverlay.logoDataUrl} alt={`${activeOverlay.title} logo`} />
-                      </div>
-                    ) : null}
-                    <h1>{activeOverlay.title}</h1>
-                    {activeOverlay.players ? (
-                      <div className="overlay-race-players">
-                        {activeOverlay.players.map((player, index) => (
-                          <div key={`${activeOverlay.id}-${player.id || index}`} className="overlay-race-player">
-                            <strong>{player.name}</strong>
-                            <span>{activeOverlay.showScores ? player.score : `ID ${player.id.slice(0, 8) || 'pending'}`}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-                    <p>{activeOverlay.subtitle}</p>
-                    {activeOverlay.caption ? <small className="overlay-caption">{activeOverlay.caption}</small> : null}
-                  </>
-                ) : (
-                  <>
-                    <h1>{activeChannel.now}</h1>
-                    <p>{`${activeChannel.venue} • ${activeChannel.location}`}</p>
-                  </>
-                )}
-              </div>
-            </section>
-
-            <section className="viewer-info">
-              <div>
-                <h2>{activeChannel.name}</h2>
-                <p>{isLobbyChannel ? '24/7 auto-generated one-minute loop.' : `Up next: ${activeChannel.next}`}</p>
-              </div>
-              <div className="watching">{activeChannel.watching} watching</div>
-            </section>
-          </main>
-        )}
-
-        <aside className="viewer-rail">
-          <div className="rail-title">
-            <h3>Channels</h3>
-            <span>Use remote ↑ ↓</span>
-          </div>
-          <div className="channel-list">
-            {filteredChannels.map((channel, index) => (
-              <Link
-                key={channel.id}
-                className={`channel-item ${activeChannel.id === channel.id ? 'active' : ''} ${selectedIndex === index ? 'selected' : ''}`}
-                to={`/tdtv/channel/${channel.id}`}
-                onFocus={() => setSelectedIndex(index)}
+                  ) : null}
+                  <h1>{activeLobbySlide?.title ?? activeChannel.now}</h1>
+                  <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
+                </>
+              ) : activeOverlay ? (
+                <>
+                  <div className="overlay-slot-meta">
+                    <span className="overlay-slot-label">{activeOverlay.label}</span>
+                    <span className="overlay-slot-duration">{activeOverlay.durationSeconds}s</span>
+                  </div>
+                  {activeOverlay.logoDataUrl ? (
+                    <div className="loop-sponsor-lockup">
+                      <img src={activeOverlay.logoDataUrl} alt={`${activeOverlay.title} logo`} />
+                    </div>
+                  ) : null}
+                  <h1>{activeOverlay.title}</h1>
+                  {activeOverlay.players ? (
+                    <div className="overlay-race-players">
+                      {activeOverlay.players.map((player, index) => (
+                        <div key={`${activeOverlay.id}-${player.id || index}`} className="overlay-race-player">
+                          <strong>{player.name}</strong>
+                          <span>{activeOverlay.showScores ? player.score : `ID ${player.id.slice(0, 8) || 'pending'}`}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  <p>{activeOverlay.subtitle}</p>
+                  {activeOverlay.caption ? <small className="overlay-caption">{activeOverlay.caption}</small> : null}
+                </>
+              ) : (
+                <>
+                  <h1>{activeChannel.now}</h1>
+                  <p>{`${activeChannel.venue} • ${activeChannel.location}`}</p>
+                </>
+              )}
+            </div>
+            <div className="player-controls">
+              <button
+                type="button"
+                className="player-control-button"
+                onClick={() => setIsVideoPaused((paused) => !paused)}
+                aria-label={isVideoPaused ? 'Play live stream' : 'Pause live stream'}
               >
-                <strong>{channel.number} • {channel.name}</strong>
-                <span>{channel.location}</span>
-              </Link>
-            ))}
-            {filteredChannels.length === 0 && <div className="empty-channels">No channels found.</div>}
-          </div>
-        </aside>
+                {isVideoPaused ? <Play size={22} fill="currentColor" /> : <Pause size={22} fill="currentColor" />}
+              </button>
+              <button
+                type="button"
+                className="player-control-button"
+                onClick={() => setIsMuted((muted) => !muted)}
+                aria-label={isMuted ? 'Unmute live stream' : 'Mute live stream'}
+              >
+                {isMuted ? <VolumeX size={22} /> : <Volume2 size={22} />}
+              </button>
+              <div className="player-control-track" aria-hidden="true"><span /></div>
+              <span className={`player-live-label ${isVideoReady ? 'is-live' : ''}`}>
+                <i /> {isVideoReady ? 'LIVE' : 'STANDBY'}
+              </span>
+              <button type="button" className="player-control-button" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
+                <Maximize size={22} />
+              </button>
+            </div>
+          </section>
+          <section className="viewer-info">
+            <div>
+              <h2>{activeChannel.name}</h2>
+              <p>{activeChannel.venue} • {activeChannel.location}</p>
+            </div>
+            <span className="viewer-info-next">{activeChannel.next}</span>
+          </section>
+        </main>
 
-        <aside className="viewer-ad">
-          <div className="ad-label">Brought to you by</div>
-          <h3>Promethean Games</h3>
-          <p>Play. Learn. Connect.</p>
+        <aside className="viewer-rail" aria-label="Tournament schedule">
+          <div className="rail-title">
+            <CalendarDays size={28} />
+            <h2>Tournament Schedule</h2>
+          </div>
+          <div className="schedule-list">
+            {schedule.map((entry, index) => {
+              const isLive = entry.status === 'LIVE';
+              const isActive = entry.channel.id === activeChannel.id;
+              return (
+                <button
+                  key={entry.channel.id}
+                  type="button"
+                  className={`schedule-item ${isActive ? 'active' : ''} ${isLive ? 'schedule-item--live' : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    setSelectedIndex(index);
+                    navigate(`/tv-guide/channel/${entry.channel.id}`);
+                  }}
+                >
+                  <span className={`schedule-item-icon ${isLive ? 'is-live' : ''}`}>
+                    {isLive ? <Radio size={22} /> : <CalendarDays size={22} />}
+                  </span>
+                  <span className="schedule-item-copy">
+                    <strong>{entry.channel.name}</strong>
+                    <span>{formatScheduleDate(entry.date, entry.channel.next)}</span>
+                  </span>
+                  {isLive ? <span className="schedule-live-badge">LIVE</span> : null}
+                </button>
+              );
+            })}
+            {schedule.length === 0 ? (
+              <div className="schedule-empty">
+                <Trophy size={30} />
+                <strong>No tournaments scheduled</strong>
+                <span>Upcoming and live broadcasts will appear here.</span>
+              </div>
+            ) : null}
+          </div>
         </aside>
       </div>
     </div>

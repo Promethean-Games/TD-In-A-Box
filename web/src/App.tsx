@@ -15,7 +15,6 @@ import Tournaments from '@/pages/Tournaments';
 import Workspace from '@/pages/Workspace';
 import BroadcastView from '@/pages/BroadcastView';
 import CameraSender from '@/pages/CameraSender';
-import TvGuide from '@/pages/TvGuide';
 import TdtvViewer from '@/pages/TdtvViewer';
 import Login from '@/pages/Login';
 import PrivacyPolicy from '@/pages/PrivacyPolicy';
@@ -52,7 +51,10 @@ function App() {
 
 function AppLayout() {
   const location = useLocation();
-  const isViewerOnly = location.pathname.startsWith('/tdtv') || location.pathname.startsWith('/camera-link');
+  const isViewerOnly =
+    location.pathname.startsWith('/tdtv') ||
+    location.pathname.startsWith('/tv-guide') ||
+    location.pathname.startsWith('/camera-link');
   const runtimeStatus = getRuntimeStatus();
   const touchClickGuard = useTouchClickGuard();
   const currentUser = getCurrentUser();
@@ -83,7 +85,8 @@ function AppLayout() {
               <Route path="/tournament/:id/workspace" element={<Workspace />} />
               <Route path="/broadcast/:id" element={<BroadcastView />} />
               <Route path="/camera-link/:pairCode" element={<CameraSender />} />
-              <Route path="/tv-guide" element={<TvGuide />} />
+              <Route path="/tv-guide" element={<TdtvViewer />} />
+              <Route path="/tv-guide/channel/:channelId" element={<TdtvViewer />} />
               <Route path="/tdtv" element={<TdtvViewer />} />
               <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
             </Routes>
