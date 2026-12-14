@@ -111,6 +111,8 @@ For a privileged feature-testing account, create the user in the configured Supa
 
 Set the user's `app_metadata` to `role: "TD"`, `tier: "PRO_PLUS"`, `status: "ACTIVE"`, and `verified: true`. Set `user_metadata.force_password_reset: true` to require a password change immediately after sign-in. The app accepts the account email in the sign-in form and blocks app navigation until the user chooses a new password. The email address by itself does not grant platform-admin access; that role must also be explicitly set in trusted `app_metadata` and match `VITE_PLATFORM_ADMIN_EMAIL`.
 
+The tier in `app_metadata` is authoritative across devices. If it is omitted, a tier chosen in Account is cached per authenticated user in that browser and survives sign-out, sessions, and page reloads; it does not replace setting the trusted Supabase tier for a new browser/device.
+
 Sign out remains available from the Account page (and from the required password-change screen).
 
 **For other hosting (Vercel, Netlify, etc):**

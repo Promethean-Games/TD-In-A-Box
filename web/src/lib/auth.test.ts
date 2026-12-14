@@ -14,6 +14,7 @@ import {
   isAuthorizedPlatformAdminEmail,
   listEffectivePermissions,
   resolveSupabaseRole,
+  resolveSubscriptionTier,
   type AppUser
 } from './auth';
 
@@ -107,6 +108,12 @@ describe('authorization model', () => {
     expect(resolveSupabaseRole('info@promethean-games.com', 'TD')).toBe('TD');
     expect(resolveSupabaseRole('info@promethean-games.com', 'PLATFORM_ADMIN')).toBe('PLATFORM_ADMIN');
     expect(resolveSupabaseRole('tester@example.com', 'PLATFORM_ADMIN')).toBe('USER');
+  });
+
+  it('uses the trusted Supabase tier first and retains a saved user tier when metadata omits it', () => {
+    expect(resolveSubscriptionTier(undefined, 'PRO_PLUS')).toBe('PRO_PLUS');
+    expect(resolveSubscriptionTier('BASIC', 'PRO_PLUS')).toBe('BASIC');
+    expect(resolveSubscriptionTier(undefined)).toBe('BASIC');
   });
 
   it('blocks bare users from pro+ permissions', () => {

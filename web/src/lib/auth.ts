@@ -215,6 +215,7 @@ const PURE_ENTITLEMENT_PERMISSIONS = new Set<PermissionName>([
 ]);
 
 const USER_STORAGE_KEY = 'tdiab_current_user';
+const USER_TIER_STORAGE_KEY_PREFIX = 'tdiab_user_tier:';
 const DEFAULT_USER: AppUser = {
   id: 'guest-user',
   name: 'Guest User',
@@ -286,9 +287,21 @@ function persistCurrentUser(user: AppUser): AppUser {
   const normalizedUser = applyPlatformAdminOverrides(user);
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(normalizedUser));
+    window.localStorage.setItem(`${USER_TIER_STORAGE_KEY_PREFIX}${normalizedUser.id}`, normalizedUser.tier);
   }
   setSubscriptionTier(normalizedUser.tier);
   return normalizedUser;
+}
+
+function getCachedUserTier(userId: string): SubscriptionTier | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const tier = window.localStorage.getItem(`${USER_TIER_STORAGE_KEY_PREFIX}${userId}`);
+  return isSubscriptionTier(tier) ? tier : undefined;
+}
+
+export function resolveSubscriptionTier(metadataTier: unknown, cachedTier?: SubscriptionTier): SubscriptionTier {
+  if (isSubscriptionTier(metadataTier)) return metadataTier;
+  return cachedTier ?? 'BASIC';
 }
 
 function fromStoredUser(user: Partial<AppUser>): AppUser {
@@ -325,7 +338,7 @@ function mapSupabaseUser(user: SupabaseUser): AppUser {
           : email?.split('@')[0] ?? 'User',
     email,
     role,
-    tier: isSubscriptionTier(appMetadata.tier) ? appMetadata.tier : 'BASIC',
+    tier: resolveSubscriptionTier(appMetadata.tier, getCachedUserTier(user.id)),
     status: isValidStatus(appMetadata.status) ? appMetadata.status : 'ACTIVE',
     verified: Boolean(appMetadata.verified),
     venueIds: normalizeVenueIds(appMetadata.venue_ids),
@@ -464,7 +477,11 @@ export async function initializeAuth(): Promise<AppUser> {
   }
 
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) {
+  if (error) {
+    if (error.status === 401) return clearCurrentUser();
+    return getCurrentUser();
+  }
+  if (!data.user) {
     return clearCurrentUser();
   }
 

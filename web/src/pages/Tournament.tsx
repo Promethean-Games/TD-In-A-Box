@@ -186,6 +186,7 @@ export default function Tournament() {
   const [cameraPairQrDataUrl, setCameraPairQrDataUrl] = useState('');
   const [cameraPairStatus, setCameraPairStatus] = useState('Not paired');
   const [activePreviewStream, setActivePreviewStream] = useState<MediaStream | null>(null);
+  const [previewVideoActive, setPreviewVideoActive] = useState(false);
   const [previewOverlayIndex, setPreviewOverlayIndex] = useState(0);
   const [networkCameraName, setNetworkCameraName] = useState('Network Camera');
   const [networkCameraUrl, setNetworkCameraUrl] = useState('');
@@ -199,6 +200,7 @@ export default function Tournament() {
   const [activeBracketMatchId, setActiveBracketMatchId] = useState<string | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const activeCameraStreamRef = useRef<MediaStream | null>(null);
+  const remoteVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const pairSignalClientRef = useRef<PairSignalClient | null>(null);
   const pairPeerRef = useRef<RTCPeerConnection | null>(null);
   const activePairCodeRef = useRef<string>('');
@@ -758,10 +760,6 @@ export default function Tournament() {
   );
   const activePreviewOverlay = previewOverlayFrames[previewOverlayIndex % Math.max(1, previewOverlayFrames.length)] ?? null;
   const previewOverlayFrameIds = previewOverlayFrames.map((frame) => frame.id).join('|');
-  const hasLivePreviewVideoTrack = Boolean(
-    activePreviewStream?.getVideoTracks().some((track) => track.readyState === 'live')
-  );
-
   useEffect(() => {
     setPreviewOverlayIndex(0);
   }, [previewOverlayFrameIds]);
@@ -855,6 +853,7 @@ export default function Tournament() {
   const previewSelectedSource = useCallback(async () => {
     if (cameraInputMode === 'QR' || !selectedCameraSource) return;
     if (cameraConnectionState === 'CONNECTED' && activeCameraStreamRef.current && previewVideoRef.current) return;
+    setPreviewVideoActive(false);
 
     const attachAndPlayPreview = async (video: HTMLVideoElement, stream: MediaStream | string) => {
       video.srcObject = stream instanceof MediaStream ? stream : null;
@@ -1436,6 +1435,7 @@ export default function Tournament() {
       activeCameraStreamRef.current = null;
     }
     setActivePreviewStream(null);
+    setPreviewVideoActive(false);
     if (previewVideoRef.current) {
       previewVideoRef.current.srcObject = null;
       previewVideoRef.current.removeAttribute('src');
@@ -1475,6 +1475,7 @@ export default function Tournament() {
     hostIceSentLoggedRef.current = false;
     senderIceReceivedLoggedRef.current = false;
     remoteCameraRegisteredRef.current = false;
+    remoteVideoTrackRef.current = null;
 
     const pairPeer = pairPeerRef.current;
     if (pairPeer) {
@@ -1523,29 +1524,58 @@ export default function Tournament() {
     );
 
     const peer = new RTCPeerConnection({ iceServers: turnIceConfiguration.iceServers });
+    peer.addTransceiver('video', { direction: 'recvonly' });
     pairPeerRef.current = peer;
     peer.ontrack = (event) => {
+      if (event.track.kind !== 'video') return;
       const incomingStream = event.streams?.[0] ?? new MediaStream();
-      if (!event.streams?.[0] && event.track) {
+      if (!incomingStream.getTracks().includes(event.track)) {
         incomingStream.addTrack(event.track);
       }
       if (!incomingStream.getTracks().length) return;
       stopActiveCameraStream();
+      remoteVideoTrackRef.current = event.track;
       activeCameraStreamRef.current = incomingStream;
       setActivePreviewStream(incomingStream);
+      setPreviewVideoActive(false);
+      event.track.onunmute = () => {
+        const peerIsConnected =
+          peer.connectionState === 'connected' ||
+          peer.connectionState === 'completed' ||
+          peer.iceConnectionState === 'connected' ||
+          peer.iceConnectionState === 'completed';
+        if (peerIsConnected) registerConnectedRemoteCamera();
+      };
+      event.track.onmute = () => {
+        setPreviewVideoActive(false);
+        setCameraStatusNote('Remote camera is connected but is not currently sending video frames.');
+      };
+      event.track.onended = () => {
+        if (remoteVideoTrackRef.current === event.track) remoteVideoTrackRef.current = null;
+        stopActiveCameraStream();
+        remoteCameraRegisteredRef.current = false;
+        updateBroadcastConfig((current) => ({
+          ...current,
+          connectedCameraIds: (current.connectedCameraIds ?? []).filter((id) => id !== 'remote-phone')
+        }));
+        setPreviewVideoActive(false);
+        setCameraConnectionState('DISCONNECTED');
+        setCameraPairStatus('Remote camera video ended.');
+        setCameraStatusNote('Remote video track ended. Reconnect the phone camera to resume preview.');
+      };
       const remoteTrackReady =
         peer.connectionState === 'connected' ||
         peer.connectionState === 'completed' ||
         peer.iceConnectionState === 'connected' ||
         peer.iceConnectionState === 'completed';
-      if (remoteTrackReady) {
+      if (remoteTrackReady && !event.track.muted && event.track.readyState === 'live') {
         registerConnectedRemoteCamera();
       } else {
-        setCameraStatusNote('Remote track received; waiting for stable ICE connection before marking camera online.');
+        setCameraStatusNote('Remote video track received; waiting for video frames before marking camera online.');
       }
       reportHostConnectionEvent(
         'host-ontrack',
-        `Host received remote media track and activated preview; tracks=${incomingStream.getTracks().length}; streams=${event.streams?.length ?? 0}; ${describeHostPeerState(peer)}`,
+        `Host received remote video track; readyState=${event.track.readyState}; muted=${event.track.muted}; tracks=${incomingStream.getTracks().length}; streams=${event.streams?.length ?? 0}; ${describeHostPeerState(peer)}`,
         'INFO',
         nextPairCode
       );
@@ -1595,7 +1625,15 @@ export default function Tournament() {
         nextPairCode
       );
       if (peer.connectionState === 'connected') {
-        registerConnectedRemoteCamera();
+        const hasLiveUnmutedVideo = Boolean(
+          remoteVideoTrackRef.current?.readyState === 'live' && !remoteVideoTrackRef.current.muted
+        );
+        if (hasLiveUnmutedVideo) {
+          registerConnectedRemoteCamera();
+        } else {
+          setCameraPairStatus('Phone connected. Waiting for video frames...');
+          setCameraStatusNote('WebRTC is connected, but the phone has not delivered live video yet.');
+        }
         offerInFlightRef.current = false;
         reportHostConnectionEvent('host-peer-connected', 'Host WebRTC peer reached connected state.', 'INFO', nextPairCode);
         void describeSelectedCandidatePair(peer).then((summary) => {
@@ -1713,10 +1751,7 @@ export default function Tournament() {
         if (reason === 'initial') {
           reportHostConnectionEvent('offer-creating', 'Host is creating offer for sender.');
         }
-        offer = await peer.createOffer({
-          offerToReceiveAudio: false,
-          offerToReceiveVideo: true
-        });
+        offer = await peer.createOffer();
         await peer.setLocalDescription(offer);
         reportHostConnectionEvent(
           'offer-local-description-set',
@@ -3119,50 +3154,55 @@ export default function Tournament() {
                       </span>
                     </div>
                     <div className="broadcast-preview-stage">
-                      {hasLivePreviewVideoTrack ? (
-                        <>
-                          <video ref={previewVideoRef} autoPlay muted playsInline />
-                          {activePreviewOverlay ? (
-                            <div className="broadcast-preview-overlay" aria-live="polite">
-                              <div className="broadcast-preview-overlay__meta">
-                                <span>{activePreviewOverlay.label}</span>
-                                <span>{activePreviewOverlay.durationSeconds}s</span>
-                              </div>
-                              {activePreviewOverlay.logoDataUrl ? (
-                                <div className="broadcast-preview-overlay__logo">
-                                  <img src={activePreviewOverlay.logoDataUrl} alt={`${activePreviewOverlay.title} logo`} />
-                                </div>
-                              ) : null}
-                              <strong>{activePreviewOverlay.title}</strong>
-                              {activePreviewOverlay.players ? (
-                                <div className="broadcast-preview-overlay__players">
-                                  {activePreviewOverlay.players.map((player, index) => (
-                                    <div key={`${activePreviewOverlay.id}-${player.id || index}`}>
-                                      <span>{player.name}</span>
-                                      <b>{activePreviewOverlay.showScores ? player.score : `ID ${player.id.slice(0, 8) || 'pending'}`}</b>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : null}
-                              <span>{activePreviewOverlay.subtitle}</span>
-                              {activePreviewOverlay.caption ? <small>{activePreviewOverlay.caption}</small> : null}
-                            </div>
-                          ) : null}
-                        </>
-                      ) : (
+                      <video
+                        ref={previewVideoRef}
+                        autoPlay
+                        muted
+                        playsInline
+                        onPlaying={() => setPreviewVideoActive(true)}
+                        onWaiting={() => setPreviewVideoActive(false)}
+                        onError={() => setPreviewVideoActive(false)}
+                      />
+                      {!previewVideoActive ? (
                         <div className="broadcast-preview-empty">
                           <strong>
                             {cameraConnectionState === 'CONNECTED' || activePreviewStream
-                              ? 'Waiting for live camera video'
+                              ? 'Camera connected; waiting for video'
                               : 'Broadcast preview inactive'}
                           </strong>
                           <span>
                             {activePreviewStream
-                              ? 'The camera connection is present, but its video track is not currently live.'
+                              ? 'A live video track has not started playback yet.'
                               : 'Connect a camera and map it to a table to preview the active feed.'}
                           </span>
                         </div>
-                      )}
+                      ) : null}
+                      {previewVideoActive && activePreviewOverlay ? (
+                        <div className="broadcast-preview-overlay" aria-live="polite">
+                          <div className="broadcast-preview-overlay__meta">
+                            <span>{activePreviewOverlay.label}</span>
+                            <span>{activePreviewOverlay.durationSeconds}s</span>
+                          </div>
+                          {activePreviewOverlay.logoDataUrl ? (
+                            <div className="broadcast-preview-overlay__logo">
+                              <img src={activePreviewOverlay.logoDataUrl} alt={`${activePreviewOverlay.title} logo`} />
+                            </div>
+                          ) : null}
+                          <strong>{activePreviewOverlay.title}</strong>
+                          {activePreviewOverlay.players ? (
+                            <div className="broadcast-preview-overlay__players">
+                              {activePreviewOverlay.players.map((player, index) => (
+                                <div key={`${activePreviewOverlay.id}-${player.id || index}`}>
+                                  <span>{player.name}</span>
+                                  <b>{activePreviewOverlay.showScores ? player.score : `ID ${player.id.slice(0, 8) || 'pending'}`}</b>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                          <span>{activePreviewOverlay.subtitle}</span>
+                          {activePreviewOverlay.caption ? <small>{activePreviewOverlay.caption}</small> : null}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="broadcast-preview-meta">
                       <span>
