@@ -1,10 +1,11 @@
 import { HashRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useTournamentStore } from '@/store/tournamentStore';
-import { initializeAuth, subscribeToAuthChanges } from '@/lib/auth';
+import { getCurrentUser, initializeAuth, subscribeToAuthChanges } from '@/lib/auth';
 import { getRuntimeStatus } from '@/lib/runtime';
 import { useTouchClickGuard } from '@/lib/touchClickGuard';
 import Navigation from '@/components/Navigation';
+import RequiredPasswordReset from '@/pages/RequiredPasswordReset';
 
 // Pages
 import Dashboard from '@/pages/Dashboard';
@@ -54,6 +55,7 @@ function AppLayout() {
   const isViewerOnly = location.pathname.startsWith('/tdtv') || location.pathname.startsWith('/camera-link');
   const runtimeStatus = getRuntimeStatus();
   const touchClickGuard = useTouchClickGuard();
+  const currentUser = getCurrentUser();
 
   return (
     <div className="app-shell" {...touchClickGuard}>
@@ -62,26 +64,32 @@ function AppLayout() {
           {runtimeStatus.message}
         </div>
       )}
-      {!isViewerOnly && <Navigation />}
-      <main className={`main-content ${isViewerOnly ? 'main-content--viewer' : ''}`}>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-          <Route path="/terms-of-service" element={<TermsOfService />} />
-          <Route path="/account" element={<AccountPage />} />
-          <Route path="/admin" element={<AdminConsole />} />
-          <Route path="/tournaments" element={<Tournaments />} />
-          <Route path="/tournament/new" element={<TournamentSetup />} />
-          <Route path="/tournament/:id" element={<Tournament />} />
-          <Route path="/tournament/:id/workspace" element={<Workspace />} />
-          <Route path="/broadcast/:id" element={<BroadcastView />} />
-          <Route path="/camera-link/:pairCode" element={<CameraSender />} />
-          <Route path="/tv-guide" element={<TvGuide />} />
-          <Route path="/tdtv" element={<TdtvViewer />} />
-          <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
-        </Routes>
-      </main>
+      {currentUser.requiresPasswordReset ? (
+        <RequiredPasswordReset />
+      ) : (
+        <>
+          {!isViewerOnly && <Navigation />}
+          <main className={`main-content ${isViewerOnly ? 'main-content--viewer' : ''}`}>
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+              <Route path="/terms-of-service" element={<TermsOfService />} />
+              <Route path="/account" element={<AccountPage />} />
+              <Route path="/admin" element={<AdminConsole />} />
+              <Route path="/tournaments" element={<Tournaments />} />
+              <Route path="/tournament/new" element={<TournamentSetup />} />
+              <Route path="/tournament/:id" element={<Tournament />} />
+              <Route path="/tournament/:id/workspace" element={<Workspace />} />
+              <Route path="/broadcast/:id" element={<BroadcastView />} />
+              <Route path="/camera-link/:pairCode" element={<CameraSender />} />
+              <Route path="/tv-guide" element={<TvGuide />} />
+              <Route path="/tdtv" element={<TdtvViewer />} />
+              <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
+            </Routes>
+          </main>
+        </>
+      )}
     </div>
   );
 }

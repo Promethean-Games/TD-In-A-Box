@@ -69,6 +69,7 @@ export interface AppUser {
   tdProfileId?: string;
   tdChannelId?: number | null;
   permissions?: PermissionName[];
+  requiresPasswordReset?: boolean;
 }
 
 export interface AuthSignUpResult {
@@ -227,7 +228,6 @@ const DEFAULT_USER: AppUser = {
 };
 
 export const PLATFORM_ADMIN_EMAIL = (import.meta.env.VITE_PLATFORM_ADMIN_EMAIL ?? 'info@promethean-games.com').trim().toLowerCase();
-const PLATFORM_ADMIN_EMAILS = [PLATFORM_ADMIN_EMAIL].filter(Boolean);
 
 export function isAuthorizedPlatformAdminEmail(email: string | null | undefined): boolean {
   return typeof email === 'string' && email.trim().toLowerCase() === PLATFORM_ADMIN_EMAIL;
@@ -243,6 +243,12 @@ function isValidStatus(value: unknown): value is AccountStatus {
 
 function isValidPermission(value: unknown): value is PermissionName {
   return typeof value === 'string' && value in PERMISSION_DESCRIPTIONS;
+}
+
+export function resolveSupabaseRole(email: string, metadataRole: unknown): UserRole {
+  if (!isValidRole(metadataRole)) return 'USER';
+  if (metadataRole === 'PLATFORM_ADMIN' && !isAuthorizedPlatformAdminEmail(email)) return 'USER';
+  return metadataRole;
 }
 
 function normalizeVenueIds(value: unknown): string[] {
@@ -298,7 +304,8 @@ function fromStoredUser(user: Partial<AppUser>): AppUser {
     venueIds: normalizeVenueIds(user.venueIds),
     tdProfileId: typeof user.tdProfileId === 'string' ? user.tdProfileId : undefined,
     tdChannelId: typeof user.tdChannelId === 'number' ? user.tdChannelId : undefined,
-    permissions: normalizePermissions(user.permissions, role)
+    permissions: normalizePermissions(user.permissions, role),
+    requiresPasswordReset: Boolean(user.requiresPasswordReset)
   });
 }
 
@@ -306,8 +313,7 @@ function mapSupabaseUser(user: SupabaseUser): AppUser {
   const appMetadata = user.app_metadata ?? {};
   const userMetadata = user.user_metadata ?? {};
   const email = user.email ?? '';
-  const isPlatformAdminUser = isAuthorizedPlatformAdminEmail(email);
-  const role = isPlatformAdminUser ? 'PLATFORM_ADMIN' : isValidRole(appMetadata.role) ? appMetadata.role : 'USER';
+  const role = resolveSupabaseRole(email, appMetadata.role);
 
   return applyPlatformAdminOverrides({
     id: user.id,
@@ -320,12 +326,13 @@ function mapSupabaseUser(user: SupabaseUser): AppUser {
     email,
     role,
     tier: isSubscriptionTier(appMetadata.tier) ? appMetadata.tier : 'BASIC',
-    status: isPlatformAdminUser ? 'ACTIVE' : isValidStatus(appMetadata.status) ? appMetadata.status : 'ACTIVE',
-    verified: isPlatformAdminUser ? true : Boolean(appMetadata.verified),
+    status: isValidStatus(appMetadata.status) ? appMetadata.status : 'ACTIVE',
+    verified: Boolean(appMetadata.verified),
     venueIds: normalizeVenueIds(appMetadata.venue_ids),
     tdProfileId: typeof appMetadata.td_profile_id === 'string' ? appMetadata.td_profile_id : undefined,
     tdChannelId: typeof appMetadata.td_channel_id === 'number' ? appMetadata.td_channel_id : undefined,
-    permissions: normalizePermissions(appMetadata.permissions, role)
+    permissions: normalizePermissions(appMetadata.permissions, role),
+    requiresPasswordReset: userMetadata.force_password_reset === true
   });
 }
 
@@ -541,6 +548,28 @@ export async function signOutCurrentUser(): Promise<void> {
   clearCurrentUser();
 }
 
+export async function updateCurrentUserPassword(password: string): Promise<AppUser> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase auth is not configured.');
+  }
+  if (password.length < 8) {
+    throw new Error('Password must be at least 8 characters.');
+  }
+
+  const { data, error } = await supabase.auth.updateUser({
+    password,
+    data: { force_password_reset: false }
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!data.user) {
+    throw new Error('No authenticated user was returned after changing the password.');
+  }
+
+  return persistCurrentUser(mapSupabaseUser(data.user));
+}
+
 export async function updateCurrentUserProfile(name: string, email: string): Promise<AppUser> {
   const currentUser = getCurrentUser();
   const trimmedName = name.trim();
@@ -598,4 +627,3 @@ export async function updateCurrentUserSubscription(tier: SubscriptionTier): Pro
     tier
   });
 }
-

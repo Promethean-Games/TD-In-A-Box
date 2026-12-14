@@ -105,6 +105,14 @@ npm run lint      # Check code quality
 - **Works well on Pages today:** single-browser tournament setup, bracket management, local broadcast UI flows, TDTV viewer layout checks.
 - **Needs Supabase configured for a real multi-device field test:** shared tournament data, auth, remote phone camera pairing across devices, and synchronized broadcast state.
 
+### Pro+ test account setup
+
+For a privileged feature-testing account, create the user in the configured Supabase project using the Supabase Dashboard or another trusted admin-only tool. Do not add its password or a service-role key to this repository or any `VITE_` environment variable.
+
+Set the user's `app_metadata` to `role: "TD"`, `tier: "PRO_PLUS"`, `status: "ACTIVE"`, and `verified: true`. Set `user_metadata.force_password_reset: true` to require a password change immediately after sign-in. The app accepts the account email in the sign-in form and blocks app navigation until the user chooses a new password. The email address by itself does not grant platform-admin access; that role must also be explicitly set in trusted `app_metadata` and match `VITE_PLATFORM_ADMIN_EMAIL`.
+
+Sign out remains available from the Account page (and from the required password-change screen).
+
 **For other hosting (Vercel, Netlify, etc):**
 
 Just upload the `dist/` folder. No backend configuration needed.

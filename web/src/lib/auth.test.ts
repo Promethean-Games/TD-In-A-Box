@@ -13,6 +13,7 @@ import {
   hasPermission,
   isAuthorizedPlatformAdminEmail,
   listEffectivePermissions,
+  resolveSupabaseRole,
   type AppUser
 } from './auth';
 
@@ -99,6 +100,13 @@ describe('authorization model', () => {
 
     expect(isAuthorizedPlatformAdminEmail(imposter.email)).toBe(false);
     expect(getUserTierLabel(imposter)).toBe('BASIC');
+  });
+
+  it('does not grant platform admin based on the configured email alone', () => {
+    expect(resolveSupabaseRole('info@promethean-games.com', undefined)).toBe('USER');
+    expect(resolveSupabaseRole('info@promethean-games.com', 'TD')).toBe('TD');
+    expect(resolveSupabaseRole('info@promethean-games.com', 'PLATFORM_ADMIN')).toBe('PLATFORM_ADMIN');
+    expect(resolveSupabaseRole('tester@example.com', 'PLATFORM_ADMIN')).toBe('USER');
   });
 
   it('blocks bare users from pro+ permissions', () => {
