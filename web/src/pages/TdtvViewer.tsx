@@ -4,7 +4,6 @@ import {
   deriveBroadcastChannelsFromTournaments,
   getBroadcastOverlayFrames,
   getBroadcastPublicationByChannelId,
-  getBroadcastChannelById,
   getPublishedBroadcastLiveStream,
   subscribeToBroadcastPublications,
   getTdtvLobbySlides,
@@ -43,6 +42,7 @@ export default function TdtvViewer() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
+  const [relayError, setRelayError] = useState<string | null>(null);
 
   const filteredChannels = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -53,12 +53,13 @@ export default function TdtvViewer() {
   }, [channels, query]);
 
   const activeChannel = useMemo(() => {
-    const byRoute = getBroadcastChannelById(channelId);
-    const fallback = byRoute ?? filteredChannels[0] ?? getBroadcastChannelById(channels[0]?.id);
+    const fallback = channelId
+      ? channels.find((channel) => channel.id === channelId) ?? null
+      : filteredChannels[0] ?? channels[0] ?? null;
 
     return {
-      id: fallback?.id ?? 'empty',
-      name: fallback?.name ?? 'Featured table',
+      id: channelId ?? fallback?.id ?? 'empty',
+      name: fallback?.name ?? (channelId ? 'TDTV Channel' : 'Featured table'),
       venue: fallback?.venue ?? 'Venue pending',
       location: fallback?.location ?? 'Location pending',
       now: fallback?.now ?? 'No live stream selected',
@@ -108,34 +109,49 @@ export default function TdtvViewer() {
     }
 
     let cancelled = false;
+    let retryTimer: number | null = null;
     setRelayStream(null);
-    if (relayRef.current?.channelId === channelKey) {
-      return;
+    setRelayError(null);
+    if (relayRef.current) {
+      const previousRelay = relayRef.current;
+      relayRef.current = null;
+      void previousRelay.stop();
     }
 
-    void (async () => {
+    const connectRelay = async () => {
       try {
-        if (relayRef.current) {
-          await relayRef.current.stop();
-          relayRef.current = null;
-        }
         const relay = await createViewerChannelRelay(channelKey, (stream) => {
           if (!cancelled) {
             setRelayStream(stream);
+            if (stream) setRelayError(null);
           }
+        }, (message) => {
+          if (!cancelled) setRelayError(message);
         });
         if (cancelled) {
           await relay.stop();
           return;
         }
         relayRef.current = relay;
-      } catch {
-        // relay is best effort; metadata-only fallback remains visible
+      } catch (error) {
+        if (cancelled) return;
+        setRelayError(error instanceof Error ? error.message : 'Unable to connect to the TDTV live relay.');
+        retryTimer = window.setTimeout(() => {
+          void connectRelay();
+        }, 3000);
       }
-    })();
+    };
+
+    void connectRelay();
 
     return () => {
       cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      if (relayRef.current?.channelId === channelKey) {
+        const relay = relayRef.current;
+        relayRef.current = null;
+        void relay.stop();
+      }
     };
   }, [activeChannel.id, isLobbyChannel]);
 
@@ -200,7 +216,10 @@ export default function TdtvViewer() {
         video.removeAttribute('src');
         video.srcObject = effectiveStream;
       }
-      void video.play().catch(() => setIsVideoReady(false));
+      void video.play().catch((error) => {
+        setIsVideoReady(false);
+        setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not start live video playback.');
+      });
       return;
     }
     if (video.src !== liveStreamUrl) {
@@ -208,7 +227,10 @@ export default function TdtvViewer() {
       video.src = liveStreamUrl;
       video.load();
     }
-    void video.play().catch(() => setIsVideoReady(false));
+    void video.play().catch((error) => {
+      setIsVideoReady(false);
+      setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not start live video playback.');
+    });
   }, [effectiveStream, isLobbyChannel, liveStreamUrl, shouldAttemptLiveVideo]);
 
   useEffect(() => {
@@ -329,16 +351,43 @@ export default function TdtvViewer() {
                   controls={false}
                   onLoadedData={() => setIsVideoReady(true)}
                   onCanPlay={() => setIsVideoReady(true)}
-                  onPlaying={() => setIsVideoReady(true)}
-                  onError={() => setIsVideoReady(false)}
+                  onPlaying={() => {
+                    setIsVideoReady(true);
+                    setRelayError(null);
+                  }}
+                  onWaiting={() => setIsVideoReady(false)}
+                  onError={() => {
+                    setIsVideoReady(false);
+                    setRelayError('The selected channel source could not be played.');
+                  }}
                 />
               ) : null}
               <div className="player-head">
-                <span className="live-pill">{isLobbyChannel ? 'TDTV LOOP' : 'LIVE NOW'}</span>
+                <span className={`live-pill ${!isLobbyChannel && !isVideoReady ? 'live-pill--standby' : ''}`}>
+                  {isLobbyChannel
+                    ? 'TDTV LOOP'
+                    : isVideoReady
+                      ? 'LIVE NOW'
+                      : relayError
+                        ? 'FEED ERROR'
+                        : activePublication?.status === 'LIVE'
+                          ? 'CONNECTING FEED'
+                          : 'NO LIVE VIDEO'}
+                </span>
                 <button type="button" className="fullscreen-btn" onClick={toggleFullscreen}>
                   {isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
                 </button>
               </div>
+              {!isLobbyChannel && !isVideoReady ? (
+                <div className="viewer-feed-status" role="status" aria-live="polite">
+                  <strong>{relayError ? 'Live feed connection failed' : 'Waiting for live video'}</strong>
+                  <span>
+                    {relayError ?? (activePublication?.status === 'LIVE'
+                      ? 'The channel is live; establishing the video connection.'
+                      : 'This channel has no active video stream yet.')}
+                  </span>
+                </div>
+              ) : null}
               <div className="player-overlay">
                 {isLobbyChannel ? (
                   <>

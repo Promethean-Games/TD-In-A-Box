@@ -625,10 +625,21 @@ export default function Tournament() {
         });
       return;
     }
+    if (cameraInputMode === 'NETWORK' && selectedCameraSource?.streamUrl) {
+      if (video.src !== selectedCameraSource.streamUrl) {
+        video.srcObject = null;
+        video.src = selectedCameraSource.streamUrl;
+        video.load();
+      }
+      void video.play().catch((error) => {
+        setCameraError(error instanceof Error ? `Network camera preview failed: ${error.message}` : 'Network camera preview could not start.');
+      });
+      return;
+    }
     video.srcObject = null;
     video.removeAttribute('src');
     video.load();
-  }, [activePreviewStream, workflowTab]);
+  }, [activePreviewStream, cameraInputMode, selectedCameraSource?.streamUrl, workflowTab]);
 
   useEffect(() => {
     return () => {
@@ -804,10 +815,13 @@ export default function Tournament() {
 
   useEffect(() => {
     const activeChannelId = selectedBroadcastChannel?.id ?? '';
+    const hasLiveVideoTrack = Boolean(
+      activePreviewStream?.getVideoTracks().some((track) => track.readyState === 'live')
+    );
     const shouldRelayLiveFeed =
       broadcastConfig.streamStatus === 'LIVE' &&
       activeChannelId.length > 0 &&
-      Boolean(activePreviewStream);
+      hasLiveVideoTrack;
 
     if (!shouldRelayLiveFeed || !activePreviewStream) {
       if (liveRelayRef.current) {
@@ -949,8 +963,9 @@ export default function Tournament() {
     selectedBroadcastChannel &&
       allowedBroadcastChannels.some((channel) => channel.id === selectedBroadcastChannel.id)
   );
+  const hasLivePreviewTrack = Boolean(activePreviewStream?.getVideoTracks().some((track) => track.readyState === 'live'));
   const hasConnectedCameraFeed =
-    Boolean(activePreviewStream) &&
+    (hasLivePreviewTrack || (cameraInputMode === 'NETWORK' && previewVideoActive)) &&
     Boolean(selectedCameraSource?.id) &&
     Boolean(selectedCameraSource?.id && (broadcastConfig.cameraTableMap?.[selectedCameraSource.id] ?? 0) > 0);
   const hasMappedCameraTable = Boolean(selectedCameraSource?.id && (broadcastConfig.cameraTableMap?.[selectedCameraSource.id] ?? 0) > 0);
@@ -2382,17 +2397,12 @@ export default function Tournament() {
     }
     if (!selectedBroadcastChannel) return;
 
-    const scheduleState = currentTournament?.date ? (() => {
-      const startsAt = new Date(currentTournament.date);
-      return Number.isNaN(startsAt.getTime()) ? null : { startsAt, isComingSoon: Date.now() < startsAt.getTime() };
-    })() : null;
-
     updateBroadcastConfig((current) => ({
       ...current,
-      streamStatus: scheduleState?.isComingSoon ? 'UP_NEXT' : 'LIVE',
+      streamStatus: 'LIVE',
       cameraId: selectedCameraSource?.id ?? current.cameraId
     }));
-    const publication = buildBroadcastPublication(scheduleState?.isComingSoon ? 'UP_NEXT' : 'LIVE');
+    const publication = buildBroadcastPublication('LIVE');
     const existingPublication = getBroadcastPublicationByTournamentId(currentTournament.id);
     if (publication) {
       if (existingPublication && existingPublication.channelId !== publication.channelId) {
@@ -2405,11 +2415,7 @@ export default function Tournament() {
     }
     setCameraError(null);
     setIsGoLiveConfirmOpen(false);
-    setCameraStatusNote(
-      scheduleState?.isComingSoon
-        ? `Broadcast armed for ${formatChannelOptionLabel(selectedBroadcastChannel)}. Coming soon overlay will stay active until start time.`
-        : `Live on ${formatChannelOptionLabel(selectedBroadcastChannel)}.`
-    );
+    setCameraStatusNote(`Live on ${formatChannelOptionLabel(selectedBroadcastChannel)}. TDTV viewers are connecting to the live feed.`);
   };
 
   const handleStandbyBroadcast = () => {

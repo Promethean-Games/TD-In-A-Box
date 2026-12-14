@@ -49,18 +49,27 @@ async function subscribeRelayChannel(channelName: string) {
     config: { broadcast: { self: true } }
   });
   await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      void channel.unsubscribe();
+      reject(error);
+    };
     const timeout = window.setTimeout(() => {
-      reject(new Error('Timed out waiting for TDTV relay signaling channel.'));
+      fail(new Error('Timed out waiting for TDTV relay signaling channel.'));
     }, 7000);
     channel.subscribe((status, error) => {
+      if (settled) return;
       if (status === 'SUBSCRIBED') {
+        settled = true;
         window.clearTimeout(timeout);
         resolve();
         return;
       }
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || error) {
-        window.clearTimeout(timeout);
-        reject(error ?? new Error('Unable to subscribe to TDTV relay signaling channel.'));
+        fail(error ?? new Error('Unable to subscribe to TDTV relay signaling channel.'));
       }
     });
   });
@@ -85,14 +94,18 @@ export async function createHostChannelRelay(
 ): Promise<HostChannelRelay> {
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId));
   const peersByViewerId = new Map<string, RTCPeerConnection>();
+  const pendingPeerSetupByViewerId = new Map<string, Promise<void>>();
+  const pendingIceByViewerId = new Map<string, RTCIceCandidateInit[]>();
   let currentStream = initialStream;
   let isClosed = false;
 
   const closeViewerPeer = (viewerId: string) => {
     const peer = peersByViewerId.get(viewerId);
-    if (!peer) return;
-    peer.close();
-    peersByViewerId.delete(viewerId);
+    if (peer) {
+      peer.close();
+      peersByViewerId.delete(viewerId);
+    }
+    pendingIceByViewerId.delete(viewerId);
   };
 
   const addTracksToPeer = (peer: RTCPeerConnection, stream: MediaStream) => {
@@ -106,42 +119,81 @@ export async function createHostChannelRelay(
     }
   };
 
-  const createPeerForViewer = async (viewerId: string) => {
-    closeViewerPeer(viewerId);
-    const iceConfiguration = await getTemporaryIceConfiguration({
-      onDiagnostic: (message) => onError?.(message)
-    });
-    const peer = new RTCPeerConnection({ iceServers: iceConfiguration.iceServers });
-    peersByViewerId.set(viewerId, peer);
-    addTracksToPeer(peer, currentStream);
-
-    peer.onicecandidate = (event) => {
-      if (!event.candidate || isClosed) return;
-      void sendRelayMessage(relayChannel, {
-        type: 'host-ice',
-        viewerId,
-        payload: event.candidate.toJSON(),
-        ts: Date.now()
-      });
-    };
-
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected' || peer.connectionState === 'closed') {
-        closeViewerPeer(viewerId);
-      }
-    };
-
-    const offer = await peer.createOffer({
-      offerToReceiveAudio: false,
-      offerToReceiveVideo: false
-    });
-    await peer.setLocalDescription(offer);
+  const sendPeerOffer = async (viewerId: string, peer: RTCPeerConnection) => {
+    if (!peer.localDescription || peer.localDescription.type !== 'offer') return;
     await sendRelayMessage(relayChannel, {
       type: 'host-offer',
       viewerId,
-      payload: offer,
+      payload: peer.localDescription.toJSON(),
       ts: Date.now()
     });
+  };
+
+  const flushPendingIce = async (viewerId: string, peer: RTCPeerConnection) => {
+    const candidates = pendingIceByViewerId.get(viewerId) ?? [];
+    pendingIceByViewerId.delete(viewerId);
+    for (const candidate of candidates) {
+      try {
+        await peer.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (error) {
+        onError?.(relayErrorMessage(error, 'Failed to apply queued viewer ICE candidate.'));
+      }
+    }
+  };
+
+  const createPeerForViewer = async (viewerId: string) => {
+    const existingPeer = peersByViewerId.get(viewerId);
+    if (existingPeer && !['failed', 'disconnected', 'closed'].includes(existingPeer.connectionState)) {
+      if (existingPeer.signalingState === 'have-local-offer' && !existingPeer.remoteDescription) {
+        await sendPeerOffer(viewerId, existingPeer);
+      }
+      return;
+    }
+
+    const pendingSetup = pendingPeerSetupByViewerId.get(viewerId);
+    if (pendingSetup) return;
+
+    const setup = (async () => {
+      closeViewerPeer(viewerId);
+      const iceConfiguration = await getTemporaryIceConfiguration({
+        onDiagnostic: (message) => onError?.(message)
+      });
+      if (isClosed) return;
+      const peer = new RTCPeerConnection({ iceServers: iceConfiguration.iceServers });
+      peersByViewerId.set(viewerId, peer);
+      addTracksToPeer(peer, currentStream);
+
+      peer.onicecandidate = (event) => {
+        if (!event.candidate || isClosed) return;
+        void sendRelayMessage(relayChannel, {
+          type: 'host-ice',
+          viewerId,
+          payload: event.candidate.toJSON(),
+          ts: Date.now()
+        }).catch((error) => {
+          onError?.(relayErrorMessage(error, 'Failed to send host ICE candidate.'));
+        });
+      };
+
+      peer.onconnectionstatechange = () => {
+        if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected' || peer.connectionState === 'closed') {
+          closeViewerPeer(viewerId);
+        }
+      };
+
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      await sendPeerOffer(viewerId, peer);
+    })();
+
+    pendingPeerSetupByViewerId.set(viewerId, setup);
+    try {
+      await setup;
+    } finally {
+      if (pendingPeerSetupByViewerId.get(viewerId) === setup) {
+        pendingPeerSetupByViewerId.delete(viewerId);
+      }
+    }
   };
 
   relayChannel.on('broadcast', { event: 'relay' }, ({ payload }) => {
@@ -158,16 +210,30 @@ export async function createHostChannelRelay(
     if (message.type === 'viewer-answer' && message.viewerId && message.payload) {
       const peer = peersByViewerId.get(message.viewerId);
       if (!peer) return;
-      void peer.setRemoteDescription(new RTCSessionDescription(message.payload as RTCSessionDescriptionInit)).catch((error) => {
-        onError?.(relayErrorMessage(error, 'Failed to apply viewer answer.'));
-      });
+      void (async () => {
+        try {
+          await peer.setRemoteDescription(new RTCSessionDescription(message.payload as RTCSessionDescriptionInit));
+          await flushPendingIce(message.viewerId as string, peer);
+        } catch (error) {
+          onError?.(relayErrorMessage(error, 'Failed to apply viewer answer.'));
+        }
+      })();
       return;
     }
 
     if (message.type === 'viewer-ice' && message.viewerId && message.payload) {
       const peer = peersByViewerId.get(message.viewerId);
       if (!peer) return;
-      void peer.addIceCandidate(new RTCIceCandidate(message.payload as RTCIceCandidateInit)).catch(() => undefined);
+      const candidate = message.payload as RTCIceCandidateInit;
+      if (!peer.remoteDescription) {
+        const pending = pendingIceByViewerId.get(message.viewerId) ?? [];
+        pending.push(candidate);
+        pendingIceByViewerId.set(message.viewerId, pending);
+        return;
+      }
+      void peer.addIceCandidate(new RTCIceCandidate(candidate)).catch((error) => {
+        onError?.(relayErrorMessage(error, 'Failed to apply viewer ICE candidate.'));
+      });
       return;
     }
 
@@ -208,16 +274,60 @@ export async function createHostChannelRelay(
 
 export async function createViewerChannelRelay(
   channelId: string,
-  onStream: (stream: MediaStream) => void,
+  onStream: (stream: MediaStream | null) => void,
   onError?: (message: string) => void
 ): Promise<ViewerChannelRelay> {
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId));
   const viewerId = randomRelayId();
-  const iceConfiguration = await getTemporaryIceConfiguration({
-    onDiagnostic: (message) => onError?.(message)
-  });
+  let iceConfiguration: Awaited<ReturnType<typeof getTemporaryIceConfiguration>>;
+  try {
+    iceConfiguration = await getTemporaryIceConfiguration({
+      onDiagnostic: (message) => onError?.(message)
+    });
+  } catch (error) {
+    await relayChannel.unsubscribe();
+    throw error;
+  }
   const peer = new RTCPeerConnection({ iceServers: iceConfiguration.iceServers });
   let isClosed = false;
+  let hasReceivedOffer = false;
+  let readyRetryTimer: number | null = null;
+  let remoteDescriptionTask: Promise<void> | null = null;
+  const pendingIceCandidates: RTCIceCandidateInit[] = [];
+
+  const sendViewerReady = () => sendRelayMessage(relayChannel, {
+    type: 'viewer-ready',
+    viewerId,
+    ts: Date.now()
+  });
+
+  const startReadyRetry = () => {
+    if (readyRetryTimer !== null) return;
+    readyRetryTimer = window.setInterval(() => {
+      if (hasReceivedOffer || isClosed) return;
+      void sendViewerReady().catch((error) => {
+        onError?.(relayErrorMessage(error, 'Failed to request TDTV live stream.'));
+      });
+    }, 2500);
+  };
+
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState !== 'failed' && peer.connectionState !== 'disconnected') return;
+    onStream(null);
+    hasReceivedOffer = false;
+    remoteDescriptionTask = null;
+    startReadyRetry();
+  };
+
+  const flushPendingIce = async () => {
+    for (const candidate of pendingIceCandidates.splice(0)) {
+      try {
+        await peer.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (error) {
+        onError?.(relayErrorMessage(error, 'Failed to apply queued host ICE candidate.'));
+      }
+    }
+  };
 
   peer.ontrack = (event) => {
     const stream = event.streams?.[0] ?? null;
@@ -238,7 +348,7 @@ export async function createViewerChannelRelay(
       viewerId,
       payload: event.candidate.toJSON(),
       ts: Date.now()
-    });
+    }).catch((error) => onError?.(relayErrorMessage(error, 'Failed to send viewer ICE candidate.')));
   };
 
   relayChannel.on('broadcast', { event: 'relay' }, ({ payload }) => {
@@ -247,7 +357,11 @@ export async function createViewerChannelRelay(
 
     if (message.type === 'host-stop') {
       if (!isClosed) {
-        peer.close();
+        onStream(null);
+        hasReceivedOffer = false;
+        remoteDescriptionTask = null;
+        pendingIceCandidates.length = 0;
+        startReadyRetry();
       }
       return;
     }
@@ -255,10 +369,17 @@ export async function createViewerChannelRelay(
     if (!message.viewerId || message.viewerId !== viewerId) return;
 
     if (message.type === 'host-offer' && message.payload) {
+      if (hasReceivedOffer || remoteDescriptionTask) return;
+      hasReceivedOffer = true;
+      if (readyRetryTimer !== null) {
+        window.clearInterval(readyRetryTimer);
+        readyRetryTimer = null;
+      }
       void (async () => {
-        try {
+        remoteDescriptionTask = (async () => {
           const offer = message.payload as RTCSessionDescriptionInit;
           await peer.setRemoteDescription(new RTCSessionDescription(offer));
+          await flushPendingIce();
           const answer = await peer.createAnswer();
           await peer.setLocalDescription(answer);
           await sendRelayMessage(relayChannel, {
@@ -267,29 +388,49 @@ export async function createViewerChannelRelay(
             payload: answer,
             ts: Date.now()
           });
+        })();
+        try {
+          await remoteDescriptionTask;
         } catch (error) {
           onError?.(relayErrorMessage(error, 'Failed to answer host relay offer.'));
-        }
+          hasReceivedOffer = false;
+          remoteDescriptionTask = null;
+            startReadyRetry();
+          }
       })();
       return;
     }
 
     if (message.type === 'host-ice' && message.payload) {
-      void peer.addIceCandidate(new RTCIceCandidate(message.payload as RTCIceCandidateInit)).catch(() => undefined);
+      const candidate = message.payload as RTCIceCandidateInit;
+      if (!peer.remoteDescription) {
+        pendingIceCandidates.push(candidate);
+        return;
+      }
+      void peer.addIceCandidate(new RTCIceCandidate(candidate)).catch((error) => {
+        onError?.(relayErrorMessage(error, 'Failed to apply host ICE candidate.'));
+      });
     }
   });
 
-  await sendRelayMessage(relayChannel, {
-    type: 'viewer-ready',
-    viewerId,
-    ts: Date.now()
-  });
+  try {
+    await sendViewerReady();
+  } catch (error) {
+    peer.close();
+    await relayChannel.unsubscribe();
+    throw error;
+  }
+  startReadyRetry();
 
   return {
     channelId,
     stop: async () => {
       if (isClosed) return;
       isClosed = true;
+      if (readyRetryTimer !== null) {
+        window.clearInterval(readyRetryTimer);
+        readyRetryTimer = null;
+      }
       await sendRelayMessage(relayChannel, {
         type: 'viewer-stop',
         viewerId,
