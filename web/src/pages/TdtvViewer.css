@@ -97,6 +97,11 @@
   opacity: 1;
 }
 
+.viewer-live-video.is-transitioning {
+  opacity: 0;
+  transition-duration: 220ms;
+}
+
 .player-head {
   display: flex;
   justify-content: space-between;
@@ -626,6 +631,147 @@
 .viewer-info-next {
   color: rgba(255, 255, 255, 0.75);
   font-size: 0.86rem;
+}
+
+.tdtv-chat {
+  display: grid;
+  grid-template-rows: auto minmax(150px, 250px) auto;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(13, 20, 29, 0.96), rgba(7, 12, 18, 0.96));
+}
+
+.tdtv-chat__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.tdtv-chat__header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.tdtv-chat__header div > span {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 0.75rem;
+}
+
+.tdtv-chat__live-indicator {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff4d5d;
+  box-shadow: 0 0 12px rgba(255, 77, 93, 0.65);
+}
+
+.tdtv-chat__messages {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow: auto;
+  padding: 2px 6px 2px 2px;
+}
+
+.tdtv-chat__message {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.tdtv-chat__message strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #b7e7ff;
+  font-size: 0.78rem;
+}
+
+.tdtv-chat__message p {
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.85rem;
+}
+
+.tdtv-chat__message time {
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 0.68rem;
+}
+
+.tdtv-chat__empty {
+  align-self: center;
+  margin: auto;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 0.86rem;
+  text-align: center;
+}
+
+.tdtv-chat__form {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.32fr) minmax(0, 1fr) 42px;
+  gap: 8px;
+}
+
+.tdtv-chat__form input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+}
+
+.tdtv-chat__form input:focus-visible {
+  border-color: rgba(91, 211, 255, 0.62);
+  outline: 2px solid rgba(91, 211, 255, 0.2);
+}
+
+.tdtv-chat__form input:disabled {
+  opacity: 0.55;
+}
+
+.tdtv-chat__form button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #ff4d5d, #d91f2d);
+  color: #fff;
+  cursor: pointer;
+}
+
+.tdtv-chat__form button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.tdtv-chat .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .tdtv-chat__form {
+    grid-template-columns: minmax(0, 1fr) 42px;
+  }
+
+  .tdtv-chat__name {
+    grid-column: 1 / -1;
+  }
 }
 
 .viewer-rail {

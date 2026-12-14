@@ -8,6 +8,7 @@ type RelayMessageType =
   | 'viewer-stop'
   | 'host-offer'
   | 'host-ice'
+  | 'host-camera-transition'
   | 'host-stop';
 
 interface RelayMessage {
@@ -19,7 +20,7 @@ interface RelayMessage {
 
 export interface HostChannelRelay {
   channelId: string;
-  updateStream: (stream: MediaStream) => void;
+  updateStream: (stream: MediaStream) => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -150,6 +151,11 @@ export async function createHostChannelRelay(
       return;
     }
 
+    if (message.type === 'host-camera-transition') {
+      onCameraTransition?.();
+      return;
+    }
+
     const pendingSetup = pendingPeerSetupByViewerId.get(viewerId);
     if (pendingSetup) return;
 
@@ -244,16 +250,31 @@ export async function createHostChannelRelay(
 
   return {
     channelId,
-    updateStream: (stream: MediaStream) => {
+    updateStream: async (stream: MediaStream) => {
       currentStream = stream;
+      try {
+        await sendRelayMessage(relayChannel, {
+          type: 'host-camera-transition',
+          ts: Date.now()
+        });
+      } catch (error) {
+        onError?.(relayErrorMessage(error, 'Failed to notify viewers about the camera transition.'));
+      }
+
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 220));
+      if (isClosed || currentStream !== stream) return;
       const nextVideoTrack = stream.getVideoTracks()[0] ?? null;
       const nextAudioTrack = stream.getAudioTracks()[0] ?? null;
       peersByViewerId.forEach((peer) => {
         peer.getSenders().forEach((sender) => {
           if (sender.track?.kind === 'video') {
-            void sender.replaceTrack(nextVideoTrack);
+            void sender.replaceTrack(nextVideoTrack).catch((error) => {
+              onError?.(relayErrorMessage(error, 'Failed to switch the live video track.'));
+            });
           } else if (sender.track?.kind === 'audio') {
-            void sender.replaceTrack(nextAudioTrack);
+            void sender.replaceTrack(nextAudioTrack).catch((error) => {
+              onError?.(relayErrorMessage(error, 'Failed to switch the live audio track.'));
+            });
           }
         });
       });
@@ -275,7 +296,8 @@ export async function createHostChannelRelay(
 export async function createViewerChannelRelay(
   channelId: string,
   onStream: (stream: MediaStream | null) => void,
-  onError?: (message: string) => void
+  onError?: (message: string) => void,
+  onCameraTransition?: () => void
 ): Promise<ViewerChannelRelay> {
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId));
   const viewerId = randomRelayId();

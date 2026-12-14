@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   type BroadcastRuntimeConfig,
@@ -45,6 +45,7 @@ export default function BroadcastView() {
   const relayRef = useRef<ViewerChannelRelay | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isVideoReady, setIsVideoReady] = useState(false);
+  const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
   const [status, setStatus] = useState<BroadcastStatus>(channel?.status ?? 'LIVE');
   const [isStreamRunning, setIsStreamRunning] = useState(channel?.status === 'LIVE');
   const [runtimeConfig] = useState<BroadcastRuntimeConfig>(() => getBroadcastRuntimeConfig());
@@ -52,6 +53,18 @@ export default function BroadcastView() {
   const publishedStream = getPublishedBroadcastLiveStream(channel?.id);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
   const effectiveStream = publishedStream ?? relayStream;
+  const cameraTransitionTimerRef = useRef<number | null>(null);
+  const sourceTrackIdRef = useRef('');
+  const triggerCameraTransition = useCallback(() => {
+    setIsCameraTransitioning(true);
+    if (cameraTransitionTimerRef.current !== null) {
+      window.clearTimeout(cameraTransitionTimerRef.current);
+    }
+    cameraTransitionTimerRef.current = window.setTimeout(() => {
+      setIsCameraTransitioning(false);
+      cameraTransitionTimerRef.current = null;
+    }, 500);
+  }, []);
   const liveStreamUrl = activePublication?.streamUrl ?? '';
   const streamHasLiveVideoTrack = useMemo(
     () => Boolean(effectiveStream?.getVideoTracks().some((track) => track.readyState === 'live')),
@@ -103,7 +116,7 @@ export default function BroadcastView() {
           if (!cancelled) {
             setRelayStream(stream);
           }
-        });
+        }, undefined, triggerCameraTransition);
         if (cancelled) {
           await relay.stop();
           return;
@@ -117,7 +130,7 @@ export default function BroadcastView() {
     return () => {
       cancelled = true;
     };
-  }, [channel?.id]);
+  }, [channel?.id, triggerCameraTransition]);
 
   useEffect(() => {
     return () => {
@@ -178,6 +191,25 @@ export default function BroadcastView() {
     void video.play().catch(() => setIsVideoReady(false));
   }, [effectiveStream, liveStreamUrl, shouldAttemptLiveVideo]);
 
+  useEffect(() => {
+    sourceTrackIdRef.current = '';
+  }, [channel?.id]);
+
+  useEffect(() => {
+    const nextTrackId = effectiveStream?.getVideoTracks()[0]?.id ?? '';
+    const previousTrackId = sourceTrackIdRef.current;
+    sourceTrackIdRef.current = nextTrackId;
+    if (nextTrackId && previousTrackId && nextTrackId !== previousTrackId) {
+      triggerCameraTransition();
+    }
+  }, [effectiveStream, triggerCameraTransition]);
+
+  useEffect(() => () => {
+    if (cameraTransitionTimerRef.current !== null) {
+      window.clearTimeout(cameraTransitionTimerRef.current);
+    }
+  }, []);
+
   const toggleFullscreen = async () => {
     const doc = document as FullscreenDoc;
     const player = playerRef.current as FullscreenElement | null;
@@ -230,7 +262,7 @@ export default function BroadcastView() {
             {shouldAttemptLiveVideo ? (
               <video
                 ref={liveVideoRef}
-                className={`broadcast-live-video ${isVideoReady ? 'is-ready' : ''}`}
+                className={`broadcast-live-video ${isVideoReady ? 'is-ready' : ''} ${isCameraTransitioning ? 'is-transitioning' : ''}`}
                 autoPlay
                 muted
                 playsInline

@@ -94,6 +94,11 @@
   opacity: 1;
 }
 
+.broadcast-live-video.is-transitioning {
+  opacity: 0;
+  transition-duration: 220ms;
+}
+
 .player-topbar {
   display: flex;
   justify-content: space-between;

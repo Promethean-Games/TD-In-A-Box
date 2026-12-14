@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CalendarDays, Maximize, Pause, Play, Radio, Trophy, Volume2, VolumeX } from 'lucide-react';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/lib/broadcast';
 import { createViewerChannelRelay, type ViewerChannelRelay } from '@/lib/liveRelay';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
+import TdtvChat from '@/components/TdtvChat';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import './TdtvViewer.css';
@@ -47,6 +48,19 @@ export default function TdtvViewer() {
   const [isMuted, setIsMuted] = useState(true);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
   const [relayError, setRelayError] = useState<string | null>(null);
+  const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
+  const cameraTransitionTimerRef = useRef<number | null>(null);
+  const sourceTrackIdRef = useRef('');
+  const triggerCameraTransition = useCallback(() => {
+    setIsCameraTransitioning(true);
+    if (cameraTransitionTimerRef.current !== null) {
+      window.clearTimeout(cameraTransitionTimerRef.current);
+    }
+    cameraTransitionTimerRef.current = window.setTimeout(() => {
+      setIsCameraTransitioning(false);
+      cameraTransitionTimerRef.current = null;
+    }, 500);
+  }, []);
 
   const schedule = useMemo(() => channels
     .filter((channel) => channel.id !== TDTV_LOOP_CHANNEL_ID)
@@ -100,6 +114,15 @@ export default function TdtvViewer() {
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id);
+  const activeTournament = tournaments.find((tournament) =>
+    tournament.id === (activePublication?.tournamentId ?? activeChannel.id)
+  ) ?? null;
+  const isChatLive = Boolean(
+    !isLobbyChannel &&
+    activeTournament &&
+    activeTournament.status !== 'COMPLETED' &&
+    activePublication?.status === 'LIVE'
+  );
   const overlayFrames = useMemo(
     () => (isLobbyChannel ? [] : getBroadcastOverlayFrames(activePublication)),
     [activePublication, isLobbyChannel]
@@ -162,7 +185,7 @@ export default function TdtvViewer() {
           }
         }, (message) => {
           if (!cancelled) setRelayError(message);
-        });
+        }, triggerCameraTransition);
         if (cancelled) {
           await relay.stop();
           return;
@@ -188,7 +211,7 @@ export default function TdtvViewer() {
         void relay.stop();
       }
     };
-  }, [activeChannel.id, isLobbyChannel]);
+  }, [activeChannel.id, isLobbyChannel, triggerCameraTransition]);
 
   useEffect(() => {
     return () => {
@@ -237,7 +260,23 @@ export default function TdtvViewer() {
 
   useEffect(() => {
     setIsVideoReady(false);
+    sourceTrackIdRef.current = '';
   }, [activeChannel.id, liveStreamUrl, streamHasLiveVideoTrack]);
+
+  useEffect(() => {
+    const nextTrackId = effectiveStream?.getVideoTracks()[0]?.id ?? '';
+    const previousTrackId = sourceTrackIdRef.current;
+    sourceTrackIdRef.current = nextTrackId;
+    if (nextTrackId && previousTrackId && nextTrackId !== previousTrackId) {
+      triggerCameraTransition();
+    }
+  }, [effectiveStream, triggerCameraTransition]);
+
+  useEffect(() => () => {
+    if (cameraTransitionTimerRef.current !== null) {
+      window.clearTimeout(cameraTransitionTimerRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     const video = liveVideoRef.current;
@@ -376,7 +415,7 @@ export default function TdtvViewer() {
             {shouldAttemptLiveVideo ? (
               <video
                 ref={liveVideoRef}
-                className={`viewer-live-video ${isVideoReady ? 'is-ready' : ''}`}
+                className={`viewer-live-video ${isVideoReady ? 'is-ready' : ''} ${isCameraTransitioning ? 'is-transitioning' : ''}`}
                 autoPlay
                 muted={isMuted}
                 playsInline
@@ -485,6 +524,11 @@ export default function TdtvViewer() {
               </button>
             </div>
           </section>
+          <TdtvChat
+            key={activeTournament?.id ?? 'inactive'}
+            tournamentId={activeTournament?.id ?? null}
+            isLive={isChatLive}
+          />
           <section className="viewer-info">
             <div>
               <h2>{activeChannel.name}</h2>

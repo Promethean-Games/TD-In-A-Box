@@ -834,7 +834,7 @@ export default function Tournament() {
     let cancelled = false;
 
     if (liveRelayRef.current?.channelId === activeChannelId) {
-      liveRelayRef.current.updateStream(activePreviewStream);
+      void liveRelayRef.current.updateStream(activePreviewStream);
       broadcastHostSession.relay = liveRelayRef.current;
       return;
     }
