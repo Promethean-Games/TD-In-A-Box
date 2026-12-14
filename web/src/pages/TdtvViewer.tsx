@@ -61,6 +61,7 @@ export default function TdtvViewer() {
         date: tournament?.date ?? null
       };
     })
+    .filter((entry) => entry.status === 'LIVE' || entry.status === 'UP_NEXT')
     .sort((left, right) => {
       const statusRank = (status: string) => status === 'LIVE' ? 0 : status === 'UP_NEXT' ? 1 : 2;
       const byStatus = statusRank(left.status) - statusRank(right.status);
@@ -534,10 +535,14 @@ export default function TdtvViewer() {
           </div>
         </aside>
 
-        <aside className="viewer-ad" aria-label="Promethean Games advertisement">
+        <aside className="viewer-ad" aria-label="Advertisements">
           <img
             src={getPublicAssetPath('images/promethean-games-ad.png')}
             alt="Promethean Games: Play, Learn, Connect. Card games, video games, and VR experiences. American made, veteran owned."
+          />
+          <img
+            src={getPublicAssetPath('images/ad-placeholder.png')}
+            alt="Place your ad here"
           />
         </aside>
       </div>
