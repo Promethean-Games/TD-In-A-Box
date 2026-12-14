@@ -6,6 +6,7 @@ export default function Navigation() {
   const location = useLocation();
   const currentUser = getCurrentUser();
   const isPlatformAdmin = currentUser.role === 'PLATFORM_ADMIN';
+  const isSignedIn = currentUser.id !== 'guest-user';
 
   const isActive = (paths: string[]) => {
     return paths.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`))
@@ -38,6 +39,9 @@ export default function Navigation() {
           {hasPermission(currentUser, 'platform.manage_users') && !isPlatformAdmin && (
             <Link className={isActive(['/admin'])} to="/admin">Admin Console</Link>
           )}
+          <Link className={isActive([isSignedIn ? '/account' : '/login'])} to={isSignedIn ? '/account' : '/login'}>
+            {isSignedIn ? 'Account' : 'Sign In'}
+          </Link>
         </nav>
 
         <div className="global-nav__meta">
