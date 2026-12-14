@@ -119,9 +119,9 @@ export default function TdtvViewer() {
   ) ?? null;
   const isChatLive = Boolean(
     !isLobbyChannel &&
-    activeTournament &&
-    activeTournament.status !== 'COMPLETED' &&
-    activePublication?.status === 'LIVE'
+    activePublication?.tournamentId &&
+    activePublication.status === 'LIVE' &&
+    activeTournament?.status !== 'COMPLETED'
   );
   const overlayFrames = useMemo(
     () => (isLobbyChannel ? [] : getBroadcastOverlayFrames(activePublication)),
@@ -525,8 +525,8 @@ export default function TdtvViewer() {
             </div>
           </section>
           <TdtvChat
-            key={activeTournament?.id ?? 'inactive'}
-            tournamentId={activeTournament?.id ?? null}
+            key={activePublication?.tournamentId ?? 'inactive'}
+            tournamentId={activePublication?.tournamentId ?? null}
             isLive={isChatLive}
           />
           <section className="viewer-info">

@@ -10,12 +10,20 @@ import {
   normalizePayoutPercentages
 } from '@/lib/tournament';
 import { getCurrentUser, getEffectiveTier } from '@/lib/auth';
+import { clearBroadcastPublication, getBroadcastPublicationByTournamentId } from '@/lib/broadcast';
+import { notifyTdtvChatEnded } from '@/lib/tdtvChat';
 import {
   canCreateTemplates,
   canUseChipTournament,
   canUseModifiedElimination,
   getTierLimit
 } from '@/lib/subscription';
+
+function endTournamentChat(tournamentId: string): void {
+  void notifyTdtvChatEnded(tournamentId).catch((error: unknown) => {
+    console.warn('Unable to close TDTV comments for tournament.', error);
+  });
+}
 
 export interface TournamentStore {
   tournaments: Tournament[];
@@ -197,6 +205,9 @@ export const useTournamentStore = create<TournamentStore>()(
               payoutPercentages: normalizePayoutPercentages(merged.payoutPercentages, nextPayoutPositions),
               payouts: recalculated.payouts
             });
+            if (tournament.status !== 'COMPLETED' && updated.status === 'COMPLETED') {
+              endTournamentChat(updated.id);
+            }
             set((state) => ({
               currentTournament: state.currentTournament?.id === updated.id ? updated : state.currentTournament,
               tournaments: state.tournaments.map((t) => (t.id === updated.id ? updated : t)),
@@ -210,6 +221,9 @@ export const useTournamentStore = create<TournamentStore>()(
         deleteTournament: (tournamentId) => {
           set({ loading: true, error: null });
           try {
+            endTournamentChat(tournamentId);
+            const publication = getBroadcastPublicationByTournamentId(tournamentId);
+            if (publication) clearBroadcastPublication(publication.channelId);
             db.delete(tournamentId);
             set((state) => ({
               currentTournament: state.currentTournament?.id === tournamentId ? null : state.currentTournament,
@@ -289,6 +303,7 @@ export const useTournamentStore = create<TournamentStore>()(
             if (!tournament) throw new Error('Tournament not found');
 
             const updated = TournamentEngine.completeMatch(tournament, matchId, winnerId, score || '');
+            if (updated.status === 'COMPLETED') endTournamentChat(updated.id);
             set((state) => ({
               currentTournament: updated,
               tournaments: state.tournaments.map((t) => (t.id === updated.id ? updated : t)),
