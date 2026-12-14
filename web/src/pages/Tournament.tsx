@@ -33,6 +33,7 @@ import {
   clearBroadcastPublication,
   clearPublishedBroadcastLiveStream,
   createBroadcastPublicationOverlayConfig,
+  getBroadcastOverlayFrames,
   getBroadcastPublicationByTournamentId,
   getBroadcastRuntimeConfig,
   publishBroadcastLiveStream,
@@ -185,6 +186,7 @@ export default function Tournament() {
   const [cameraPairQrDataUrl, setCameraPairQrDataUrl] = useState('');
   const [cameraPairStatus, setCameraPairStatus] = useState('Not paired');
   const [activePreviewStream, setActivePreviewStream] = useState<MediaStream | null>(null);
+  const [previewOverlayIndex, setPreviewOverlayIndex] = useState(0);
   const [networkCameraName, setNetworkCameraName] = useState('Network Camera');
   const [networkCameraUrl, setNetworkCameraUrl] = useState('');
   const [pendingCameraTable, setPendingCameraTable] = useState(1);
@@ -748,6 +750,29 @@ export default function Tournament() {
     selectedBroadcastChannel,
     selectedCameraSource
   ]);
+
+  const previewPublication = useMemo(() => buildBroadcastPublication(), [buildBroadcastPublication]);
+  const previewOverlayFrames = useMemo(
+    () => getBroadcastOverlayFrames(previewPublication),
+    [previewPublication]
+  );
+  const activePreviewOverlay = previewOverlayFrames[previewOverlayIndex % Math.max(1, previewOverlayFrames.length)] ?? null;
+  const previewOverlayFrameIds = previewOverlayFrames.map((frame) => frame.id).join('|');
+  const hasLivePreviewVideoTrack = Boolean(
+    activePreviewStream?.getVideoTracks().some((track) => track.readyState === 'live')
+  );
+
+  useEffect(() => {
+    setPreviewOverlayIndex(0);
+  }, [previewOverlayFrameIds]);
+
+  useEffect(() => {
+    if (previewOverlayFrames.length <= 1 || !activePreviewOverlay) return;
+    const timer = window.setTimeout(() => {
+      setPreviewOverlayIndex((index) => (index + 1) % previewOverlayFrames.length);
+    }, Math.max(1, activePreviewOverlay.durationSeconds) * 1000);
+    return () => window.clearTimeout(timer);
+  }, [activePreviewOverlay, previewOverlayFrames.length]);
 
   useEffect(() => {
     if (!currentTournament?.id) return;
@@ -3094,12 +3119,48 @@ export default function Tournament() {
                       </span>
                     </div>
                     <div className="broadcast-preview-stage">
-                      {activePreviewStream ? (
-                        <video ref={previewVideoRef} autoPlay muted playsInline />
+                      {hasLivePreviewVideoTrack ? (
+                        <>
+                          <video ref={previewVideoRef} autoPlay muted playsInline />
+                          {activePreviewOverlay ? (
+                            <div className="broadcast-preview-overlay" aria-live="polite">
+                              <div className="broadcast-preview-overlay__meta">
+                                <span>{activePreviewOverlay.label}</span>
+                                <span>{activePreviewOverlay.durationSeconds}s</span>
+                              </div>
+                              {activePreviewOverlay.logoDataUrl ? (
+                                <div className="broadcast-preview-overlay__logo">
+                                  <img src={activePreviewOverlay.logoDataUrl} alt={`${activePreviewOverlay.title} logo`} />
+                                </div>
+                              ) : null}
+                              <strong>{activePreviewOverlay.title}</strong>
+                              {activePreviewOverlay.players ? (
+                                <div className="broadcast-preview-overlay__players">
+                                  {activePreviewOverlay.players.map((player, index) => (
+                                    <div key={`${activePreviewOverlay.id}-${player.id || index}`}>
+                                      <span>{player.name}</span>
+                                      <b>{activePreviewOverlay.showScores ? player.score : `ID ${player.id.slice(0, 8) || 'pending'}`}</b>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+                              <span>{activePreviewOverlay.subtitle}</span>
+                              {activePreviewOverlay.caption ? <small>{activePreviewOverlay.caption}</small> : null}
+                            </div>
+                          ) : null}
+                        </>
                       ) : (
                         <div className="broadcast-preview-empty">
-                          <strong>Broadcast preview inactive</strong>
-                          <span>Connect a camera and map it to a table to preview the active feed.</span>
+                          <strong>
+                            {cameraConnectionState === 'CONNECTED' || activePreviewStream
+                              ? 'Waiting for live camera video'
+                              : 'Broadcast preview inactive'}
+                          </strong>
+                          <span>
+                            {activePreviewStream
+                              ? 'The camera connection is present, but its video track is not currently live.'
+                              : 'Connect a camera and map it to a table to preview the active feed.'}
+                          </span>
                         </div>
                       )}
                     </div>
