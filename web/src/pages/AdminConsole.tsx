@@ -343,7 +343,7 @@ export default function AdminConsole() {
       default:
         return [];
     }
-  }, [activeSection, allChannels, applicationReports, crashReports.length, connectionReports.length, currentUser, permissions, systemSponsorDefaults, tournaments]);
+  }, [activeSection, allChannels, applicationReports, crashReports.length, connectionReports.length, currentUser, permissions, tournaments]);
 
   const networkEntityDirectory = useMemo(() => {
     const people = [
@@ -383,19 +383,6 @@ export default function AdminConsole() {
 
     return { people, tdtv, billing };
   }, [allChannels]);
-
-  if (!hasPermission(currentUser, 'platform.manage_users')) {
-    return (
-      <div className="admin-console admin-console--denied">
-        <div className="denied-card">
-          <span className="denied-lock">🔒</span>
-          <h1>Verification required</h1>
-          <p>This platform admin account has not been verified. Access is restricted to the authorized administrator.</p>
-          <Link className="primary-btn" to="/">Return to dashboard</Link>
-        </div>
-      </div>
-    );
-  }
 
   const toggleOverviewMetric = (metricId: string) => {
     setVisibleOverviewMetrics((current) => {
@@ -589,6 +576,19 @@ export default function AdminConsole() {
       navigate(routeTarget);
     }
   };
+
+  if (!hasPermission(currentUser, 'platform.manage_users')) {
+    return (
+      <div className="admin-console admin-console--denied">
+        <div className="denied-card">
+          <span className="denied-lock">🔒</span>
+          <h1>Verification required</h1>
+          <p>This platform admin account has not been verified. Access is restricted to the authorized administrator.</p>
+          <Link className="primary-btn" to="/">Return to dashboard</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="admin-console">

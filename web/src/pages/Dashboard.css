@@ -1019,9 +1019,38 @@
   .content-grid {
     grid-template-columns: 1fr;
   }
+
+  .panel--full-width {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 720px) {
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .search-box {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .search-box input {
+    min-width: 0;
+  }
+
+  .topbar-meta {
+    justify-content: flex-end;
+  }
+
+  .prometheus-pill {
+    white-space: nowrap;
+  }
+
   .quick-actions {
     grid-template-columns: 1fr 1fr;
   }

@@ -250,51 +250,20 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
         val bracketSize = nextPowerOfTwo(players.size)
         val roundCount = roundCount(bracketSize)
         val grandFinalId = grandFinalId()
-
-        if (roundCount == 1) {
-            return DomainResult.Success(
-                tournament.copy(
-                    players = players,
-                    seedOrder = players.map { it.id },
-                    matches = listOf(
-                        Match(
-                            id = grandFinalId,
-                            round = 1,
-                            entrants = players.map { it.id },
-                            stage = MatchStage.FINAL,
-                            state = MatchState.PENDING,
-                            winnerDestination = null,
-                            loserDestination = null
-                        )
-                    ),
-                    bracketGenerated = true,
-                    currentRound = 1,
-                    status = TournamentStatus.READY,
-                    tournamentPhase = TournamentPhase.BRACKET,
-                    result = TournamentResult()
-                )
-            )
-        }
-
         val winners = buildWinnersBracket(players, bracketSize, roundCount, grandFinalId)
-        val losers = buildLosersBracket(bracketSize, roundCount, grandFinalId)
-        val finals = listOf(
-            Match(
-                id = grandFinalId,
-                round = roundCount + 1,
-                entrants = emptyList(),
-                stage = MatchStage.FINAL,
-                state = MatchState.PENDING,
-                winnerDestination = null,
-                loserDestination = null
-            )
-        )
-
+        val losers = buildLosersBracket(bracketSize, roundCount)
+        val matches = configureDependencies(winners + losers + Match(
+            id = grandFinalId,
+            round = roundCount + 1,
+            stage = MatchStage.FINAL,
+            state = MatchState.PENDING
+        ), roundCount)
+        val initialized = resolveAutomaticMatches(matches)
         return DomainResult.Success(
             tournament.copy(
                 players = players,
                 seedOrder = players.map { it.id },
-                matches = winners + losers + finals,
+                matches = initialized,
                 bracketGenerated = true,
                 currentRound = 1,
                 status = TournamentStatus.READY,
@@ -305,31 +274,38 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
     }
 
     override fun completeMatch(tournament: Tournament, matchId: String, winnerId: String, score: String): DomainResult<Tournament> {
+        if (tournament.matches.none { it.sourceDependencies.isNotEmpty() }) {
+            return completeLegacyMatch(tournament, matchId, winnerId, score)
+        }
         val match = tournament.matches.firstOrNull { it.id == matchId }
             ?: return DomainResult.Failure(DomainError.InvalidMatch())
 
-        val validEntrants = match.entrants.filter { it.isNotBlank() }
-        if (winnerId !in validEntrants) {
+        if (match.state == MatchState.COMPLETE) {
+            return if (match.winnerId == winnerId) DomainResult.Success(tournament)
+            else DomainResult.Failure(DomainError.InvalidResult())
+        }
+        val validEntrants = match.entrants.filter { it.isNotBlank() }.distinct()
+        if (match.state == MatchState.BYE || validEntrants.size != 2 || winnerId !in validEntrants ||
+            match.sourceDependencies.any { it !in match.resolvedDependencies }
+        ) {
             return DomainResult.Failure(DomainError.InvalidResult())
         }
-        if (match.winnerId != null && match.winnerId != winnerId) {
+        val loserId = validEntrants.first { it != winnerId }
+        if (tournament.players.none { it.id == winnerId && it.losses < 2 } ||
+            tournament.players.none { it.id == loserId && it.losses < 2 } ||
+            winnerId == loserId
+        ) {
             return DomainResult.Failure(DomainError.InvalidResult())
-        }
-        if (match.winnerId == winnerId && match.state == MatchState.COMPLETE) {
-            return DomainResult.Success(tournament)
         }
 
-        val loserId = validEntrants.firstOrNull { it != winnerId }
         val completedMatch = match.copy(
             winnerId = winnerId,
             loserId = loserId,
             state = MatchState.COMPLETE,
             result = MatchResult(winnerId = winnerId, loserId = loserId, score = score)
         )
-
         var updatedMatches = tournament.matches.map { if (it.id == matchId) completedMatch else it }
-        updatedMatches = routeWinner(updatedMatches, completedMatch)
-        updatedMatches = routeLoser(updatedMatches, match, loserId)
+        updatedMatches = routeOutcome(updatedMatches, completedMatch, winnerId, loserId)
 
         val updatedPlayers = tournament.players.map { player ->
             when (player.id) {
@@ -352,6 +328,7 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
                 else -> player
             }
         }
+        updatedMatches = resolveAutomaticMatches(updatedMatches)
 
         return when (match.stage) {
             MatchStage.FINAL -> {
@@ -365,7 +342,8 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
                         stage = MatchStage.RESET_FINAL,
                         state = MatchState.READY,
                         winnerDestination = null,
-                        loserDestination = null
+                        loserDestination = null,
+                        sourceDependencies = emptyList()
                     )
                     DomainResult.Success(
                         tournament.copy(
@@ -424,8 +402,95 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
         }
     }
 
+    private fun completeLegacyMatch(tournament: Tournament, matchId: String, winnerId: String, score: String): DomainResult<Tournament> {
+        val match = tournament.matches.firstOrNull { it.id == matchId }
+            ?: return DomainResult.Failure(DomainError.InvalidMatch())
+        if (match.state == MatchState.COMPLETE) {
+            return if (match.winnerId == winnerId) DomainResult.Success(tournament)
+            else DomainResult.Failure(DomainError.InvalidResult())
+        }
+        val entrants = match.entrants.distinct()
+        if (entrants.size != 2 || winnerId !in entrants) {
+            return DomainResult.Failure(DomainError.InvalidResult())
+        }
+        val loserId = entrants.first { it != winnerId }
+        val completed = match.copy(
+            winnerId = winnerId,
+            loserId = loserId,
+            state = MatchState.COMPLETE,
+            result = MatchResult(winnerId = winnerId, loserId = loserId, score = score)
+        )
+        var matches = tournament.matches.map { if (it.id == matchId) completed else it }
+        matches = routeWinner(matches, completed)
+        matches = routeLoser(matches, match, loserId)
+        val players = tournament.players.map { player ->
+            when (player.id) {
+                winnerId -> player.copy(wins = player.wins + 1, eliminated = false, status = PlayerStatus.ACTIVE)
+                loserId -> {
+                    val losses = player.losses + 1
+                    player.copy(
+                        losses = losses,
+                        eliminated = losses >= 2,
+                        status = if (losses >= 2) PlayerStatus.ELIMINATED else PlayerStatus.ACTIVE,
+                        registrationState = if (losses >= 2) RegistrationState.ELIMINATED else RegistrationState.ACTIVE
+                    )
+                }
+                else -> player
+            }
+        }
+        if (match.stage == MatchStage.FINAL) {
+            val winnerLosses = players.first { it.id == winnerId }.losses
+            val loserLosses = players.first { it.id == loserId }.losses
+            if (winnerLosses == 1 && loserLosses == 1) {
+                val reset = Match(
+                    id = resetFinalId(),
+                    round = match.round + 1,
+                    entrants = listOf(winnerId, loserId),
+                    stage = MatchStage.RESET_FINAL,
+                    state = MatchState.READY
+                )
+                return DomainResult.Success(tournament.copy(
+                    matches = matches.filterNot { it.id == reset.id } + reset,
+                    players = players,
+                    status = TournamentStatus.ACTIVE,
+                    tournamentPhase = TournamentPhase.MATCHES
+                ))
+            }
+            return DomainResult.Success(tournament.copy(
+                matches = matches,
+                players = players,
+                result = TournamentResult(winnerId, buildStandings(players, winnerId)),
+                status = TournamentStatus.COMPLETED,
+                tournamentPhase = TournamentPhase.RESULTS
+            ))
+        }
+        if (match.stage == MatchStage.RESET_FINAL) {
+            return DomainResult.Success(tournament.copy(
+                matches = matches,
+                players = players,
+                result = TournamentResult(winnerId, buildStandings(players, winnerId)),
+                status = TournamentStatus.COMPLETED,
+                tournamentPhase = TournamentPhase.RESULTS
+            ))
+        }
+        return DomainResult.Success(tournament.copy(matches = matches, players = players, tournamentPhase = TournamentPhase.MATCHES))
+    }
+
     override fun correctMatchResult(tournament: Tournament, matchId: String, winnerId: String, score: String): DomainResult<Tournament> {
-        return completeMatch(tournament, matchId, winnerId, score)
+        val match = tournament.matches.firstOrNull { it.id == matchId }
+            ?: return DomainResult.Failure(DomainError.InvalidMatch())
+        if (match.state != MatchState.COMPLETE) {
+            return completeMatch(tournament, matchId, winnerId, score)
+        }
+        if (match.winnerId != winnerId) {
+            return DomainResult.Failure(DomainError.InvalidResult("Correcting the winner would invalidate subsequent bracket progression."))
+        }
+        val result = match.result ?: return DomainResult.Failure(DomainError.InvalidResult())
+        if (result.score == score) return DomainResult.Success(tournament)
+        val corrected = match.copy(result = result.copy(score = score))
+        return DomainResult.Success(tournament.copy(matches = tournament.matches.map {
+            if (it.id == matchId) corrected else it
+        }))
     }
 
     private fun buildWinnersBracket(
@@ -440,13 +505,7 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
         for (round in 1..roundCount) {
             val matchCount = bracketSize / pow2(round)
             for (position in 1..matchCount) {
-                val entrants = if (round == 1) {
-                    val left = slots[position - 1]
-                    val right = slots[bracketSize - position]
-                    listOfNotNull(left, right)
-                } else {
-                    emptyList()
-                }
+                val entrants = if (round == 1) listOfNotNull(slots[position - 1], slots[bracketSize - position]) else emptyList()
 
                 val byeWinner = if (round == 1 && entrants.size == 1) entrants.firstOrNull() else null
                 matches += Match(
@@ -455,11 +514,15 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
                     entrants = entrants,
                     winnerId = byeWinner,
                     loserId = null,
-                    state = if (byeWinner != null) MatchState.COMPLETE else MatchState.PENDING,
+                    state = when {
+                        byeWinner != null -> MatchState.BYE
+                        round == 1 && entrants.size == 2 -> MatchState.READY
+                        else -> MatchState.PENDING
+                    },
                     stage = MatchStage.WINNERS,
                     result = if (byeWinner != null) MatchResult(winnerId = byeWinner, score = "BYE") else null,
                     winnerDestination = if (round < roundCount) winnersMatchId(round + 1, (position + 1) / 2) else grandFinalId,
-                    loserDestination = losersDestinationForWinnerRound(round, position, roundCount)
+                    loserDestination = if (roundCount == 1) grandFinalId else losersDestinationForWinnerRound(round, position, roundCount)
                 )
             }
         }
@@ -467,7 +530,7 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
         return matches
     }
 
-    private fun buildLosersBracket(bracketSize: Int, roundCount: Int, grandFinalId: String): List<Match> {
+    private fun buildLosersBracket(bracketSize: Int, roundCount: Int): List<Match> {
         if (roundCount < 2) {
             return emptyList()
         }
@@ -478,11 +541,7 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
         for (stage in 1..totalStages) {
             val count = losersStageCount(bracketSize, stage)
             for (position in 1..count) {
-                val destination = when {
-                    stage == totalStages -> grandFinalId
-                    stage % 2 == 1 -> losersMatchId(stage + 1, position)
-                    else -> losersMatchId(stage + 1, (position + 1) / 2)
-                }
+                val destination = if (stage == totalStages) grandFinalId() else losersMatchId(stage + 1, if (stage % 2 == 1) position else (position + 1) / 2)
                 matches += Match(
                     id = losersMatchId(stage, position),
                     round = stage,
@@ -496,6 +555,82 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
         }
 
         return matches
+    }
+
+    private fun configureDependencies(matches: List<Match>, roundCount: Int): List<Match> {
+        val dependencies = matches.associate { it.id to mutableListOf<String>() }
+        matches.forEach { source ->
+            source.winnerDestination?.let { dependencies[it]?.add("${source.id}:W") }
+            source.loserDestination?.let { dependencies[it]?.add("${source.id}:L") }
+        }
+        return matches.map { match ->
+            val incoming = dependencies[match.id].orEmpty()
+            val seededMatch = match.copy(sourceDependencies = incoming)
+            if (seededMatch.stage == MatchStage.FINAL && roundCount == 1) {
+                seededMatch.copy(state = MatchState.PENDING)
+            } else seededMatch
+        }
+    }
+
+    private fun resolveAutomaticMatches(initialMatches: List<Match>): List<Match> {
+        var matches = initialMatches
+        var changed: Boolean
+        do {
+            changed = false
+            matches.toList().forEach { source ->
+                if (source.state == MatchState.BYE && source.id !in matches.flatMap { it.resolvedDependencies }.map { it.substringBeforeLast(':') }.toSet()) {
+                    matches = routeOutcome(matches, source, source.winnerId, null)
+                    changed = true
+                }
+            }
+            matches.toList().forEach { match ->
+                if (match.state != MatchState.PENDING || match.sourceDependencies.isEmpty() ||
+                    match.sourceDependencies.any { it !in match.resolvedDependencies }
+                ) return@forEach
+                val entrants = match.entrants.distinct()
+                val resolved = when (entrants.size) {
+                    0 -> match.copy(state = MatchState.BYE, winnerId = null, loserId = null, result = null)
+                    1 -> match.copy(
+                        state = MatchState.BYE,
+                        winnerId = entrants.single(),
+                        loserId = null,
+                        result = MatchResult(winnerId = entrants.single(), score = "BYE")
+                    )
+                    2 -> match.copy(state = MatchState.READY)
+                    else -> return@forEach
+                }
+                if (resolved != match) {
+                    matches = matches.map { if (it.id == match.id) resolved else it }
+                    changed = true
+                }
+            }
+        } while (changed)
+        return matches
+    }
+
+    private fun routeOutcome(matches: List<Match>, source: Match, winnerId: String?, loserId: String?): List<Match> {
+        var updated = matches
+        updated = deliver(updated, source.winnerDestination, "${source.id}:W", winnerId)
+        updated = deliver(updated, source.loserDestination, "${source.id}:L", loserId)
+        return updated
+    }
+
+    private fun deliver(matches: List<Match>, destinationId: String?, dependency: String, entrantId: String?): List<Match> {
+        if (destinationId == null) return matches
+        return matches.map { match ->
+            if (match.id != destinationId) return@map match
+            val resolved = (match.resolvedDependencies + dependency).distinct()
+            val entrants = if (entrantId == null) match.entrants else (match.entrants + entrantId).distinct()
+            match.copy(
+                entrants = entrants,
+                resolvedDependencies = resolved,
+                state = when {
+                    match.state == MatchState.COMPLETE || match.state == MatchState.BYE -> match.state
+                    entrants.size == 2 && match.sourceDependencies.all { it in resolved } -> MatchState.READY
+                    else -> MatchState.PENDING
+                }
+            )
+        }
     }
 
     private fun losersDestinationForWinnerRound(round: Int, position: Int, roundCount: Int): String? {

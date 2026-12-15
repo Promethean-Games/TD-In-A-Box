@@ -889,6 +889,34 @@
   font-size: 0.72rem;
 }
 
+.bracket-bye-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(93, 164, 255, 0.28);
+  border-radius: 12px;
+  background: rgba(37, 99, 235, 0.1);
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.bracket-bye-summary strong {
+  color: #fff;
+}
+
+.bracket-empty-position {
+  display: block;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-align: center;
+}
+
 .bracket-seeding-preview {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;

@@ -469,7 +469,7 @@ export default function TdtvViewer() {
               </div>
             ) : null}
             <div
-              className={`player-overlay ${isVideoReady && !isLobbyChannel ? 'player-overlay--compact' : ''} ${
+              className={`player-overlay player-overlay--compact ${
                 activeOverlay?.kind === 'RACE' ? 'player-overlay--race' : ''
               }`}
             >
@@ -534,7 +534,12 @@ export default function TdtvViewer() {
               <span className={`player-live-label ${isVideoReady ? 'is-live' : ''}`}>
                 <i /> {isVideoReady ? 'LIVE' : 'STANDBY'}
               </span>
-              <button type="button" className="player-control-button" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
+              <button
+                type="button"
+                className="player-control-button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              >
                 <Maximize size={22} />
               </button>
             </div>

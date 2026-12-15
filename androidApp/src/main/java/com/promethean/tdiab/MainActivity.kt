@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -16,9 +17,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +44,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,9 +53,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.promethean.tdiab.domain.DomainResult
 import com.promethean.tdiab.domain.MatchState
@@ -80,6 +90,45 @@ enum class WorkspaceTab {
     MATCHES
 }
 
+private val featuredScoringStateSaver = listSaver<FeaturedTableScoringState, Any?>(
+    save = { state ->
+        listOf(
+            state.enabled,
+            state.featuredTableId,
+            state.matchId,
+            state.playerAId,
+            state.playerAName,
+            state.playerAScore,
+            state.playerBId,
+            state.playerBName,
+            state.playerBScore,
+            state.targetScore,
+            state.currentRack,
+            state.matchStatus,
+            state.status.name,
+            state.mode.name
+        )
+    },
+    restore = { values ->
+        FeaturedTableScoringState(
+            enabled = values[0] as Boolean,
+            featuredTableId = values[1] as String?,
+            matchId = values[2] as String?,
+            playerAId = values[3] as String?,
+            playerAName = values[4] as String,
+            playerAScore = values[5] as Int,
+            playerBId = values[6] as String?,
+            playerBName = values[7] as String,
+            playerBScore = values[8] as Int,
+            targetScore = values[9] as Int?,
+            currentRack = values[10] as Int,
+            matchStatus = values[11] as String,
+            status = enumValueOf(values[12] as String),
+            mode = enumValueOf(values[13] as String)
+        )
+    }
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,10 +149,10 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
     )
 
     var universalPlayers by remember { mutableStateOf(initialPlayers) }
-    var selectedTab by remember { mutableStateOf(WorkspaceTab.SETUP) }
-    var tournamentName by remember { mutableStateOf("Riverside 9-Ball Open") }
-    var tournamentCapacity by remember { mutableStateOf("32") }
-    var tournamentTables by remember { mutableStateOf("8") }
+    var selectedTab by rememberSaveable { mutableStateOf(WorkspaceTab.SETUP) }
+    var tournamentName by rememberSaveable { mutableStateOf("Riverside 9-Ball Open") }
+    var tournamentCapacity by rememberSaveable { mutableStateOf("32") }
+    var tournamentTables by rememberSaveable { mutableStateOf("8") }
     var tournamentState by remember {
         mutableStateOf(
             stateEngine.createTournament(
@@ -116,16 +165,18 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
             )
         )
     }
-    var query by remember { mutableStateOf("John Smith") }
-    var locationInput by remember { mutableStateOf("Austin, TX") }
-    var decision by remember { mutableStateOf(PlayerIdentityDecision.SELECT_EXISTING_PLAYER) }
-    var selectedPlayerId by remember { mutableStateOf<String?>(initialPlayers.first().id) }
-    var creationConfirmed by remember { mutableStateOf(false) }
-    var lastAddedPlayerId by remember { mutableStateOf<String?>(null) }
-    var selectedMatchId by remember { mutableStateOf<String?>(null) }
-    var featuredScoringState by remember { mutableStateOf(FeaturedTableScoringState()) }
-    var featuredTarget by remember { mutableStateOf("") }
-    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("John Smith") }
+    var locationInput by rememberSaveable { mutableStateOf("Austin, TX") }
+    var decision by rememberSaveable { mutableStateOf(PlayerIdentityDecision.SELECT_EXISTING_PLAYER) }
+    var selectedPlayerId by rememberSaveable { mutableStateOf<String?>(initialPlayers.first().id) }
+    var creationConfirmed by rememberSaveable { mutableStateOf(false) }
+    var lastAddedPlayerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedMatchId by rememberSaveable { mutableStateOf<String?>(null) }
+    var featuredScoringState by rememberSaveable(stateSaver = featuredScoringStateSaver) {
+        mutableStateOf(FeaturedTableScoringState())
+    }
+    var featuredTarget by rememberSaveable { mutableStateOf("") }
+    var feedbackMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
     val tournament = tournamentState.tournament
@@ -249,19 +300,22 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
                         )
                     )
             ) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Sidebar()
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val compact = maxWidth < 900.dp
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (!compact) Sidebar()
 
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp)
-                    ) {
-                        TopBar(tournament = tournament)
-                        Spacer(modifier = Modifier.height(14.dp))
-                        WorkspaceTabs(selectedTab = selectedTab, onSelect = { selectedTab = it })
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .imePadding()
+                                .padding(if (compact) 16.dp else 24.dp)
+                        ) {
+                            TopBar(tournament = tournament, compact = compact)
+                            Spacer(modifier = Modifier.height(14.dp))
+                            WorkspaceTabs(selectedTab = selectedTab, compact = compact, onSelect = { selectedTab = it })
                         Spacer(modifier = Modifier.height(18.dp))
 
                         when (selectedTab) {
@@ -377,37 +431,111 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
                                     featuredScoringState = FeaturedTableScoringService.recordRackWinner(featuredScoringState, playerId)
                                 },
                                 onResetFeaturedScoring = {
-                                    featuredScoringState = FeaturedTableScoringService.reset(featuredScoringState)
-                                }
-                            )
+                                        featuredScoringState = FeaturedTableScoringService.reset(featuredScoringState)
+                                    }
+                                )
                         }
                     }
+            }
+        }
+    }
+}
+    }
+}
+
+@Composable
+private fun WorkspaceTabs(
+    selectedTab: WorkspaceTab,
+    compact: Boolean,
+    onSelect: (WorkspaceTab) -> Unit
+) {
+    val tabs = listOf(
+        "Setup" to WorkspaceTab.SETUP,
+        "Roster" to WorkspaceTab.ROSTER,
+        "Bracket" to WorkspaceTab.BRACKET,
+        "Matches" to WorkspaceTab.MATCHES
+    )
+    if (compact) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            tabs.chunked(2).forEach { rowTabs ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowTabs.forEach { (label, tab) ->
+                        WorkspaceTabChip(
+                            label = label,
+                            selected = selectedTab == tab,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSelect(tab) }
+                        )
+                    }
                 }
+            }
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            tabs.forEach { (label, tab) ->
+                WorkspaceTabChip(label, selectedTab == tab, onClick = { onSelect(tab) })
             }
         }
     }
 }
 
 @Composable
-private fun WorkspaceTabs(selectedTab: WorkspaceTab, onSelect: (WorkspaceTab) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        WorkspaceTabChip("Setup", selectedTab == WorkspaceTab.SETUP, onClick = { onSelect(WorkspaceTab.SETUP) })
-        WorkspaceTabChip("Roster", selectedTab == WorkspaceTab.ROSTER, onClick = { onSelect(WorkspaceTab.ROSTER) })
-        WorkspaceTabChip("Bracket", selectedTab == WorkspaceTab.BRACKET, onClick = { onSelect(WorkspaceTab.BRACKET) })
-        WorkspaceTabChip("Matches", selectedTab == WorkspaceTab.MATCHES, onClick = { onSelect(WorkspaceTab.MATCHES) })
-    }
-}
-
-@Composable
-private fun WorkspaceTabChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun WorkspaceTabChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Button(
         onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics { this.selected = selected },
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) Color(0xFFDF1E2D) else Color(0xFF1B2029)
         ),
         border = BorderStroke(1.dp, if (selected) Color(0xFFDF1E2D) else Color(0xFF2B3440))
     ) {
         Text(label)
+    }
+}
+
+private typealias ResponsivePanel = @Composable (Modifier) -> Unit
+
+@Composable
+private fun ResponsivePanels(
+    panels: List<ResponsivePanel>,
+    minPanelWidth: Dp = 320.dp,
+    spacing: Dp = 18.dp,
+    compactOrder: List<Int>? = null
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columnCount = ((maxWidth + spacing) / (minPanelWidth + spacing))
+            .toInt()
+            .coerceIn(1, panels.size)
+        val orderedPanels = if (columnCount == 1 && compactOrder != null) {
+            compactOrder.mapNotNull(panels::getOrNull)
+        } else {
+            panels
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+            orderedPanels.chunked(columnCount).forEach { rowPanels ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    if (rowPanels.size == 1) {
+                        rowPanels.single()(Modifier.fillMaxWidth())
+                    } else {
+                        rowPanels.forEach { panel ->
+                            panel(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -425,28 +553,58 @@ private fun SetupScreen(
     onGenerateBracket: () -> Unit,
     onStartTournament: () -> Unit
 ) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        StageCard(modifier = Modifier.weight(1f), step = "A", title = "Create Tournament") {
+    ResponsivePanels(
+        panels = listOf(
+            { panelModifier ->
+                StageCard(modifier = panelModifier, step = "A", title = "Create Tournament") {
             Text("Tournament name", color = Color(0xFFB2BDD0), fontSize = 12.sp)
-            OutlinedTextField(value = tournamentName, onValueChange = onTournamentNameChange, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+            OutlinedTextField(value = tournamentName, onValueChange = onTournamentNameChange, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
             Spacer(modifier = Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(modifier = Modifier.weight(1f)) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val compactFields = maxWidth < 440.dp
+                val playerCapacityField: @Composable ColumnScope.() -> Unit = {
                     Text("Player cap", color = Color(0xFFB2BDD0), fontSize = 12.sp)
-                    OutlinedTextField(value = tournamentCapacity, onValueChange = onTournamentCapacityChange, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                    OutlinedTextField(
+                        value = tournamentCapacity,
+                        onValueChange = onTournamentCapacityChange,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors()
+                    )
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                val tablesField: @Composable ColumnScope.() -> Unit = {
                     Text("Tables", color = Color(0xFFB2BDD0), fontSize = 12.sp)
-                    OutlinedTextField(value = tournamentTables, onValueChange = onTournamentTablesChange, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                    OutlinedTextField(
+                        value = tournamentTables,
+                        onValueChange = onTournamentTablesChange,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors()
+                    )
+                }
+                if (compactFields) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(content = playerCapacityField)
+                        Column(content = tablesField)
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(modifier = Modifier.weight(1f), content = playerCapacityField)
+                        Column(modifier = Modifier.weight(1f), content = tablesField)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
-            Button(onClick = onCreateTournament, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onCreateTournament, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Create Tournament Shell")
             }
-        }
+                }
+            },
 
-        StageCard(modifier = Modifier.weight(1f), step = "B", title = "Tournament Status") {
+            { panelModifier ->
+                StageCard(modifier = panelModifier, step = "B", title = "Tournament Status") {
             MetricRow("Status", tournament.status.name)
             MetricRow("Roster", "${tournament.entries.size} players")
             MetricRow("Bracket", if (tournament.bracketGenerated) "Generated" else "Pending")
@@ -456,12 +614,25 @@ private fun SetupScreen(
                 Text(feedbackMessage, color = Color(0xFFB5C2D3), fontSize = 12.sp)
             }
             Spacer(modifier = Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onGenerateBracket, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)), modifier = Modifier.weight(1f)) {
-                    Text("Generate Bracket")
-                }
-                Button(onClick = onStartTournament, enabled = tournament.bracketGenerated && tournament.status == TournamentStatus.READY, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f)) {
-                    Text("Start Tournament")
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth < 440.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onGenerateBracket, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("Generate Bracket")
+                        }
+                        Button(onClick = onStartTournament, enabled = tournament.bracketGenerated && tournament.status == TournamentStatus.READY, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("Start Tournament")
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = onGenerateBracket, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text("Generate Bracket")
+                        }
+                        Button(onClick = onStartTournament, enabled = tournament.bracketGenerated && tournament.status == TournamentStatus.READY, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text("Start Tournament")
+                        }
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -474,8 +645,10 @@ private fun SetupScreen(
                     MetricRow(match.id, "${match.stage.name} • ${match.state.name}")
                 }
             }
-        }
-    }
+                }
+            },
+        )
+    )
 }
 
 @Composable
@@ -501,8 +674,10 @@ private fun RosterScreen(
     errorMessage: String?
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            StageCard(modifier = Modifier.weight(1f), step = "1", title = "Search for Player") {
+        ResponsivePanels(
+            panels = listOf(
+                { panelModifier ->
+                    StageCard(modifier = panelModifier, step = "1", title = "Search for Player") {
                 OutlinedTextField(value = query, onValueChange = onQueryChange, singleLine = true, placeholder = { Text("Type a player name") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = Color(0xFF273244), thickness = 1.dp)
@@ -512,9 +687,11 @@ private fun RosterScreen(
                 OutlinedButton(onClick = onCreateNew, border = BorderStroke(1.dp, Color(0xFF3A465B)), modifier = Modifier.fillMaxWidth()) {
                     Text("+ Create New Player", color = Color(0xFFE5EAF2))
                 }
-            }
+                    }
+                },
 
-            StageCard(modifier = Modifier.weight(1f), step = "2", title = "Review Results") {
+                { panelModifier ->
+                    StageCard(modifier = panelModifier, step = "2", title = "Review Results") {
                 if (players.isEmpty()) {
                     Text("No existing players match this search yet.", color = Color(0xFF9BA8BA), fontSize = 13.sp)
                 } else {
@@ -525,13 +702,25 @@ private fun RosterScreen(
                             colors = CardDefaults.cardColors(containerColor = if (active) Color(0xFF1A1F29) else Color(0xFF101821)),
                             border = BorderStroke(1.dp, if (active) Color(0xFFDF1E2D) else Color(0xFF2D3847))
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column {
-                                    Text(player.displayName, color = Color.White, fontWeight = FontWeight.Bold)
-                                    Text(player.location ?: "Unknown location", color = Color(0xFF9BA8BA), fontSize = 12.sp)
-                                }
-                                Button(onClick = { onSelect(player) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B242F)), shape = RoundedCornerShape(10.dp)) {
-                                    Text(if (active) "Selected" else "Select")
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                                if (maxWidth < 420.dp) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(player.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(player.location ?: "Unknown location", color = Color(0xFF9BA8BA), fontSize = 12.sp)
+                                        Button(onClick = { onSelect(player) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B242F)), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                            Text(if (active) "Selected" else "Select")
+                                        }
+                                    }
+                                } else {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(player.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                                            Text(player.location ?: "Unknown location", color = Color(0xFF9BA8BA), fontSize = 12.sp)
+                                        }
+                                        Button(onClick = { onSelect(player) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B242F)), shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+                                            Text(if (active) "Selected" else "Select")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -541,11 +730,15 @@ private fun RosterScreen(
                 OutlinedButton(onClick = onAddSelected, border = BorderStroke(1.dp, Color(0xFF3A465B)), modifier = Modifier.fillMaxWidth()) {
                     Text("Add Selected to Roster", color = Color(0xFFE5EAF2))
                 }
-            }
-        }
+                    }
+                }
+            )
+        )
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            StageCard(modifier = Modifier.weight(1f), step = "3", title = "Create New Player") {
+        ResponsivePanels(
+            panels = listOf(
+                { panelModifier ->
+                    StageCard(modifier = panelModifier, step = "3", title = "Create New Player") {
                 if (showWarning) {
                     Box(modifier = Modifier.fillMaxWidth().background(Color(0xFF3E2A10), RoundedCornerShape(10.dp)).padding(12.dp)) {
                         Text("Possible existing players found. Confirm before creating a new universal player.", color = Color(0xFFFFE79C), fontSize = 12.sp)
@@ -568,15 +761,28 @@ private fun RosterScreen(
                     Text("I confirm this is a new player.", color = Color(0xFFE7EDF5), fontSize = 12.sp)
                 }
                 Spacer(modifier = Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onCancelCreate, border = BorderStroke(1.dp, Color(0xFF2B3440)), modifier = Modifier.weight(1f)) { Text("Cancel") }
-                    Button(onClick = onCreatePlayer, enabled = confirmed && query.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f)) {
-                        Text("Create + Add")
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth < 420.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onCancelCreate, border = BorderStroke(1.dp, Color(0xFF2B3440)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Cancel") }
+                            Button(onClick = onCreatePlayer, enabled = confirmed && query.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text("Create + Add")
+                            }
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedButton(onClick = onCancelCreate, border = BorderStroke(1.dp, Color(0xFF2B3440)), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Cancel") }
+                            Button(onClick = onCreatePlayer, enabled = confirmed && query.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                                Text("Create + Add")
+                            }
+                        }
                     }
                 }
-            }
+                    }
+                },
 
-            StageCard(modifier = Modifier.weight(1f), step = "4", title = "Roster Added") {
+                { panelModifier ->
+                    StageCard(modifier = panelModifier, step = "4", title = "Roster Added") {
                 if (lastAddedPlayer != null) {
                     Box(modifier = Modifier.fillMaxWidth().background(Color(0xFF17372A), RoundedCornerShape(12.dp)).padding(16.dp)) {
                         Column {
@@ -592,14 +798,26 @@ private fun RosterScreen(
                 }
                 entries.forEach { entry ->
                     val player = rosterPlayers.firstOrNull { it.id == entry.playerId }
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(entry.displayName, color = Color.White)
-                        Text(player?.location ?: "Unknown", color = Color.White)
-                        Text(entry.playerId.takeLast(8), color = Color(0xFF9AA7B9))
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        if (maxWidth < 420.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(entry.displayName, color = Color.White)
+                                Text(player?.location ?: "Unknown", color = Color(0xFFB2BDD0), fontSize = 12.sp)
+                                Text("ID ${entry.playerId.takeLast(8)}", color = Color(0xFF9AA7B9), fontSize = 11.sp)
+                            }
+                        } else {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry.displayName, color = Color.White, modifier = Modifier.weight(1f))
+                                Text(player?.location ?: "Unknown", color = Color.White, modifier = Modifier.weight(1f))
+                                Text(entry.playerId.takeLast(8), color = Color(0xFF9AA7B9))
+                            }
+                        }
                     }
                 }
-            }
-        }
+                    }
+                }
+            )
+        )
     }
 }
 
@@ -610,24 +828,53 @@ private fun BracketScreen(
     onGenerateBracket: () -> Unit,
     onStartTournament: () -> Unit
 ) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        StageCard(modifier = Modifier.weight(1f), step = "A", title = "Bracket Status") {
+    val bracketSize = if (tournament.players.size >= 2) {
+        var size = 1
+        while (size < tournament.players.size) size *= 2
+        size
+    } else 0
+    val automaticByes = if (tournament.format == TournamentFormat.DOUBLE_ELIMINATION) {
+        (bracketSize - tournament.players.size).coerceAtLeast(0)
+    } else 0
+    ResponsivePanels(
+        panels = listOf(
+            { panelModifier ->
+                StageCard(modifier = panelModifier, step = "A", title = "Bracket Status") {
             MetricRow("Players", tournament.players.size.toString())
             MetricRow("Matches", tournament.matches.size.toString())
             MetricRow("Status", tournament.status.name)
             MetricRow("Phase", tournament.tournamentPhase.name)
+            if (tournament.format == TournamentFormat.DOUBLE_ELIMINATION) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "${tournament.players.size} Registered Players • ${bracketSize.takeIf { it > 0 } ?: "—"}-Player Bracket • $automaticByes Automatic Byes",
+                    color = Color(0xFFBFD8FF),
+                    fontSize = 13.sp
+                )
+            }
             if (!feedbackMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(feedbackMessage, color = Color(0xFFB5C2D3), fontSize = 12.sp)
             }
             Spacer(modifier = Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onGenerateBracket, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)), modifier = Modifier.weight(1f)) { Text("Generate Bracket") }
-                Button(onClick = onStartTournament, enabled = tournament.bracketGenerated && tournament.status == TournamentStatus.READY, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f)) { Text("Start Tournament") }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth < 440.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onGenerateBracket, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Generate Bracket") }
+                        Button(onClick = onStartTournament, enabled = tournament.bracketGenerated && tournament.status == TournamentStatus.READY, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Start Tournament") }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = onGenerateBracket, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Generate Bracket") }
+                        Button(onClick = onStartTournament, enabled = tournament.bracketGenerated && tournament.status == TournamentStatus.READY, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Start Tournament") }
+                    }
+                }
             }
-        }
+                }
+            },
 
-        StageCard(modifier = Modifier.weight(1f), step = "B", title = "Match Graph") {
+            { panelModifier ->
+                StageCard(modifier = panelModifier, step = "B", title = "Match Graph") {
             if (tournament.matches.isEmpty()) {
                 Text("No bracket generated yet.", color = Color(0xFF9BA8BA), fontSize = 13.sp)
             } else {
@@ -643,13 +890,25 @@ private fun BracketScreen(
                                 Text(match.state.name, color = Color(0xFF9AA7B9))
                             }
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(match.entrants.joinToString(" vs ").ifBlank { "Awaiting entrants" }, color = Color(0xFFBFC8D6), fontSize = 12.sp)
+                            Text(
+                                if (match.state == MatchState.BYE && match.entrants.isEmpty()) {
+                                    "BYE position • no entrant"
+                                } else {
+                                    match.entrants.joinToString(" vs ") { id ->
+                                        tournament.players.firstOrNull { player -> player.id == id }?.displayName ?: "Player"
+                                    }.ifBlank { "Awaiting entrants" }
+                                },
+                                color = Color(0xFFBFC8D6),
+                                fontSize = 12.sp
+                            )
                         }
                     }
                 }
-            }
-        }
-    }
+                    }
+                }
+                }
+        )
+        )
 }
 
 @Composable
@@ -670,8 +929,17 @@ private fun MatchScreen(
     onResetFeaturedScoring: () -> Unit
 ) {
     val selectedMatch = tournament.matches.firstOrNull { it.id == selectedMatchId } ?: tournament.matches.firstOrNull()
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        StageCard(modifier = Modifier.weight(1f), step = "A", title = "Matches") {
+    val canOperateSelectedMatch = selectedMatch != null &&
+        selectedMatch.state !in setOf(MatchState.BYE, MatchState.COMPLETE) &&
+        selectedMatch.entrants.distinct().size == 2 &&
+        selectedMatch.sourceDependencies.all { it in selectedMatch.resolvedDependencies }
+    fun playerName(playerId: String): String =
+        tournament.players.firstOrNull { it.id == playerId }?.displayName ?: "Player"
+
+    ResponsivePanels(
+        panels = listOf(
+            { panelModifier ->
+                StageCard(modifier = panelModifier, step = "A", title = "Matches") {
             tournament.matches.forEach { match ->
                 val active = match.id == selectedMatch?.id
                 Card(
@@ -684,19 +952,26 @@ private fun MatchScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(match.id, color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(match.entrants.joinToString(" vs ").ifBlank { "Awaiting entrants" }, color = Color(0xFF9BA8BA), fontSize = 12.sp)
+                            Text(
+                                if (match.state == MatchState.BYE && match.entrants.isEmpty()) "BYE position • no entrant"
+                                else match.entrants.joinToString(" vs ", transform = ::playerName).ifBlank { "Awaiting entrants" },
+                                color = Color(0xFF9BA8BA),
+                                fontSize = 12.sp
+                            )
                         }
-                        Button(onClick = { onSelectMatch(match.id) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B242F)), shape = RoundedCornerShape(10.dp)) {
+                        Button(onClick = { onSelectMatch(match.id) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B242F)), shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(if (active) "Selected" else "Select")
                         }
                     }
                 }
             }
-        }
+                }
+            },
 
-        StageCard(modifier = Modifier.weight(1f), step = "B", title = "Match Control") {
+            { panelModifier ->
+                StageCard(modifier = panelModifier, step = "B", title = "Match Control") {
             if (selectedMatch == null) {
                 Text("No match selected.", color = Color(0xFF9BA8BA), fontSize = 13.sp)
             } else {
@@ -709,31 +984,56 @@ private fun MatchScreen(
                     Text(entrant, color = Color.White, fontSize = 13.sp)
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    tournament.tables.forEach { table ->
-                        OutlinedButton(onClick = { onAssignTable(selectedMatch.id, table.id) }, modifier = Modifier.weight(1f)) {
-                            Text(table.label)
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val tableColumnCount = ((maxWidth + 8.dp) / 136.dp)
+                        .toInt()
+                        .coerceAtLeast(1)
+                        .coerceAtMost(maxOf(tournament.tables.size, 1))
+                    tournament.tables.chunked(tableColumnCount).forEach { tableRow ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            tableRow.forEach { table ->
+                                OutlinedButton(
+                                    onClick = { onAssignTable(selectedMatch.id, table.id) },
+                                    enabled = canOperateSelectedMatch,
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Text(table.label)
+                                }
+                            }
                         }
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onStartMatch, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)), modifier = Modifier.weight(1f)) {
+                    Button(onClick = onStartMatch, enabled = canOperateSelectedMatch, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)), modifier = Modifier.weight(1f)) {
                         Text("Start Match")
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 if (selectedMatch.entrants.size >= 2) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onCompleteMatch(selectedMatch.id, selectedMatch.entrants[0]) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f)) {
-                            Text("Winner: 1")
-                        }
-                        Button(onClick = { onCompleteMatch(selectedMatch.id, selectedMatch.entrants[1]) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f)) {
-                            Text("Winner: 2")
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        if (maxWidth < 440.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { onCompleteMatch(selectedMatch.id, selectedMatch.entrants[0]) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                    Text("Winner: ${playerName(selectedMatch.entrants[0])}")
+                                }
+                                Button(onClick = { onCompleteMatch(selectedMatch.id, selectedMatch.entrants[1]) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                    Text("Winner: ${playerName(selectedMatch.entrants[1])}")
+                                }
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { onCompleteMatch(selectedMatch.id, selectedMatch.entrants[0]) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                                    Text("Winner: 1")
+                                }
+                                Button(onClick = { onCompleteMatch(selectedMatch.id, selectedMatch.entrants[1]) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                                    Text("Winner: 2")
+                                }
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(onClick = { onCorrectMatch(selectedMatch.id, selectedMatch.entrants[0]) }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { onCorrectMatch(selectedMatch.id, selectedMatch.entrants[0]) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text("Correct Result")
                     }
                 }
@@ -743,9 +1043,11 @@ private fun MatchScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(feedbackMessage, color = Color(0xFFB5C2D3), fontSize = 12.sp)
             }
-        }
+                }
+            },
 
-        StageCard(modifier = Modifier.weight(1f), step = "C", title = "Featured Table Scoring") {
+            { panelModifier ->
+                StageCard(modifier = panelModifier, step = "C", title = "Featured Table Scoring") {
             Text(
                 "Pro+ / Venue only. This scoring is independent from core tournament scoring and follows only the featured match.",
                 color = Color(0xFF9BA8BA),
@@ -756,6 +1058,8 @@ private fun MatchScreen(
             OutlinedTextField(
                 value = featuredTarget,
                 onValueChange = onFeaturedTargetChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
                 colors = fieldColors()
             )
@@ -764,7 +1068,7 @@ private fun MatchScreen(
                 onClick = onEnableFeaturedScoring,
                 enabled = selectedMatch != null && selectedMatch.entrants.size >= 2,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6ECF)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text("Enable Featured Scoring")
             }
@@ -778,20 +1082,33 @@ private fun MatchScreen(
                 MetricRow("Target", featuredScoringState.targetScore?.toString() ?: "None")
                 MetricRow("Status", featuredScoringState.matchStatus)
                 Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { featuredScoringState.playerAId?.let(onTapRackWinner) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(featuredScoringState.playerAName.ifBlank { "Player A" })
-                    }
-                    Button(
-                        onClick = { featuredScoringState.playerBId?.let(onTapRackWinner) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(featuredScoringState.playerBName.ifBlank { "Player B" })
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth < 440.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { featuredScoringState.playerAId?.let(onTapRackWinner) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text(featuredScoringState.playerAName.ifBlank { "Player A" })
+                            }
+                            Button(onClick = { featuredScoringState.playerBId?.let(onTapRackWinner) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text(featuredScoringState.playerBName.ifBlank { "Player B" })
+                            }
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { featuredScoringState.playerAId?.let(onTapRackWinner) },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            ) {
+                                Text(featuredScoringState.playerAName.ifBlank { "Player A" })
+                            }
+                            Button(
+                                onClick = { featuredScoringState.playerBId?.let(onTapRackWinner) },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            ) {
+                                Text(featuredScoringState.playerBName.ifBlank { "Player B" })
+                            }
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -799,8 +1116,11 @@ private fun MatchScreen(
                     Text("Reset Featured Score")
                 }
             }
-        }
-    }
+                }
+            },
+        ),
+        compactOrder = listOf(1, 0, 2)
+    )
 }
 
 @Composable
@@ -865,27 +1185,55 @@ private fun MenuItem(label: String, selected: Boolean = false) {
 }
 
 @Composable
-private fun TopBar(tournament: Tournament) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ContentBadge("Tournament Progress", selected = true)
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(tournament.name, color = Color(0xFFC2CAD6), fontSize = 13.sp)
-            Text("• ${tournament.status.name} • ${tournament.entries.size} rostered • ${tournament.matches.size} matches", color = Color(0xFF7C8799), fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF1B1F27)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(10.dp).background(Color(0xFF31D17B), CircleShape))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("TDTV", color = Color(0xFFFDFDFD), fontWeight = FontWeight.Bold)
-                    Text(" LIVE", color = Color(0xFFFF4B53), fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
-                }
+private fun TopBar(tournament: Tournament, compact: Boolean) {
+    if (compact) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ContentBadge("Tournament Progress", selected = true)
+                TdTvStatusBadge()
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text("AA", color = Color(0xFFF5F5F5), fontWeight = FontWeight.Bold)
-            Text("Alan A.", color = Color(0xFFAAB1C0), modifier = Modifier.padding(start = 10.dp))
+            Text(tournament.name, color = Color(0xFFC2CAD6), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${tournament.status.name} • ${tournament.entries.size} rostered • ${tournament.matches.size} matches",
+                color = Color(0xFF7C8799),
+                fontSize = 12.sp
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("AA", color = Color(0xFFF5F5F5), fontWeight = FontWeight.Bold)
+                Text("Alan A.", color = Color(0xFFAAB1C0), modifier = Modifier.padding(start = 10.dp))
+            }
+        }
+    } else {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ContentBadge("Tournament Progress", selected = true)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(tournament.name, color = Color(0xFFC2CAD6), fontSize = 13.sp)
+                Text("• ${tournament.status.name} • ${tournament.entries.size} rostered • ${tournament.matches.size} matches", color = Color(0xFF7C8799), fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TdTvStatusBadge()
+                Spacer(modifier = Modifier.width(12.dp))
+                Text("AA", color = Color(0xFFF5F5F5), fontWeight = FontWeight.Bold)
+                Text("Alan A.", color = Color(0xFFAAB1C0), modifier = Modifier.padding(start = 10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TdTvStatusBadge() {
+    Box(modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF1B1F27)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.size(10.dp).background(Color(0xFF31D17B), CircleShape))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("TDTV", color = Color(0xFFFDFDFD), fontWeight = FontWeight.Bold)
+            Text(" LIVE", color = Color(0xFFFF4B53), fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
         }
     }
 }

@@ -1,5 +1,6 @@
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--background);
   color: var(--text-primary);
 }
@@ -17,16 +18,26 @@
 
 .main-content {
   min-height: calc(100vh - 58px);
+  min-height: calc(100dvh - 58px);
   padding: 24px;
+  padding-left: max(24px, env(safe-area-inset-left, 0px));
+  padding-right: max(24px, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   width: min(100%, 1500px);
   margin: 0 auto;
+  overflow-wrap: anywhere;
 }
 
 .main-content--viewer {
   min-height: 100vh;
+  min-height: 100dvh;
   width: 100%;
   max-width: 100%;
-  padding: 14px;
+  padding:
+    max(14px, env(safe-area-inset-top, 0px))
+    max(14px, env(safe-area-inset-right, 0px))
+    max(14px, env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-left, 0px));
 }
 
 .dashboard-loading {
@@ -39,6 +50,8 @@
 
 @media (max-width: 768px) {
   .main-content {
-    padding: 12px 12px 24px;
+    padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
 }

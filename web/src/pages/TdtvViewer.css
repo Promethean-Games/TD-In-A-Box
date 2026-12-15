@@ -914,11 +914,15 @@
 
 @media (max-width: 560px) {
   .viewer-header {
+    flex-direction: column;
+    align-items: stretch;
     padding: 12px;
   }
 
   .viewer-brand-lockup {
-    gap: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
 
   .viewer-brand strong {
@@ -926,13 +930,15 @@
   }
 
   .viewer-brand span {
-    max-width: 140px;
+    max-width: none;
     font-size: 0.58rem;
     letter-spacing: 0.08em;
   }
 
   .viewer-header-title {
-    padding-left: 12px;
+    padding: 8px 0 0;
+    border-left: 0;
+    border-top: 1px solid #21d978;
     font-size: 0.8rem;
   }
 
@@ -941,14 +947,51 @@
   }
 
   .viewer-player {
+    box-sizing: border-box;
+    width: 100%;
     min-height: 270px;
-    padding: 12px;
+    padding: 12px 12px 72px;
+  }
+
+  .viewer-feed-status {
+    box-sizing: border-box;
+    width: min(420px, calc(100% - 24px));
+    max-width: calc(100% - 24px);
+  }
+
+  .player-overlay {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .player-overlay h1 {
+    font-size: clamp(1.05rem, 5vw, 1.5rem);
+    overflow-wrap: anywhere;
   }
 
   .player-controls {
     left: 10px;
     right: 10px;
-    gap: 7px;
+    gap: 4px;
+    min-width: 0;
+    padding: 0 4px;
+  }
+
+  .player-control-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .player-live-label {
+    gap: 4px;
+    font-size: 0.66rem;
+  }
+
+  .player-live-label i {
+    width: 8px;
+    height: 8px;
   }
 
   .player-overlay--compact {

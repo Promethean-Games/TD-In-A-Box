@@ -53,7 +53,7 @@ export default function Tournaments() {
     fetchTournaments();
   }, [fetchTournaments]);
 
-  const tournamentList = Array.isArray(tournaments) ? tournaments : [];
+  const tournamentList = useMemo(() => (Array.isArray(tournaments) ? tournaments : []), [tournaments]);
 
   const filteredTournaments = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();

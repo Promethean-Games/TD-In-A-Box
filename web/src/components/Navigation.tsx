@@ -1,15 +1,25 @@
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { getCurrentUser, getUserTierLabel, hasPermission } from '@/lib/auth';
 import './Navigation.css';
 
 export default function Navigation() {
   const location = useLocation();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const currentUser = getCurrentUser();
   const isPlatformAdmin = currentUser.role === 'PLATFORM_ADMIN';
   const isSignedIn = currentUser.id !== 'guest-user';
 
+  useEffect(() => {
+    setIsMenuOpen(false);
+  }, [location.pathname]);
+
   const isActive = (paths: string[]) => {
-    return paths.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`))
+    return paths.some((path) =>
+      path === '/'
+        ? location.pathname === '/'
+        : location.pathname === path || location.pathname.startsWith(`${path}/`)
+    )
       ? 'active'
       : '';
   };
@@ -22,24 +32,42 @@ export default function Navigation() {
           <strong>TD in a Box</strong>
         </Link>
 
-        <nav className="global-nav__links" aria-label="Primary navigation">
+        <button
+          type="button"
+          className="global-nav__menu-toggle"
+          aria-expanded={isMenuOpen}
+          aria-controls="global-primary-navigation"
+          onClick={() => setIsMenuOpen((open) => !open)}
+        >
+          {isMenuOpen ? 'Close menu' : 'Menu'}
+        </button>
+
+        <nav
+          id="global-primary-navigation"
+          className={`global-nav__links${isMenuOpen ? ' is-open' : ''}`}
+          aria-label="Primary navigation"
+        >
           {isPlatformAdmin ? (
             <>
-              <Link className={isActive(['/admin'])} to="/admin">Overview</Link>
-              <Link className={isActive(['/admin', '/tournaments'])} to="/admin">Tournaments</Link>
-              <Link className={isActive(['/tv-guide', '/broadcast'])} to="/tv-guide">TDTV</Link>
+              <Link className={isActive(['/admin'])} aria-current={isActive(['/admin']) ? 'page' : undefined} to="/admin">Overview</Link>
+              <Link className={isActive(['/admin', '/tournaments'])} aria-current={isActive(['/admin', '/tournaments']) ? 'page' : undefined} to="/admin">Tournaments</Link>
+              <Link className={isActive(['/tv-guide', '/broadcast'])} aria-current={isActive(['/tv-guide', '/broadcast']) ? 'page' : undefined} to="/tv-guide">TDTV</Link>
             </>
           ) : (
             <>
-              <Link className={isActive(['/'])} to="/">Overview</Link>
-              <Link className={isActive(['/tournaments', '/tournament'])} to="/tournaments">Tournaments</Link>
-              <Link className={isActive(['/broadcast', '/tv-guide'])} to="/tv-guide">TDTV</Link>
+              <Link className={isActive(['/'])} aria-current={location.pathname === '/' ? 'page' : undefined} to="/">Overview</Link>
+              <Link className={isActive(['/tournaments', '/tournament'])} aria-current={isActive(['/tournaments', '/tournament']) ? 'page' : undefined} to="/tournaments">Tournaments</Link>
+              <Link className={isActive(['/broadcast', '/tv-guide'])} aria-current={isActive(['/broadcast', '/tv-guide']) ? 'page' : undefined} to="/tv-guide">TDTV</Link>
             </>
           )}
           {hasPermission(currentUser, 'platform.manage_users') && !isPlatformAdmin && (
-            <Link className={isActive(['/admin'])} to="/admin">Admin Console</Link>
+            <Link className={isActive(['/admin'])} aria-current={isActive(['/admin']) ? 'page' : undefined} to="/admin">Admin Console</Link>
           )}
-          <Link className={isActive([isSignedIn ? '/account' : '/login'])} to={isSignedIn ? '/account' : '/login'}>
+          <Link
+            className={isActive([isSignedIn ? '/account' : '/login'])}
+            aria-current={isActive([isSignedIn ? '/account' : '/login']) ? 'page' : undefined}
+            to={isSignedIn ? '/account' : '/login'}
+          >
             {isSignedIn ? 'Account' : 'Sign In'}
           </Link>
         </nav>

@@ -109,10 +109,12 @@
 
 .field-tooltip {
   position: absolute;
-  left: 0;
+  right: 0;
+  left: auto;
   top: calc(100% + 8px);
   z-index: 15;
-  width: min(280px, 80vw);
+  box-sizing: border-box;
+  width: min(280px, calc(100vw - 32px));
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid rgba(255,255,255,0.08);

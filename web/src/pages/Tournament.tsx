@@ -112,6 +112,32 @@ const BROADCAST_UPSELL_FEATURES = [
   { title: 'TD Profile', detail: 'Build a recognizable operator identity around your events.', icon: Users }
 ] as const;
 
+const EMPTY_TOURNAMENT: Tournament = {
+  id: '',
+  name: 'Loading tournament…',
+  format: 'SINGLE_ELIMINATION',
+  status: 'DRAFT',
+  seedingMethod: 'ENTERED',
+  tableCount: 1,
+  isTemplate: false,
+  players: [],
+  matches: [],
+  result: null,
+  bracketGenerated: false,
+  entryFee: 0,
+  greenFee: 0,
+  payoutPositions: 3,
+  payoutPercentages: [],
+  winnersRaceTo: 2,
+  losersRaceTo: 1,
+  raceShiftStartRound: null,
+  winnersRaceToAfterShift: 1,
+  losersRaceToAfterShift: 1,
+  payouts: [],
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString()
+};
+
 function formatLabel(value: string): string {
   return value.replaceAll('_', ' ');
 }
@@ -146,30 +172,6 @@ export default function Tournament() {
     error,
     clearError
   } = useTournamentStore();
-  const EMPTY_TOURNAMENT: Tournament = {
-    id: '',
-    name: 'Loading tournament…',
-    format: 'SINGLE_ELIMINATION',
-    status: 'DRAFT',
-    seedingMethod: 'ENTERED',
-    tableCount: 1,
-    isTemplate: false,
-    players: [],
-    matches: [],
-    bracketGenerated: false,
-    entryFee: 0,
-    greenFee: 0,
-    payoutPositions: 3,
-    payoutPercentages: [],
-    winnersRaceTo: 2,
-    losersRaceTo: 1,
-    raceShiftStartRound: null,
-    winnersRaceToAfterShift: 1,
-    losersRaceToAfterShift: 1,
-    payouts: [],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  };
   const currentTournament = currentTournamentStore ?? EMPTY_TOURNAMENT;
 
   const [newPlayerName, setNewPlayerName] = useState('');
@@ -194,7 +196,6 @@ export default function Tournament() {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraStatusNote, setCameraStatusNote] = useState<string>('Idle');
   const [cameraPairCode, setCameraPairCode] = useState(() => broadcastHostSession.pairCode);
-  const [cameraPairQrDataUrl, setCameraPairQrDataUrl] = useState('');
   const [cameraPairStatus, setCameraPairStatus] = useState('Not paired');
   const [phoneCameraSessions, setPhoneCameraSessions] = useState<RemotePhoneCameraSession[]>(getRemotePhoneCameraSessions);
   const [selectedPhoneCameraId, setSelectedPhoneCameraId] = useState(
@@ -241,7 +242,6 @@ export default function Tournament() {
   const matchCarouselCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const matchCarouselFrameRef = useRef<number | null>(null);
   const matchCarouselScrollTimeoutRef = useRef<number | null>(null);
-  const cameraPairUrl = cameraPairCode ? getAppRouteUrl(`/camera-link/${cameraPairCode}`) : '';
 
   const reportHostConnectionEvent = useCallback(
     (stage: string, detail: string, severity: 'INFO' | 'WARN' | 'ERROR' | 'FATAL' = 'INFO', pairCodeOverride?: string) => {
@@ -321,13 +321,17 @@ export default function Tournament() {
   }, [clearError, fetchTournament, id, setCurrentTournament]);
 
   useEffect(() => {
-    if (!currentTournament) return;
     setSeedingMode(currentTournament.seedingMethod ?? 'ENTERED');
     setPayoutPositionsInput(currentTournament.payoutPositions ?? 3);
     setPayoutShareDraft(
       normalizePayoutPercentages(currentTournament.payoutPercentages, Math.max(1, currentTournament.payoutPositions ?? 1))
     );
-  }, [currentTournament?.id, currentTournament?.seedingMethod, currentTournament?.payoutPositions]);
+  }, [
+    currentTournament?.id,
+    currentTournament?.seedingMethod,
+    currentTournament?.payoutPercentages,
+    currentTournament?.payoutPositions
+  ]);
 
   useEffect(() => {
     const nextPositions = Math.max(1, Number(payoutPositionsInput || 1));
@@ -351,9 +355,18 @@ export default function Tournament() {
     };
   }, [isBracketExpanded]);
 
-  const players = currentTournament && Array.isArray(currentTournament.players) ? currentTournament.players : [];
-  const matches = currentTournament && Array.isArray(currentTournament.matches) ? currentTournament.matches : [];
-  const payouts = currentTournament && Array.isArray(currentTournament.payouts) ? currentTournament.payouts : [];
+  const players = useMemo(
+    () => (Array.isArray(currentTournament.players) ? currentTournament.players : []),
+    [currentTournament.players]
+  );
+  const matches = useMemo(
+    () => (Array.isArray(currentTournament.matches) ? currentTournament.matches : []),
+    [currentTournament.matches]
+  );
+  const payouts = useMemo(
+    () => (Array.isArray(currentTournament.payouts) ? currentTournament.payouts : []),
+    [currentTournament.payouts]
+  );
   const currencyFormatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
   const paidOutSlots = Math.max(1, Math.min(currentTournament?.payoutPositions || 1, players.length));
@@ -378,7 +391,10 @@ export default function Tournament() {
 
   const totalTables = Math.max(1, Math.floor(Number(currentTournament?.tableCount || 1)));
   const tableOptions = Array.from({ length: totalTables }, (_, index) => index + 1);
-  const connectedCameraIds = broadcastConfig.connectedCameraIds ?? [];
+  const connectedCameraIds = useMemo(
+    () => broadcastConfig.connectedCameraIds ?? [],
+    [broadcastConfig.connectedCameraIds]
+  );
   const mappedConnectedCameraIds = useMemo(
     () =>
       connectedCameraIds.filter((cameraId) => {
@@ -388,23 +404,31 @@ export default function Tournament() {
     [broadcastConfig.cameraTableMap, connectedCameraIds]
   );
   const connectedFeedCount = mappedConnectedCameraIds.length;
-  const usbAndCaptureSources = broadcastConfig.cameraList.filter((camera) => camera.type === 'USB' || camera.type === 'OBS');
+  const usbAndCaptureSources = useMemo(
+    () => broadcastConfig.cameraList.filter((camera) => camera.type === 'USB' || camera.type === 'OBS'),
+    [broadcastConfig.cameraList]
+  );
   const canAccessBracketTab = true;
   const tableLimit = totalTables;
   const bracketRounds = useMemo(() => {
-    const grouped = new Map<number, typeof matches>();
+    const grouped = new Map<string, { round: number; stage: (typeof matches)[number]['stage']; matches: typeof matches }>();
     matches.forEach((match) => {
-      const roundMatches = grouped.get(match.round) ?? [];
-      roundMatches.push(match);
-      grouped.set(match.round, roundMatches);
+      const stage = match.stage ?? 'SINGLE';
+      const key = `${stage}-${match.round}`;
+      const group = grouped.get(key) ?? { round: match.round, stage: match.stage, matches: [] };
+      group.matches.push(match);
+      grouped.set(key, group);
     });
-    return Array.from(grouped.entries())
-      .sort(([a], [b]) => a - b)
-      .map(([round, roundMatches]) => ({
-        round,
-        matches: roundMatches.slice().sort((a, b) => a.slot - b.slot)
-      }));
+    const stageOrder = { WINNERS: 0, SINGLE: 1, LOSERS: 2, FINAL: 3, RESET_FINAL: 4 };
+    return Array.from(grouped.values()).sort(
+      (a, b) => (stageOrder[a.stage ?? 'SINGLE'] - stageOrder[b.stage ?? 'SINGLE']) || a.round - b.round
+    ).map((group) => ({ ...group, matches: group.matches.slice().sort((a, b) => a.slot - b.slot) }));
   }, [matches]);
+  const doubleEliminationBracketSize =
+    currentTournament?.format === 'DOUBLE_ELIMINATION' && players.length >= 2
+      ? 2 ** Math.ceil(Math.log2(players.length))
+      : 0;
+  const automaticByeCount = Math.max(0, doubleEliminationBracketSize - players.length);
   const schedulableMatches = useMemo(
     () =>
       matches
@@ -413,7 +437,10 @@ export default function Tournament() {
             Array.isArray(match.entrants) &&
             match.entrants.length > 1 &&
             match.state !== 'COMPLETE' &&
-            match.state !== 'BYE'
+            match.state !== 'BYE' &&
+            (match.sourceDependencies ?? []).every((dependency) =>
+              (match.resolvedDependencies ?? []).includes(dependency)
+            )
         )
         .sort((a, b) => (a.round === b.round ? a.slot - b.slot : a.round - b.round)),
     [matches]
@@ -567,35 +594,10 @@ export default function Tournament() {
     }
   }, [activePreviewStream, broadcastConfig.cameraId, broadcastConfig.cameraList, broadcastConfig.connectedCameraIds, cameraConnectionState, cameraInputMode, cameraSourceId, canUseNetworkCamera, canUseUsbCamera, phoneCameraSessions, selectedPhoneCameraId]);
   useEffect(() => {
-    if (workflowTab !== 'BROADCAST' || !canUseUsbCamera || usbAndCaptureSources.length > 0) return;
-    void syncCameraInventory();
-  }, [canUseUsbCamera, usbAndCaptureSources.length, workflowTab]);
-  useEffect(() => {
     if (!canUseNetworkCamera && cameraInputMode === 'NETWORK') {
       setCameraInputMode(canUseUsbCamera ? 'USB' : 'QR');
     }
   }, [cameraInputMode, canUseNetworkCamera, canUseUsbCamera]);
-  useEffect(() => {
-    if (!cameraPairUrl) {
-      setCameraPairQrDataUrl('');
-      return;
-    }
-
-    let cancelled = false;
-    void QRCode.toDataURL(cameraPairUrl, {
-      width: 220,
-      margin: 2,
-      color: { dark: '#020617', light: '#ffffff' }
-    }).then((dataUrl) => {
-      if (!cancelled) setCameraPairQrDataUrl(dataUrl);
-    }).catch(() => {
-      if (!cancelled) setCameraPairQrDataUrl('');
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [cameraPairUrl]);
   useEffect(() => {
     let cancelled = false;
     const qrEntries = phoneCameraSessions.map(async (session) => {
@@ -618,28 +620,31 @@ export default function Tournament() {
       cancelled = true;
     };
   }, [phoneCameraSessions]);
-  const selectedCameraSource =
-    cameraInputMode === 'QR'
-      ? (() => {
-          const phoneCamera = phoneCameraSessions.find((session) => session.cameraId === selectedPhoneCameraId);
-          return {
-            id: selectedPhoneCameraId,
-            name: `Phone Camera ${Number(selectedPhoneCameraId.replace('remote-phone-', '')) || 1}`,
-            type: 'WIFI' as const,
-            connection: phoneCamera?.status === 'connected' ? 'Strong' as const : 'Medium' as const
-          };
-        })()
-      : cameraInputMode === 'NETWORK'
-        ? ({
-            id: `network:${networkCameraUrl || networkCameraName}`,
-            name: networkCameraName.trim() || 'Network Camera',
-            type: 'NETWORK',
-            connection: 'Medium',
-            streamUrl: networkCameraUrl.trim()
-          } as BroadcastCameraSource)
-        : usbAndCaptureSources.find((camera) => camera.id === cameraSourceId) ??
-          usbAndCaptureSources[0] ??
-          null;
+  const selectedCameraSource = useMemo(
+    () =>
+      cameraInputMode === 'QR'
+        ? (() => {
+            const phoneCamera = phoneCameraSessions.find((session) => session.cameraId === selectedPhoneCameraId);
+            return {
+              id: selectedPhoneCameraId,
+              name: `Phone Camera ${Number(selectedPhoneCameraId.replace('remote-phone-', '')) || 1}`,
+              type: 'WIFI' as const,
+              connection: phoneCamera?.status === 'connected' ? 'Strong' as const : 'Medium' as const
+            };
+          })()
+        : cameraInputMode === 'NETWORK'
+          ? ({
+              id: `network:${networkCameraUrl || networkCameraName}`,
+              name: networkCameraName.trim() || 'Network Camera',
+              type: 'NETWORK',
+              connection: 'Medium',
+              streamUrl: networkCameraUrl.trim()
+            } as BroadcastCameraSource)
+          : usbAndCaptureSources.find((camera) => camera.id === cameraSourceId) ??
+            usbAndCaptureSources[0] ??
+            null,
+    [cameraInputMode, cameraSourceId, networkCameraName, networkCameraUrl, phoneCameraSessions, selectedPhoneCameraId, usbAndCaptureSources]
+  );
   useEffect(() => {
     const video = previewVideoRef.current;
     if (!video) return;
@@ -686,7 +691,14 @@ export default function Tournament() {
     video.srcObject = null;
     video.removeAttribute('src');
     video.load();
-  }, [activePreviewStream, cameraInputMode, selectedCameraSource?.streamUrl, workflowTab]);
+  }, [
+    activePreviewStream,
+    cameraInputMode,
+    describeHostPeerState,
+    reportHostConnectionEvent,
+    selectedCameraSource?.streamUrl,
+    workflowTab
+  ]);
 
   const selectedBroadcastChannel =
     allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
@@ -1266,13 +1278,13 @@ export default function Tournament() {
     });
   };
 
-  const updateBroadcastConfig = (updater: (current: BroadcastRuntimeConfig) => BroadcastRuntimeConfig) => {
+  const updateBroadcastConfig = useCallback((updater: (current: BroadcastRuntimeConfig) => BroadcastRuntimeConfig) => {
     setBroadcastConfig((current) => {
       const next = updater(current);
       saveBroadcastRuntimeConfig(next);
       return next;
     });
-  };
+  }, []);
 
   const getSponsorTimingSlotId = (sponsorId: string) => `slot-${sponsorId}`;
 
@@ -1342,7 +1354,7 @@ export default function Tournament() {
     }));
   };
 
-  const assignCameraToDefaultTable = (cameraId: string) => {
+  const assignCameraToDefaultTable = useCallback((cameraId: string) => {
     updateBroadcastConfig((current) =>
       current.cameraTableMap?.[cameraId]
         ? current
@@ -1351,9 +1363,9 @@ export default function Tournament() {
             cameraTableMap: { ...(current.cameraTableMap ?? {}), [cameraId]: 1 }
           }
     );
-  };
+  }, [updateBroadcastConfig]);
 
-  const markCameraConnected = (cameraId: string, selectCamera = true) => {
+  const markCameraConnected = useCallback((cameraId: string, selectCamera = true) => {
     updateBroadcastConfig((current) => {
       const connected = new Set(current.connectedCameraIds ?? []);
       connected.add(cameraId);
@@ -1363,7 +1375,7 @@ export default function Tournament() {
         cameraId: selectCamera ? cameraId : current.cameraId
       };
     });
-  };
+  }, [maxCameraFeeds, updateBroadcastConfig]);
 
   const registerConnectedRemoteCamera = () => {
     setCameraPairStatus('Paired and streaming.');
@@ -1427,7 +1439,7 @@ export default function Tournament() {
     };
     syncPhoneCameraSessions();
     return subscribeToRemotePhoneCameraSessions(syncPhoneCameraSessions);
-  }, [maxCameraFeeds, totalTables]);
+  }, [assignCameraToDefaultTable, markCameraConnected, maxCameraFeeds, totalTables, updateBroadcastConfig]);
 
   useEffect(() => {
     if (cameraInputMode !== 'QR') return;
@@ -1534,16 +1546,6 @@ export default function Tournament() {
       setCameraInputMode('USB');
     }
     setCameraStatusNote(`${source.name} selected for the broadcast.`);
-  };
-
-  const handleCopyPairLink = async () => {
-    if (!cameraPairUrl || !navigator.clipboard?.writeText) return;
-    try {
-      await navigator.clipboard.writeText(cameraPairUrl);
-      setCameraPairStatus('Phone link copied. Send it to the camera device.');
-    } catch {
-      setCameraPairStatus('Copy failed. Share the pair code and scan the QR instead.');
-    }
   };
 
   const stopActiveCameraStream = () => {
@@ -1826,6 +1828,13 @@ export default function Tournament() {
     });
   }
 
+  const stopOfferResendLoop = useCallback(() => {
+    if (offerResendLoopRef.current !== null) {
+      window.clearInterval(offerResendLoopRef.current);
+      offerResendLoopRef.current = null;
+    }
+  }, []);
+
   const armOfferTimeout = useCallback((pairCode: string) => {
     if (offerTimeoutRef.current !== null) {
       window.clearTimeout(offerTimeoutRef.current);
@@ -1853,14 +1862,7 @@ export default function Tournament() {
           : 'Sender ready was not observed. Verify sender transport and pair code.'
       );
     }, 12000);
-  }, [reportHostConnectionEvent]);
-
-  const stopOfferResendLoop = useCallback(() => {
-    if (offerResendLoopRef.current !== null) {
-      window.clearInterval(offerResendLoopRef.current);
-      offerResendLoopRef.current = null;
-    }
-  }, []);
+  }, [reportHostConnectionEvent, stopOfferResendLoop]);
 
   const publishHostOffer = useCallback(async (pairCode: string, reason: 'initial' | 'resend') => {
     const peer = pairPeerRef.current;
@@ -1919,7 +1921,7 @@ export default function Tournament() {
         offerInFlightRef.current = false;
       }
     }
-  }, [armOfferTimeout, reportHostConnectionEvent]);
+  }, [armOfferTimeout, describeHostPeerState, reportHostConnectionEvent]);
 
   const startOfferResendLoop = useCallback((pairCode: string) => {
     const MAX_RESEND_ATTEMPTS = 6;
@@ -2294,7 +2296,7 @@ export default function Tournament() {
     }
   };
 
-  const syncCameraInventory = async () => {
+  const syncCameraInventory = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
       setCameraError('Camera APIs are not available in this browser.');
       return;
@@ -2342,7 +2344,11 @@ export default function Tournament() {
     } finally {
       setIsCameraScanning(false);
     }
-  };
+  }, [cameraSourceId, updateBroadcastConfig]);
+  useEffect(() => {
+    if (workflowTab !== 'BROADCAST' || !canUseUsbCamera || usbAndCaptureSources.length > 0) return;
+    void syncCameraInventory();
+  }, [canUseUsbCamera, syncCameraInventory, usbAndCaptureSources.length, workflowTab]);
 
   const handleConnectSelectedCamera = async () => {
     if (cameraInputMode === 'QR') {
@@ -2591,19 +2597,6 @@ export default function Tournament() {
     }));
   };
 
-  const handleRemoveSponsorSlot = (sponsorId: string) => {
-    updateBroadcastConfig((current) => {
-      const sponsor = current.sponsorCards.find((entry) => entry.id === sponsorId);
-      if (!sponsor || sponsor.permanent) return current;
-      return {
-        ...current,
-        sponsorCards: current.sponsorCards.filter((entry) => entry.id !== sponsorId),
-        timingSlots: current.timingSlots.filter((entry) => entry.id !== getSponsorTimingSlotId(sponsorId))
-      };
-    });
-    if (editingSponsorId === sponsorId) setEditingSponsorId(null);
-  };
-
   const handleSponsorFieldChange = (
     sponsorId: string,
     field: 'name' | 'durationSeconds' | 'marketingBlip',
@@ -2750,6 +2743,13 @@ export default function Tournament() {
     const match = matches.find((entry) => entry.id === matchId);
     if (!match || match.state !== 'BYE') return false;
     return match.winnerId === entrantId || (match.entrants?.length === 1 && match.entrants[0] === entrantId);
+  };
+  const bracketGroupTitle = (stage: (typeof matches)[number]['stage'], round: number) => {
+    if (stage === 'WINNERS') return `Winners Bracket · Round ${round}`;
+    if (stage === 'LOSERS') return `Losers Bracket · Round ${round}`;
+    if (stage === 'FINAL') return 'Grand Final';
+    if (stage === 'RESET_FINAL') return 'Bracket Reset Final';
+    return `Round ${round}`;
   };
   const getDisplayTableForMatch = (matchId: string) => {
     const matchIndex = actionableMatches.findIndex((match) => match.id === matchId);
@@ -3960,6 +3960,14 @@ export default function Tournament() {
                   </div>
                 </div>
 
+                {currentTournament.format === 'DOUBLE_ELIMINATION' && (
+                  <div className="bracket-bye-summary" role="status">
+                    <strong>{players.length} Registered Players</strong>
+                    <span>{doubleEliminationBracketSize || '—'}-Player Bracket</span>
+                    <span>{automaticByeCount} Automatic Byes</span>
+                  </div>
+                )}
+
                 <div className="bracket-setup-stack">
                   <label className="control-group bracket-seeding-control">
                     <span>Seed type</span>
@@ -4037,10 +4045,13 @@ export default function Tournament() {
                           <div className="bracket-empty">Generate and start tournament to view bracket flow.</div>
                         ) : (
                           bracketRounds.map((round) => (
-                            <div key={`round-mini-${round.round}`} className="bracket-round">
-                              <h4>Round {round.round}</h4>
+                            <div key={`round-mini-${round.stage}-${round.round}`} className="bracket-round">
+                              <h4>{bracketGroupTitle(round.stage, round.round)}</h4>
                               {round.matches.map((match) => (
                                 <div key={match.id} className="bracket-match-card">
+                                  {match.state === 'BYE' && match.entrants.length === 0 && (
+                                    <span className="bracket-empty-position">BYE · Empty position</span>
+                                  )}
                                   {(match.entrants || []).slice(0, 2).map((entrantId, entrantIndex) => {
                                     const isWinner = match.winnerId === entrantId;
                                     const showByePill = entrantHasBye(match.id, entrantId);
@@ -4283,10 +4294,13 @@ export default function Tournament() {
                 <div className="bracket-empty">No bracket available yet.</div>
               ) : (
                 bracketRounds.map((round) => (
-                  <div key={`round-expanded-${round.round}`} className="bracket-round">
-                    <h4>Round {round.round}</h4>
+                  <div key={`round-expanded-${round.stage}-${round.round}`} className="bracket-round">
+                    <h4>{bracketGroupTitle(round.stage, round.round)}</h4>
                     {round.matches.map((match) => (
                       <div key={`expanded-${match.id}`} className="bracket-match-card">
+                        {match.state === 'BYE' && match.entrants.length === 0 && (
+                          <span className="bracket-empty-position">BYE · Empty position</span>
+                        )}
                         {(match.entrants || []).slice(0, 2).map((entrantId, entrantIndex) => {
                           const isWinner = match.winnerId === entrantId;
                           const showByePill = entrantHasBye(match.id, entrantId);

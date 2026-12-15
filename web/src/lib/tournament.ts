@@ -7,6 +7,7 @@ export type TournamentFormat = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION' | 'CH
 export type TournamentSeedMode = 'ENTERED' | 'ALPHABETICAL' | 'RANDOM' | 'MANUAL';
 export type TournamentStatus = 'DRAFT' | 'READY' | 'ACTIVE' | 'COMPLETED';
 export type MatchState = 'PENDING' | 'READY' | 'IN_PROGRESS' | 'COMPLETE' | 'BYE';
+export type MatchStage = 'WINNERS' | 'LOSERS' | 'FINAL' | 'RESET_FINAL' | 'SINGLE';
 export type PlayerStatus = 'REGISTERED' | 'ACTIVE' | 'ELIMINATED' | 'COMPLETE';
 export type PlayerIdentityMode = 'UNRESOLVED' | 'LINKED' | 'LOCAL_ONLY';
 
@@ -32,6 +33,16 @@ export interface Match {
   loserId: string | null;
   state: MatchState;
   result: { winnerId: string | null; loserId: string | null; score: string } | null;
+  stage?: MatchStage;
+  winnerDestination?: string | null;
+  loserDestination?: string | null;
+  sourceDependencies?: string[];
+  resolvedDependencies?: string[];
+}
+
+export interface TournamentResult {
+  winnerId: string | null;
+  standings: string[];
 }
 
 export interface PayoutBreakdown {
@@ -50,6 +61,7 @@ export interface Tournament {
   isTemplate: boolean;
   players: Player[];
   matches: Match[];
+  result?: TournamentResult | null;
   bracketGenerated: boolean;
   entryFee: number;
   greenFee: number;
@@ -332,7 +344,12 @@ export function normalizeMatch(match: Partial<Match> | null | undefined, fallbac
     winnerId: match?.winnerId ?? null,
     loserId: match?.loserId ?? null,
     state: (match?.state as MatchState) ?? (entrants.length <= 1 ? 'BYE' : 'PENDING'),
-    result: match?.result ?? null
+    result: match?.result ?? null,
+    stage: match?.stage as MatchStage | undefined,
+    winnerDestination: match?.winnerDestination ?? null,
+    loserDestination: match?.loserDestination ?? null,
+    sourceDependencies: Array.isArray(match?.sourceDependencies) ? match.sourceDependencies : [],
+    resolvedDependencies: Array.isArray(match?.resolvedDependencies) ? match.resolvedDependencies : []
   };
 }
 
@@ -375,6 +392,12 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
     isTemplate: Boolean(tournament.isTemplate),
     players: rawPlayers.map((p, index) => normalizePlayer(p, index + 1)),
     matches: matchesWithSlots,
+    result: tournament.result && typeof tournament.result === 'object'
+      ? {
+          winnerId: typeof tournament.result.winnerId === 'string' ? tournament.result.winnerId : null,
+          standings: Array.isArray(tournament.result.standings) ? tournament.result.standings.filter((id): id is string => typeof id === 'string') : []
+        }
+      : null,
     bracketGenerated: Boolean(tournament.bracketGenerated),
     entryFee: Number(tournament.entryFee ?? 0),
     greenFee: Number(tournament.greenFee ?? 0),
@@ -482,6 +505,7 @@ class TournamentDatabase {
       isTemplate: Boolean(config.isTemplate),
       players: [],
       matches: [],
+      result: null,
       bracketGenerated: false,
       entryFee: config.entryFee ?? 0,
       greenFee: config.greenFee ?? 0,
@@ -647,10 +671,14 @@ export class TournamentEngine {
       throw new Error('Bracket already generated');
     }
 
-    const matches = this.buildSingleEliminationBracket(tournament.players);
+    const matches =
+      tournament.format === 'DOUBLE_ELIMINATION'
+        ? this.buildDoubleEliminationBracket(tournament.players)
+        : this.buildSingleEliminationBracket(tournament.players);
     const updated = {
       ...tournament,
       matches,
+      result: null,
       bracketGenerated: true,
       status: 'READY'
     };
@@ -667,10 +695,12 @@ export class TournamentEngine {
       throw new Error('Generate bracket first');
     }
 
-    const refreshedMatches = this.refreshFutureMatches(tournament.matches.map((match) => ({
+    const refreshedMatches = (tournament.format === 'DOUBLE_ELIMINATION' && tournament.matches.some((match) => match.stage)
+      ? this.scheduleDoubleEliminationMatches(tournament.matches, tournament.tableCount)
+      : this.refreshFutureMatches(tournament.matches.map((match) => ({
       ...match,
       entrants: Array.isArray(match.entrants) ? [...match.entrants.filter(Boolean)] : []
-    })), tournament.tableCount);
+    })), tournament.tableCount));
     const withPayouts = TournamentEngine.calculatePayouts(tournament);
     return db.update({
       ...tournament,
@@ -725,6 +755,9 @@ export class TournamentEngine {
   }
 
   static completeMatch(tournament: Tournament, matchId: string, winnerId: string, score: string = ''): Tournament {
+    if (tournament.format === 'DOUBLE_ELIMINATION' && tournament.matches.some((match) => match.stage)) {
+      return this.completeDoubleEliminationMatch(tournament, matchId, winnerId, score);
+    }
     const match = tournament.matches.find((m) => m.id === matchId);
     if (!match) throw new Error('Match not found');
 
@@ -796,6 +829,321 @@ export class TournamentEngine {
     });
   }
 
+  private static completeDoubleEliminationMatch(
+    tournament: Tournament,
+    matchId: string,
+    winnerId: string,
+    score: string
+  ): Tournament {
+    const match = tournament.matches.find((candidate) => candidate.id === matchId);
+    if (!match) throw new Error('Match not found');
+    if (match.state === 'COMPLETE') {
+      if (match.winnerId === winnerId) return tournament;
+      throw new Error('A completed match result cannot be replaced.');
+    }
+    const entrants = match.entrants.filter(Boolean);
+    const dependencies = match.sourceDependencies ?? [];
+    const resolvedDependencies = match.resolvedDependencies ?? [];
+    if (
+      match.state === 'BYE' ||
+      entrants.length !== 2 ||
+      new Set(entrants).size !== 2 ||
+      !entrants.includes(winnerId) ||
+      dependencies.some((dependency) => !resolvedDependencies.includes(dependency))
+    ) {
+      throw new Error('Only a resolved match with two different players can be scored.');
+    }
+
+    const loserId = entrants.find((entrantId) => entrantId !== winnerId);
+    if (!loserId) throw new Error('Match loser could not be determined.');
+    const winner = tournament.players.find((player) => player.id === winnerId);
+    const loser = tournament.players.find((player) => player.id === loserId);
+    if (!winner || !loser || winner.losses >= 2 || loser.losses >= 2) {
+      throw new Error('An eliminated or unknown player cannot compete.');
+    }
+
+    const completedMatch: Match = {
+      ...match,
+      state: 'COMPLETE',
+      winnerId,
+      loserId,
+      result: { winnerId, loserId, score }
+    };
+    let matches = tournament.matches.map((candidate) => (candidate.id === matchId ? completedMatch : candidate));
+    matches = this.routeDoubleEliminationOutcome(matches, completedMatch, winnerId, loserId);
+    const players = tournament.players.map((player) => {
+      if (player.id === winnerId) return { ...player, wins: player.wins + 1, status: 'ACTIVE' as const, eliminated: false };
+      if (player.id === loserId) {
+        const losses = player.losses + 1;
+        return { ...player, losses, eliminated: losses >= 2, status: losses >= 2 ? 'ELIMINATED' as const : 'ACTIVE' as const };
+      }
+      return player;
+    });
+    matches = this.resolveDoubleEliminationByes(matches);
+
+    let status: TournamentStatus = 'ACTIVE';
+    if (match.stage === 'FINAL') {
+      const winnerLosses = players.find((player) => player.id === winnerId)?.losses ?? 0;
+      const loserLosses = players.find((player) => player.id === loserId)?.losses ?? 0;
+      if (winnerLosses === 1 && loserLosses === 1) {
+        matches = matches.filter((candidate) => candidate.id !== 'final-reset');
+        matches.push({
+          id: 'final-reset',
+          round: match.round + 1,
+          slot: 0,
+          entrants: [winnerId, loserId],
+          winnerId: null,
+          loserId: null,
+          state: 'READY',
+          result: null,
+          stage: 'RESET_FINAL',
+          sourceDependencies: [],
+          resolvedDependencies: []
+        });
+      } else {
+        status = 'COMPLETED';
+      }
+    } else if (match.stage === 'RESET_FINAL') {
+      status = 'COMPLETED';
+    }
+    if (tournament.tableCount > 0) {
+      matches = this.scheduleDoubleEliminationMatches(matches, tournament.tableCount);
+    }
+
+    const finalTournament: Tournament = {
+      ...tournament,
+      matches,
+      players,
+      status,
+      result:
+        status === 'COMPLETED'
+          ? {
+              winnerId,
+              standings: [
+                winnerId,
+                ...players
+                  .filter((player) => player.id !== winnerId)
+                  .sort((a, b) => b.wins - a.wins || b.losses - a.losses || a.seed - b.seed || a.id.localeCompare(b.id))
+                  .map((player) => player.id)
+              ]
+            }
+          : null
+    };
+    if (status === 'COMPLETED') {
+      finalTournament.players = players.map((player) =>
+        player.id === winnerId ? { ...player, status: 'COMPLETE', eliminated: false } : player
+      );
+    }
+    return db.update({
+      ...finalTournament,
+      payouts: this.calculatePayouts(finalTournament).payouts
+    });
+  }
+
+  private static buildDoubleEliminationBracket(players: Player[]): Match[] {
+    const sortedPlayers = [...players].sort((a, b) => a.seed - b.seed || a.id.localeCompare(b.id));
+    const bracketSize = this.nextPowerOfTwo(sortedPlayers.length);
+    const winnersRoundCount = Math.log2(bracketSize);
+    const grandFinalId = 'final-grand';
+    const slots: Array<string | null> = [
+      ...sortedPlayers.map((player) => player.id),
+      ...Array.from({ length: bracketSize - sortedPlayers.length }, () => null)
+    ];
+    const matches: Match[] = [];
+
+    for (let round = 1; round <= winnersRoundCount; round += 1) {
+      const matchCount = bracketSize / 2 ** round;
+      for (let slot = 0; slot < matchCount; slot += 1) {
+        const entrants =
+          round === 1
+            ? [slots[slot], slots[bracketSize - slot - 1]].filter((id): id is string => Boolean(id))
+            : [];
+        const byeWinner = round === 1 && entrants.length === 1 ? entrants[0] : null;
+        matches.push({
+          id: `wb-r${round}-${slot + 1}`,
+          round,
+          slot,
+          entrants,
+          winnerId: byeWinner,
+          loserId: null,
+          state: byeWinner ? 'BYE' : round === 1 ? 'READY' : 'PENDING',
+          result: byeWinner ? { winnerId: byeWinner, loserId: null, score: 'BYE' } : null,
+          stage: 'WINNERS',
+          winnerDestination: round < winnersRoundCount ? `wb-r${round + 1}-${Math.floor(slot / 2) + 1}` : grandFinalId,
+          loserDestination:
+            winnersRoundCount === 1
+              ? grandFinalId
+              : this.doubleEliminationLosersDestination(round, slot + 1, winnersRoundCount)
+        });
+      }
+    }
+
+    const losersStageCount = Math.max(0, (winnersRoundCount - 1) * 2);
+    for (let stage = 1; stage <= losersStageCount; stage += 1) {
+      const count = bracketSize / 2 ** (Math.floor((stage + 1) / 2) + 1);
+      for (let position = 1; position <= count; position += 1) {
+        matches.push({
+          id: `lb-s${stage}-${position}`,
+          round: stage,
+          slot: position - 1,
+          entrants: [],
+          winnerId: null,
+          loserId: null,
+          state: 'PENDING',
+          result: null,
+          stage: 'LOSERS',
+          winnerDestination:
+            stage === losersStageCount
+              ? grandFinalId
+              : `lb-s${stage + 1}-${stage % 2 === 1 ? position : Math.floor((position + 1) / 2)}`,
+          loserDestination: null
+        });
+      }
+    }
+    matches.push({
+      id: grandFinalId,
+      round: winnersRoundCount + 1,
+      slot: 0,
+      entrants: [],
+      winnerId: null,
+      loserId: null,
+      state: 'PENDING',
+      result: null,
+      stage: 'FINAL',
+      winnerDestination: null,
+      loserDestination: null
+    });
+
+    const dependencies = new Map(matches.map((match) => [match.id, [] as string[]]));
+    matches.forEach((source) => {
+      if (source.winnerDestination) dependencies.get(source.winnerDestination)?.push(`${source.id}:W`);
+      if (source.loserDestination) dependencies.get(source.loserDestination)?.push(`${source.id}:L`);
+    });
+    const configured = matches.map((match) => ({
+      ...match,
+      sourceDependencies: dependencies.get(match.id) ?? [],
+      resolvedDependencies: []
+    }));
+    return this.resolveDoubleEliminationByes(configured);
+  }
+
+  private static doubleEliminationLosersDestination(round: number, position: number, winnersRoundCount: number): string {
+    if (round === 1) return `lb-s1-${Math.floor((position + 1) / 2)}`;
+    if (round < winnersRoundCount) return `lb-s${2 * round - 2}-${position}`;
+    return `lb-s${(winnersRoundCount - 1) * 2}-1`;
+  }
+
+  private static routeDoubleEliminationOutcome(
+    matches: Match[],
+    source: Match,
+    winnerId: string | null,
+    loserId: string | null
+  ): Match[] {
+    return this.deliverDoubleEliminationEntrant(
+      this.deliverDoubleEliminationEntrant(matches, source.winnerDestination ?? null, `${source.id}:W`, winnerId),
+      source.loserDestination ?? null,
+      `${source.id}:L`,
+      loserId
+    );
+  }
+
+  private static deliverDoubleEliminationEntrant(
+    matches: Match[],
+    destinationId: string | null,
+    dependency: string,
+    entrantId: string | null
+  ): Match[] {
+    if (!destinationId) return matches;
+    return matches.map((match) => {
+      if (match.id !== destinationId) return match;
+      const resolvedDependencies = Array.from(new Set([...(match.resolvedDependencies ?? []), dependency]));
+      const entrants = entrantId ? Array.from(new Set([...match.entrants, entrantId])) : match.entrants;
+      return {
+        ...match,
+        entrants,
+        resolvedDependencies,
+        state:
+          match.state === 'COMPLETE' || match.state === 'BYE'
+            ? match.state
+            : entrants.length === 2 && (match.sourceDependencies ?? []).every((source) => resolvedDependencies.includes(source))
+              ? 'READY'
+              : 'PENDING'
+      };
+    });
+  }
+
+  private static resolveDoubleEliminationByes(initialMatches: Match[]): Match[] {
+    let matches = initialMatches;
+    let changed: boolean;
+    do {
+      changed = false;
+      matches.slice().forEach((source) => {
+        if (source.state !== 'BYE') return;
+        const winnerOutput = `${source.id}:W`;
+        const loserOutput = `${source.id}:L`;
+        const winnerRouted =
+          !source.winnerDestination ||
+          matches.some((candidate) => (candidate.resolvedDependencies ?? []).includes(winnerOutput));
+        const loserRouted =
+          !source.loserDestination ||
+          matches.some((candidate) => (candidate.resolvedDependencies ?? []).includes(loserOutput));
+        if (!winnerRouted || !loserRouted) {
+          matches = this.routeDoubleEliminationOutcome(matches, source, source.winnerId, null);
+          changed = true;
+        }
+      });
+      matches.slice().forEach((match) => {
+        if (
+          match.state !== 'PENDING' ||
+          (match.sourceDependencies ?? []).length === 0 ||
+          (match.sourceDependencies ?? []).some((dependency) => !(match.resolvedDependencies ?? []).includes(dependency))
+        ) {
+          return;
+        }
+        const entrants = Array.from(new Set(match.entrants));
+        const resolved: Match = entrants.length === 0
+          ? { ...match, entrants, winnerId: null, loserId: null, state: 'BYE', result: null }
+          : entrants.length === 1
+            ? {
+                ...match,
+                entrants,
+                winnerId: entrants[0],
+                loserId: null,
+                state: 'BYE',
+                result: { winnerId: entrants[0], loserId: null, score: 'BYE' }
+              }
+            : entrants.length === 2
+              ? { ...match, entrants, state: 'READY' }
+              : match;
+        if (resolved !== match) {
+          matches = matches.map((candidate) => (candidate.id === match.id ? resolved : candidate));
+          changed = true;
+        }
+      });
+    } while (changed);
+    return matches;
+  }
+
+  private static scheduleDoubleEliminationMatches(matches: Match[], tableCount: number): Match[] {
+    const tableLimit = Math.max(1, Math.floor(tableCount));
+    const openSlots = Math.max(0, tableLimit - matches.filter((match) => match.state === 'IN_PROGRESS').length);
+    let scheduled = 0;
+    return matches.map((match) => {
+      if (match.state === 'COMPLETE' || match.state === 'BYE' || match.state === 'IN_PROGRESS' || match.entrants.length !== 2) {
+        return match;
+      }
+      const ready = scheduled < openSlots;
+      scheduled += 1;
+      return { ...match, state: ready ? 'READY' : 'PENDING' };
+    });
+  }
+
+  private static nextPowerOfTwo(value: number): number {
+    let bracketSize = 1;
+    while (bracketSize < value) bracketSize *= 2;
+    return bracketSize;
+  }
+
   private static buildSingleEliminationBracket(players: Player[]): Match[] {
     const matches: Match[] = [];
     const playerIds = players.map((p) => p.id);
@@ -811,7 +1159,8 @@ export class TournamentEngine {
         winnerId: entrants.length === 1 ? entrants[0] : null,
         loserId: null,
         state: entrants.length === 1 ? 'BYE' : 'PENDING',
-        result: null
+        result: null,
+        stage: 'SINGLE'
       });
     }
 
@@ -828,7 +1177,8 @@ export class TournamentEngine {
           winnerId: null,
           loserId: null,
           state: 'PENDING',
-          result: null
+          result: null,
+          stage: 'SINGLE'
         });
       }
       previousRoundCount = roundCount;

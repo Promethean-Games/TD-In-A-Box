@@ -278,7 +278,9 @@ data class Match(
     val stage: MatchStage = MatchStage.WINNERS,
     val result: MatchResult? = null,
     val winnerDestination: String? = null,
-    val loserDestination: String? = null
+    val loserDestination: String? = null,
+    val sourceDependencies: List<String> = emptyList(),
+    val resolvedDependencies: List<String> = emptyList()
 )
 
 @Serializable
@@ -872,6 +874,11 @@ class TournamentEngine {
                 val match = tournament.matches.firstOrNull { it.id == command.matchId }
                 if (match == null) {
                     DomainResult.Failure(DomainError.InvalidMatch())
+                } else if (match.state == MatchState.BYE || match.state == MatchState.COMPLETE ||
+                    match.entrants.filter { it.isNotBlank() }.distinct().size != 2 ||
+                    match.sourceDependencies.any { it !in match.resolvedDependencies }
+                ) {
+                    DomainResult.Failure(DomainError.InvalidMatch("Only a resolved match with two players can be assigned a table."))
                 } else {
                     val table = tournament.tables.firstOrNull { it.id == command.tableId }
                     if (table == null || !table.available) {
@@ -890,6 +897,11 @@ class TournamentEngine {
                 val match = tournament.matches.firstOrNull { it.id == command.matchId }
                 if (match == null) {
                     DomainResult.Failure(DomainError.InvalidMatch())
+                } else if (match.state == MatchState.BYE || match.state == MatchState.COMPLETE ||
+                    match.entrants.filter { it.isNotBlank() }.distinct().size != 2 ||
+                    match.sourceDependencies.any { it !in match.resolvedDependencies }
+                ) {
+                    DomainResult.Failure(DomainError.InvalidMatch("Only a resolved match with two players can be started."))
                 } else {
                     val updatedMatches = tournament.matches.map {
                         if (it.id == command.matchId) it.copy(state = MatchState.IN_PROGRESS) else it

@@ -42,6 +42,26 @@ function createTournamentFixture(overrides: Partial<Tournament> = {}): Tournamen
 }
 
 describe('tournament payout calculations', () => {
+  it('uses the canonical seeded bye slots and cross-platform feeder IDs', () => {
+    const tournament = TournamentEngine.generateBracket(
+      createTournamentFixture({ id: 'canonical-five-web', format: 'DOUBLE_ELIMINATION', players: makePlayers(5) })
+    );
+    const opening = tournament.matches
+      .filter((match) => match.stage === 'WINNERS' && match.round === 1)
+      .sort((a, b) => a.slot - b.slot);
+    expect(opening.map((match) => [match.id, match.entrants])).toEqual([
+      ['wb-r1-1', ['p1']],
+      ['wb-r1-2', ['p2']],
+      ['wb-r1-3', ['p3']],
+      ['wb-r1-4', ['p4', 'p5']]
+    ]);
+    expect(opening[3].loserDestination).toBe('lb-s1-2');
+    expect(tournament.matches.find((match) => match.id === 'lb-s1-1')?.sourceDependencies).toEqual([
+      'wb-r1-1:L',
+      'wb-r1-2:L'
+    ]);
+  });
+
   it('uses total entry minus green fee for each player contribution', () => {
     expect(calculatePrizeContributionPerPlayer(10, 3)).toBe(7);
     expect(calculatePrizeContributionPerPlayer(10, 11)).toBe(0);
@@ -146,6 +166,57 @@ describe('tournament payout calculations', () => {
     expect(next.matches).not.toBe(tournament.matches);
   });
 
+  it('completes double-elimination fields from two through sixty-four with byes and resets', () => {
+    let simulations = 0;
+    for (let size = 2; size <= 64; size += 1) {
+      for (const policy of ['HIGH_SEED', 'LOW_SEED', 'RANDOM', 'RESET'] as const) {
+        simulateDoubleElimination(size, policy, size * 31 + simulations, simulations % 2 === 1);
+        simulations += 1;
+      }
+    }
+    expect(simulations).toBe(252);
+  });
+
+  it('rejects scoring or scheduling unresolved and automatic-bye matches', () => {
+    const tournament = TournamentEngine.generateBracket(
+      createTournamentFixture({ format: 'DOUBLE_ELIMINATION', players: makePlayers(5) })
+    );
+    const bye = tournament.matches.find((match) => match.stage === 'WINNERS' && match.state === 'BYE');
+    expect(bye).toBeDefined();
+    expect(() => TournamentEngine.completeMatch(tournament, bye!.id, bye!.winnerId!)).toThrow(
+      'Only a resolved match with two different players can be scored.'
+    );
+    const unresolved = tournament.matches.find((match) => match.stage === 'LOSERS' && match.state === 'PENDING');
+    expect(unresolved).toBeDefined();
+    expect(() => TournamentEngine.completeMatch(tournament, unresolved!.id, 'p1')).toThrow(
+      'Only a resolved match with two different players can be scored.'
+    );
+  });
+
+  it('preserves double-elimination routing state across JSON save and reload', () => {
+    const tournament = TournamentEngine.generateBracket(
+      createTournamentFixture({ format: 'DOUBLE_ELIMINATION', players: makePlayers(13) })
+    );
+    const reopened = normalizeTournament(JSON.parse(JSON.stringify(tournament)) as Partial<Tournament>);
+    expect(reopened).not.toBeNull();
+    expect(reopened?.matches).toEqual(tournament.matches);
+    expect(reopened?.matches.some((match) => (match.sourceDependencies ?? []).length > 0)).toBe(true);
+    expect(reopened?.result).toBeNull();
+  });
+
+  it('does not count a duplicate result submission twice', () => {
+    const tournament = TournamentEngine.startTournament(
+      TournamentEngine.generateBracket(
+        createTournamentFixture({ format: 'DOUBLE_ELIMINATION', players: makePlayers(5) })
+      )
+    );
+    const match = tournament.matches.find((candidate) => candidate.state === 'READY')!;
+    const afterFirst = TournamentEngine.completeMatch(tournament, match.id, match.entrants[0]);
+    const afterDuplicate = TournamentEngine.completeMatch(afterFirst, match.id, match.entrants[0]);
+    expect(afterDuplicate.players).toEqual(afterFirst.players);
+    expect(afterDuplicate.matches).toEqual(afterFirst.matches);
+  });
+
   it('backfills legacy players without identity mode data', () => {
     const normalized = normalizeTournament({
       ...createTournamentFixture(),
@@ -167,3 +238,111 @@ describe('tournament payout calculations', () => {
     expect(normalized?.players[0]?.universalProfileId).toBeNull();
   });
 });
+
+function makePlayers(size: number): Tournament['players'] {
+  return Array.from({ length: size }, (_, index) => ({
+    id: `p${index + 1}`,
+    displayName: `Player ${index + 1}`,
+    entryOrder: index + 1,
+    seed: index + 1,
+    status: 'REGISTERED' as const,
+    wins: 0,
+    losses: 0,
+    eliminated: false,
+    identityMode: 'UNRESOLVED' as const,
+    universalProfileId: null
+  }));
+}
+
+function simulateDoubleElimination(
+  size: number,
+  policy: 'HIGH_SEED' | 'LOW_SEED' | 'RANDOM' | 'RESET',
+  seed: number,
+  reverseReadyOrder: boolean
+): void {
+  let tournament = TournamentEngine.generateBracket(
+    createTournamentFixture({
+      id: `web-de-${size}-${policy}-${seed}`,
+      format: 'DOUBLE_ELIMINATION',
+      players: makePlayers(size),
+      tableCount: 2
+    })
+  );
+  const bracketSize = 2 ** Math.ceil(Math.log2(size));
+  const openingMatches = tournament.matches.filter(
+    (match) => match.stage === 'WINNERS' && match.round === 1
+  );
+  expect(openingMatches).toHaveLength(bracketSize / 2);
+  expect(openingMatches.filter((match) => match.state === 'BYE')).toHaveLength(bracketSize - size);
+  expect(openingMatches.every((match) => match.entrants.length > 0)).toBe(true);
+
+  tournament = TournamentEngine.startTournament(tournament);
+  let randomState = seed >>> 0;
+  const randomIndex = (length: number) => {
+    randomState = (randomState * 1664525 + 1013904223) >>> 0;
+    return randomState % length;
+  };
+  let playedMatches = 0;
+  let steps = 0;
+  while (tournament.status !== 'COMPLETED' && steps < size * 4) {
+    const ready = tournament.matches.filter(
+      (match) =>
+        match.entrants.length === 2 &&
+        (match.state === 'READY' || match.state === 'PENDING') &&
+        (match.sourceDependencies ?? []).every((dependency) =>
+          (match.resolvedDependencies ?? []).includes(dependency)
+        )
+    );
+    expect(ready.length, `stalled n=${size}, ${policy}`).toBeGreaterThan(0);
+    const match = reverseReadyOrder ? ready[ready.length - 1] : ready[0];
+    const winnerId =
+      policy === 'RESET' && match.stage === 'FINAL'
+        ? match.entrants.find((id) => tournament.players.find((player) => player.id === id)?.losses === 1)!
+        : policy === 'RESET' && match.stage === 'RESET_FINAL'
+          ? match.entrants[0]
+          : policy === 'HIGH_SEED'
+            ? match.entrants.reduce((best, id) =>
+                tournament.players.find((player) => player.id === id)!.seed <
+                tournament.players.find((player) => player.id === best)!.seed
+                  ? id
+                  : best
+              )
+            : policy === 'LOW_SEED'
+              ? match.entrants.reduce((best, id) =>
+                  tournament.players.find((player) => player.id === id)!.seed >
+                  tournament.players.find((player) => player.id === best)!.seed
+                    ? id
+                    : best
+                )
+              : match.entrants[randomIndex(match.entrants.length)];
+    tournament = TournamentEngine.completeMatch(tournament, match.id, winnerId, '5-3');
+    playedMatches += 1;
+    steps += 1;
+  }
+
+  expect(tournament.status, `n=${size}, ${policy}`).toBe('COMPLETED');
+  const championId = tournament.matches.find((match) => match.stage === 'RESET_FINAL')?.winnerId ??
+    tournament.matches.find((match) => match.stage === 'FINAL')?.winnerId;
+  expect(championId).toBeTruthy();
+  expect(tournament.result?.winnerId).toBe(championId);
+  expect(tournament.result?.standings).toHaveLength(size);
+  expect(tournament.players.filter((player) => player.eliminated)).toHaveLength(size - 1);
+  expect(tournament.players.find((player) => player.id === championId)?.losses).toBeLessThanOrEqual(1);
+  expect(tournament.players.filter((player) => player.id !== championId).every((player) => player.losses === 2)).toBe(true);
+  expect(tournament.matches.filter((match) => match.state === 'COMPLETE')).toHaveLength(playedMatches);
+  expect([2 * size - 2, 2 * size - 1]).toContain(playedMatches);
+  expect(tournament.matches.some((match) => ['PENDING', 'READY', 'IN_PROGRESS'].includes(match.state))).toBe(false);
+  expect(tournament.matches.filter((match) => match.state === 'COMPLETE').every(
+    (match) => match.entrants.length === 2 && match.winnerId !== match.loserId && match.result?.score !== 'BYE'
+  )).toBe(true);
+  expect(tournament.matches.filter((match) => match.state === 'BYE').every(
+    (match) => match.result?.score === undefined || match.result.score === 'BYE'
+  )).toBe(true);
+  expect(tournament.matches.filter((match) => match.state === 'BYE').flatMap((match) => match.resolvedDependencies ?? [])
+    .every((dependency) => tournament.matches.some(
+      (source) => source.id === dependency.substring(0, dependency.lastIndexOf(':')) && ['BYE', 'COMPLETE'].includes(source.state)
+    ))).toBe(true);
+  if (policy === 'RESET') {
+    expect(tournament.matches.find((match) => match.stage === 'RESET_FINAL')?.state).toBe('COMPLETE');
+  }
+}
