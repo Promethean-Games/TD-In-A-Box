@@ -1,0 +1,11 @@
+{
+  "id": "differential-reset-13",
+  "name": "Differential Reset 13",
+  "format": "DOUBLE_ELIMINATION",
+  "participantCount": 13,
+  "tableCount": 2,
+  "seedingMethod": "ENTERED",
+  "finalsConfiguration": "RESET_IF_NEEDED",
+  "completionOrder": "READY_MATCH_ID_ASC",
+  "winnerPolicy": "HIGH_SEED_WITH_LOSERS_FINAL_RESET"
+}

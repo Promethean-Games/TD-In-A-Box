@@ -356,13 +356,18 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
                         )
                     )
                 } else {
+                    val completedPlayers = updatedPlayers.map { player ->
+                        if (player.id == winnerId) {
+                            player.copy(status = PlayerStatus.COMPLETE, registrationState = RegistrationState.COMPLETE)
+                        } else player
+                    }
                     DomainResult.Success(
                         tournament.copy(
                             matches = updatedMatches,
-                            players = updatedPlayers,
+                            players = completedPlayers,
                             result = TournamentResult(
                                 winnerId = winnerId,
-                                standings = buildStandings(updatedPlayers, winnerId)
+                                standings = buildStandings(completedPlayers, winnerId)
                             ),
                             status = TournamentStatus.COMPLETED,
                             tournamentPhase = TournamentPhase.RESULTS,
@@ -373,13 +378,18 @@ object DoubleEliminationFormatEngine : TournamentFormatEngine {
             }
 
             MatchStage.RESET_FINAL -> {
+                val completedPlayers = updatedPlayers.map { player ->
+                    if (player.id == winnerId) {
+                        player.copy(status = PlayerStatus.COMPLETE, registrationState = RegistrationState.COMPLETE)
+                    } else player
+                }
                 DomainResult.Success(
                     tournament.copy(
                         matches = updatedMatches,
-                        players = updatedPlayers,
+                        players = completedPlayers,
                         result = TournamentResult(
                             winnerId = winnerId,
-                            standings = buildStandings(updatedPlayers, winnerId)
+                            standings = buildStandings(completedPlayers, winnerId)
                         ),
                         status = TournamentStatus.COMPLETED,
                         tournamentPhase = TournamentPhase.RESULTS,

@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+class MemoryStorage implements Storage {
+  private values = new Map<string, string>();
+  failWrites = false;
+
+  get length(): number {
+    return this.values.size;
+  }
+
+  clear(): void {
+    this.values.clear();
+  }
+
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null;
+  }
+
+  key(index: number): string | null {
+    return Array.from(this.values.keys())[index] ?? null;
+  }
+
+  removeItem(key: string): void {
+    this.values.delete(key);
+  }
+
+  setItem(key: string, value: string): void {
+    if (this.failWrites) throw new Error('Storage quota exceeded.');
+    this.values.set(key, String(value));
+  }
+}
+
+const storage = new MemoryStorage();
+let tournamentModule: typeof import('../lib/tournament');
+let storeModule: typeof import('./tournamentStore');
+let storageEventHandler: ((event: { key: string | null }) => void) | undefined;
+
+beforeAll(async () => {
+  vi.stubGlobal('window', {
+    localStorage: storage,
+    addEventListener: (_type: string, listener: (event: { key: string | null }) => void) => {
+      storageEventHandler = listener;
+    }
+  });
+  vi.stubGlobal('localStorage', storage);
+  tournamentModule = await import('../lib/tournament');
+  storeModule = await import('./tournamentStore');
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('tournament participant tier capacity', () => {
+  it('allows exactly each tier limit and rejects the next registration', () => {
+    for (const [tier, limit] of [
+    ['BASIC', 16],
+    ['PRO', 32],
+    ['PRO_PLUS', 48],
+    ['VENUE', 100]
+    ] as const) {
+      storage.setItem(
+        'tdiab_current_user',
+        JSON.stringify({
+          id: `test-${tier.toLowerCase()}`,
+          name: 'Capacity Test',
+          email: 'capacity@example.test',
+          role: 'USER',
+          tier,
+          status: 'ACTIVE',
+          verified: false,
+          venueIds: [],
+          permissions: []
+        })
+      );
+
+      const tournament = tournamentModule.db.create(`Capacity ${tier}`, 'DOUBLE_ELIMINATION');
+      let updated = tournament;
+      for (let index = 0; index < limit - 1; index += 1) {
+        updated = tournamentModule.TournamentEngine.addPlayer(updated, `Player ${index + 1}`);
+      }
+
+      storeModule.useTournamentStore.getState().addPlayer(tournament.id, `Player ${limit}`);
+      expect(tournamentModule.db.getById(tournament.id)?.players).toHaveLength(limit);
+      expect(storeModule.useTournamentStore.getState().error).toBeNull();
+
+      storeModule.useTournamentStore.getState().addPlayer(tournament.id, 'Over the limit');
+      expect(tournamentModule.db.getById(tournament.id)?.players).toHaveLength(limit);
+      expect(storeModule.useTournamentStore.getState().error).toContain(`player limit reached for your tier (${limit})`);
+    }
+  });
+
+  it('does not mutate the database when local persistence fails', () => {
+    const database = new tournamentModule.TournamentDatabase('failed-write-test');
+    storage.failWrites = true;
+
+    expect(() => database.create('Unpersisted', 'DOUBLE_ELIMINATION')).toThrow('Unable to save tournament changes');
+    expect(database.getStorageError()).toContain('Unable to save tournament changes');
+    expect(database.getAll()).toHaveLength(0);
+    storage.failWrites = false;
+  });
+
+  it('rejects a stale tournament write after another tab saves newer data', () => {
+    const firstTab = new tournamentModule.TournamentDatabase('stale-write-test');
+    const original = firstTab.create('Concurrent Test', 'DOUBLE_ELIMINATION');
+    const secondTab = new tournamentModule.TournamentDatabase('stale-write-test');
+    expect(secondTab.getById(original.id)?.name).toBe(original.name);
+
+    firstTab.update({ ...original, name: 'Latest Result' });
+
+    expect(() => secondTab.update({ ...original, name: 'Stale Result' })).toThrow(
+      'Tournament data changed in another tab'
+    );
+    expect(secondTab.getById(original.id)?.name).toBe('Latest Result');
+  });
+
+  it('hydrates the active store after another tab changes tournament storage', () => {
+    const externalTab = new tournamentModule.TournamentDatabase();
+    const externalTournament = externalTab.create('Other Tab Tournament', 'SINGLE_ELIMINATION');
+
+    storageEventHandler?.({ key: 'tdiab_tournaments' });
+
+    expect(storeModule.useTournamentStore.getState().tournaments.some(
+      (tournament) => tournament.id === externalTournament.id
+    )).toBe(true);
+  });
+});

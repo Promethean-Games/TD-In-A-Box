@@ -166,15 +166,15 @@ describe('tournament payout calculations', () => {
     expect(next.matches).not.toBe(tournament.matches);
   });
 
-  it('completes double-elimination fields from two through sixty-four with byes and resets', () => {
+  it('completes double-elimination fields from two through one hundred with byes and resets', () => {
     let simulations = 0;
-    for (let size = 2; size <= 64; size += 1) {
+    for (let size = 2; size <= 100; size += 1) {
       for (const policy of ['HIGH_SEED', 'LOW_SEED', 'RANDOM', 'RESET'] as const) {
         simulateDoubleElimination(size, policy, size * 31 + simulations, simulations % 2 === 1);
         simulations += 1;
       }
     }
-    expect(simulations).toBe(252);
+    expect(simulations).toBe(396);
   });
 
   it('rejects scoring or scheduling unresolved and automatic-bye matches', () => {
@@ -194,13 +194,17 @@ describe('tournament payout calculations', () => {
   });
 
   it('preserves double-elimination routing state across JSON save and reload', () => {
-    const tournament = TournamentEngine.generateBracket(
+    let tournament = TournamentEngine.startTournament(TournamentEngine.generateBracket(
       createTournamentFixture({ format: 'DOUBLE_ELIMINATION', players: makePlayers(13) })
-    );
+    ));
+    const ready = tournament.matches.find((match) => match.state === 'READY' && match.entrants.length === 2)!;
+    tournament = TournamentEngine.completeMatch(tournament, ready.id, ready.entrants[0], '5-3');
     const reopened = normalizeTournament(JSON.parse(JSON.stringify(tournament)) as Partial<Tournament>);
     expect(reopened).not.toBeNull();
     expect(reopened?.matches).toEqual(tournament.matches);
     expect(reopened?.matches.some((match) => (match.sourceDependencies ?? []).length > 0)).toBe(true);
+    expect(reopened?.matches.find((match) => match.id === ready.id)?.result?.score).toBe('5-3');
+    expect(reopened?.players).toEqual(tournament.players);
     expect(reopened?.result).toBeNull();
   });
 
@@ -344,5 +348,9 @@ function simulateDoubleElimination(
     ))).toBe(true);
   if (policy === 'RESET') {
     expect(tournament.matches.find((match) => match.stage === 'RESET_FINAL')?.state).toBe('COMPLETE');
+  }
+  if (policy === 'HIGH_SEED') {
+    expect(tournament.matches.some((match) => match.stage === 'RESET_FINAL')).toBe(false);
+    expect(tournament.players.find((player) => player.id === championId)?.losses).toBe(0);
   }
 }

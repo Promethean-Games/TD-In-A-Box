@@ -3,6 +3,8 @@ import {
   getModifiedEliminationRaceCap,
   getTierLimit,
   getTierPriceShortLabel,
+  getTournamentPlayerLimit,
+  canRegisterTournamentPlayer,
   hasEntitlement,
   resolveAccessTier
 } from './subscription';
@@ -32,5 +34,23 @@ describe('subscription entitlement catalog', () => {
     expect(getModifiedEliminationRaceCap('PRO')).toBe(10);
     expect(getModifiedEliminationRaceCap('PRO_PLUS')).toBe(10);
   });
-});
 
+  it('exposes tournament participant capacities independently from bracket size', () => {
+    expect(getTournamentPlayerLimit('BASIC')).toBe(16);
+    expect(getTournamentPlayerLimit('PRO')).toBe(32);
+    expect(getTournamentPlayerLimit('PRO_PLUS')).toBe(48);
+    expect(getTournamentPlayerLimit('VENUE')).toBe(100);
+    expect(getTournamentPlayerLimit('INTERNAL')).toBeNull();
+  });
+
+  it.each([
+    ['BASIC', 16],
+    ['PRO', 32],
+    ['PRO_PLUS', 48],
+    ['VENUE', 100]
+  ] as const)('enforces the %s tournament participant boundary', (tier, limit) => {
+    expect(canRegisterTournamentPlayer(tier, limit - 1)).toBe(true);
+    expect(canRegisterTournamentPlayer(tier, limit)).toBe(false);
+    expect(canRegisterTournamentPlayer(tier, limit + 1)).toBe(false);
+  });
+});

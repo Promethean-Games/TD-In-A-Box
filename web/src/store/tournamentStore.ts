@@ -16,7 +16,9 @@ import {
   canCreateTemplates,
   canUseChipTournament,
   canUseModifiedElimination,
-  getTierLimit
+  canRegisterTournamentPlayer,
+  getTierLimit,
+  getTournamentPlayerLimit
 } from '@/lib/subscription';
 
 function endTournamentChat(tournamentId: string): void {
@@ -83,7 +85,7 @@ export const useTournamentStore = create<TournamentStore>()(
         tournaments: db.getAll(),
         currentTournament: null,
         loading: false,
-        error: null,
+        error: db.getStorageError(),
 
         setCurrentTournament: (tournament) => set({ currentTournament: tournament }),
 
@@ -136,7 +138,7 @@ export const useTournamentStore = create<TournamentStore>()(
           set({ loading: true, error: null });
           try {
             const tournaments = db.getAll();
-            set({ tournaments, loading: false });
+            set({ tournaments, loading: false, error: db.getStorageError() });
           } catch (error) {
             set({ error: `Failed to fetch tournaments: ${error}`, loading: false });
           }
@@ -161,6 +163,11 @@ export const useTournamentStore = create<TournamentStore>()(
           try {
             const tournament = db.getById(tournamentId);
             if (!tournament) throw new Error('Tournament not found');
+            const accessTier = getEffectiveTier(getCurrentUser());
+            const playerLimit = getTournamentPlayerLimit(accessTier);
+            if (!canRegisterTournamentPlayer(accessTier, tournament.players.length)) {
+              throw new Error(`Tournament player limit reached for your tier (${playerLimit}).`);
+            }
 
             const updated = TournamentEngine.addPlayer(tournament, playerName);
             set((state) => ({
@@ -321,7 +328,7 @@ export const useTournamentStore = create<TournamentStore>()(
           set({
             tournaments,
             currentTournament: fallbackCurrentTournament,
-            error: null
+            error: db.getStorageError()
           });
         },
 
@@ -365,3 +372,11 @@ export const useTournamentStore = create<TournamentStore>()(
     )
   )
 );
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'tdiab_tournaments') {
+      useTournamentStore.getState().hydrate();
+    }
+  });
+}

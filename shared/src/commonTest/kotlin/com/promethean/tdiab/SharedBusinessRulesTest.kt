@@ -275,6 +275,19 @@ class SharedBusinessRulesTest {
     }
 
     @Test
+    fun tournamentRosterEnforcesConfiguredPlayerCapacity() {
+        val tournament = Tournament(id = "capacity", name = "Capacity", playerCapacity = 1)
+        val firstPlayer = PlayerIdentityService.createPlayer("First")
+        val secondPlayer = PlayerIdentityService.createPlayer("Second")
+        val firstAdded = TournamentRosterService.addPlayerToTournament(tournament, firstPlayer)
+
+        assertIs<DomainResult.Success<Tournament>>(firstAdded)
+        val overCapacity = TournamentRosterService.addPlayerToTournament(firstAdded.value, secondPlayer)
+        assertIs<DomainResult.Failure>(overCapacity)
+        assertEquals(1, firstAdded.value.players.size)
+    }
+
+    @Test
     fun featuredTableScoringTapsIncrementOnlyTheFeaturedMatch() {
         val state = FeaturedTableScoringService.enable(
             currentTableId = "table-1",

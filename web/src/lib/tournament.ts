@@ -438,11 +438,12 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
 }
 
 // In-memory database
-class TournamentDatabase {
+export class TournamentDatabase {
   private tournaments = new Map<string, Tournament>();
-  private storageKey = 'tdiab_tournaments';
+  private lastStoredValue: string | null = null;
+  private storageError: string | null = null;
 
-  constructor() {
+  constructor(private readonly storageKey = 'tdiab_tournaments') {
     this.loadFromStorage();
   }
 
@@ -450,27 +451,77 @@ class TournamentDatabase {
     if (typeof window === 'undefined') return;
     try {
       const data = localStorage.getItem(this.storageKey);
+      this.lastStoredValue = data;
       if (data) {
-        const tournaments = JSON.parse(data);
+        const tournaments: unknown = JSON.parse(data);
         if (Array.isArray(tournaments)) {
+          const restored = new Map<string, Tournament>();
           tournaments.forEach((t) => {
             const normalized = normalizeTournament(t);
-            if (normalized) this.tournaments.set(normalized.id, normalized);
+            if (normalized) restored.set(normalized.id, normalized);
           });
+          this.tournaments = restored;
+          this.storageError = null;
+        } else {
+          throw new Error('Stored tournament data is not a list.');
         }
       }
     } catch (error) {
-      console.error('Failed to load tournaments from storage:', error);
+      this.storageError = `Unable to read saved tournaments: ${String(error)}`;
+      console.error(this.storageError);
     }
   }
 
-  private saveToStorage() {
+  refreshFromStorage() {
     if (typeof window === 'undefined') return;
+    let data: string | null;
     try {
-      localStorage.setItem(this.storageKey, JSON.stringify(Array.from(this.tournaments.values())));
+      data = localStorage.getItem(this.storageKey);
     } catch (error) {
-      console.error('Failed to save tournaments to storage:', error);
+      this.storageError = `Unable to read saved tournaments: ${String(error)}`;
+      throw new Error(this.storageError);
     }
+    if (data === this.lastStoredValue && !this.storageError) return;
+    try {
+      const restored = new Map<string, Tournament>();
+      const parsed: unknown = data ? JSON.parse(data) : [];
+      if (!Array.isArray(parsed)) throw new Error('Stored tournament data is not a list.');
+      parsed.forEach((entry) => {
+        const normalized = normalizeTournament(entry);
+        if (normalized) restored.set(normalized.id, normalized);
+      });
+      this.tournaments = restored;
+      this.lastStoredValue = data;
+      this.storageError = null;
+    } catch (error) {
+      this.storageError = `Unable to read saved tournaments: ${String(error)}`;
+      this.lastStoredValue = data;
+      throw new Error(this.storageError);
+    }
+  }
+
+  private commit(nextTournaments: Map<string, Tournament>) {
+    if (typeof window !== 'undefined') {
+      try {
+        if (this.storageError) this.refreshFromStorage();
+        const currentStoredValue = localStorage.getItem(this.storageKey);
+        if (currentStoredValue !== this.lastStoredValue) {
+          this.refreshFromStorage();
+          throw new Error('Tournament data changed in another tab. Review the latest data and retry.');
+        }
+        if (this.storageError) throw new Error(this.storageError);
+        const serialized = JSON.stringify(Array.from(nextTournaments.values()));
+        localStorage.setItem(this.storageKey, serialized);
+        this.lastStoredValue = serialized;
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Tournament data changed in another tab.')) {
+          throw error;
+        }
+        this.storageError = `Unable to save tournament changes: ${String(error)}`;
+        throw new Error(this.storageError);
+      }
+    }
+    this.tournaments = nextTournaments;
   }
 
   create(
@@ -548,12 +599,18 @@ class TournamentDatabase {
 
     const calculated = TournamentEngine.calculatePayouts(tournament);
     tournament.payouts = calculated.payouts;
-    this.tournaments.set(tournament.id, tournament);
-    this.saveToStorage();
+    const nextTournaments = new Map(this.tournaments);
+    nextTournaments.set(tournament.id, tournament);
+    this.commit(nextTournaments);
     return tournament;
   }
 
   getAll(): Tournament[] {
+    try {
+      this.refreshFromStorage();
+    } catch (error) {
+      console.error('Unable to refresh saved tournaments:', error);
+    }
     return Array.from(this.tournaments.values())
       .map((t) => normalizeTournament(t))
       .filter((t): t is Tournament => Boolean(t))
@@ -561,6 +618,7 @@ class TournamentDatabase {
   }
 
   getById(id: string): Tournament | undefined {
+    this.refreshFromStorage();
     const tournament = this.tournaments.get(id);
     return tournament ? normalizeTournament(tournament) ?? undefined : undefined;
   }
@@ -568,14 +626,20 @@ class TournamentDatabase {
   update(tournament: Tournament): Tournament {
     const normalized = normalizeTournament(tournament) ?? tournament;
     normalized.updatedAt = new Date().toISOString();
-    this.tournaments.set(normalized.id, normalized);
-    this.saveToStorage();
+    const nextTournaments = new Map(this.tournaments);
+    nextTournaments.set(normalized.id, normalized);
+    this.commit(nextTournaments);
     return normalized;
   }
 
   delete(id: string): void {
-    this.tournaments.delete(id);
-    this.saveToStorage();
+    const nextTournaments = new Map(this.tournaments);
+    nextTournaments.delete(id);
+    this.commit(nextTournaments);
+  }
+
+  getStorageError(): string | null {
+    return this.storageError;
   }
 }
 

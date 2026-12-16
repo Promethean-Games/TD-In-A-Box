@@ -43,6 +43,14 @@ kotlin {
     }
 }
 
+val jvmMainCompilation = kotlin.targets.getByName("jvm").compilations.getByName("main")
+tasks.register<JavaExec>("runTournamentDifferential") {
+    dependsOn(jvmMainCompilation.compileTaskProvider)
+    classpath = jvmMainCompilation.output.allOutputs + jvmMainCompilation.runtimeDependencyFiles
+    mainClass.set("com.promethean.tdiab.DifferentialTournamentHarnessKt")
+    args(rootProject.file("test-fixtures/double-elimination-differential.json").absolutePath)
+}
+
 android {
     namespace = "com.promethean.tdiab.shared"
     compileSdk = 34

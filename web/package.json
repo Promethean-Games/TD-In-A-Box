@@ -10,6 +10,7 @@
     "build:pages": "vite build --base=/TD-In-A-Box/",
     "preview": "vite preview",
     "test": "vitest",
+    "test:cross-platform": "vitest run src/lib/tournament.differential.test.ts",
     "test:ui": "vitest --ui",
     "lint": "eslint src --ext .tsx,.ts",
     "deploy": "npm run build:pages && gh-pages -d dist"

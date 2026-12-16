@@ -58,9 +58,9 @@ class DoubleEliminationSimulationTest {
     }
 
     @Test
-    fun allFieldsFromTwoThroughSixtyFourCompleteAcrossDeterministicAndRandomOutcomes() {
+    fun allFieldsFromTwoThroughOneHundredCompleteAcrossDeterministicAndRandomOutcomes() {
         var simulations = 0
-        for (size in 2..64) {
+        for (size in 2..100) {
             listOf(
                 OutcomePolicy.HIGH_SEED,
                 OutcomePolicy.LOW_SEED,
@@ -71,7 +71,7 @@ class DoubleEliminationSimulationTest {
                 simulations += 1
             }
         }
-        assertEquals(252, simulations)
+        assertEquals(396, simulations)
     }
 
     @Test
@@ -218,6 +218,10 @@ class DoubleEliminationSimulationTest {
         }
         if (policy == OutcomePolicy.RESET) {
             assertTrue(result.matches.any { it.stage == MatchStage.RESET_FINAL && it.state == MatchState.COMPLETE })
+        }
+        if (policy == OutcomePolicy.HIGH_SEED) {
+            assertTrue(result.matches.none { it.stage == MatchStage.RESET_FINAL })
+            assertEquals(0, result.players.first { it.id == championId }.losses)
         }
     }
 

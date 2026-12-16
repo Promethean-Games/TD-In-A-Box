@@ -197,6 +197,11 @@ object TournamentRosterService {
         if (tournament.players.any { it.id == player.id } || tournament.entries.any { it.playerId == player.id }) {
             return DomainResult.Failure(DomainError.PlayerAlreadyAssigned("Player is already on this tournament roster."))
         }
+        if (tournament.playerCapacity > 0 && tournament.players.size >= tournament.playerCapacity) {
+            return DomainResult.Failure(
+                DomainError.InvalidTournamentConfiguration("Tournament player capacity (${tournament.playerCapacity}) has been reached.")
+            )
+        }
 
         val timestamp = Clock.System.now().toString()
         val entry = TournamentEntry(

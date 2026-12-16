@@ -2,6 +2,14 @@ export type SubscriptionTier = 'BASIC' | 'PRO' | 'PRO_PLUS' | 'VENUE';
 export type AccessTier = SubscriptionTier | 'INTERNAL';
 export type TierLimitKey = 'activeTournaments' | 'savedTournamentRecords' | 'accounts' | 'templates' | 'cameraFeeds';
 
+const TOURNAMENT_PLAYER_LIMITS: Record<AccessTier, number | null> = {
+  BASIC: 16,
+  PRO: 32,
+  PRO_PLUS: 48,
+  VENUE: 100,
+  INTERNAL: null
+};
+
 const STORAGE_KEY = 'tdiab_subscription_tier';
 const USER_STORAGE_KEY = 'tdiab_current_user';
 const CUSTOMER_TIER_ORDER: SubscriptionTier[] = ['BASIC', 'PRO', 'PRO_PLUS', 'VENUE'];
@@ -230,6 +238,15 @@ export function getTierLimit(tier: AccessTier, key: TierLimitKey): number | null
   return TIER_LIMITS[tier][key];
 }
 
+export function getTournamentPlayerLimit(tier: AccessTier): number | null {
+  return TOURNAMENT_PLAYER_LIMITS[tier];
+}
+
+export function canRegisterTournamentPlayer(tier: AccessTier, currentPlayerCount: number): boolean {
+  const limit = getTournamentPlayerLimit(tier);
+  return limit === null || (Number.isInteger(currentPlayerCount) && currentPlayerCount >= 0 && currentPlayerCount < limit);
+}
+
 export function getTierPriceLabel(tier: AccessTier): string {
   return TIER_PRICE_LABELS[tier];
 }
@@ -329,4 +346,3 @@ export function canUseUniversalPlayerId(tier: AccessTier): boolean {
 export function getModifiedEliminationRaceCap(tier: AccessTier): number {
   return hasEntitlement(tier, 'tournament.custom_race') ? 10 : 1;
 }
-

@@ -194,7 +194,10 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
 
     fun persistWorkspace(currentTournament: Tournament = tournamentState.tournament, currentPlayers: List<Player> = universalPlayers) {
         coroutineScope.launch {
-            workspaceStore.save(WorkspaceSnapshot(tournament = currentTournament, players = currentPlayers))
+            when (val saved = workspaceStore.save(WorkspaceSnapshot(tournament = currentTournament, players = currentPlayers))) {
+                is DomainResult.Success -> feedbackMessage = "Workspace saved."
+                is DomainResult.Failure -> feedbackMessage = saved.error.message
+            }
         }
     }
 
