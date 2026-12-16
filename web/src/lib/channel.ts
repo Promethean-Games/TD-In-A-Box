@@ -61,6 +61,19 @@ export const CHANNEL_RANGES = {
 
 const NON_BROADCASTABLE_CHANNELS = new Set<number>([0]);
 
+export function isInfoChannelName(name: string | null | undefined): boolean {
+  return typeof name === 'string' && name.trim().toLowerCase() === 'info';
+}
+
+export function isInfoChannel(channel: Pick<ChannelRecord, 'entityName'> | null | undefined): boolean {
+  return isInfoChannelName(channel?.entityName);
+}
+
+export function isInfoChannelId(channelId: string | null | undefined): boolean {
+  if (!channelId) return false;
+  return isInfoChannel(getChannelRegistry().find((channel) => channel.id === channelId));
+}
+
 export const DEFAULT_CHANNELS: ChannelRecord[] = [
   {
     id: 'channel-tdtv',
@@ -341,7 +354,7 @@ export function getAllowedBroadcastChannelsForUser(user: AppUser): ChannelRecord
       : user.role === 'VENUE_ADMIN' && hasEntitlement(accessTier, 'venue.administration')
         ? getVenueScopedChannels(user, channels)
         : getTdScopedChannels(user, channels);
-  return scoped.filter((channel) => !NON_BROADCASTABLE_CHANNELS.has(channel.number));
+  return scoped.filter((channel) => !NON_BROADCASTABLE_CHANNELS.has(channel.number) && !isInfoChannel(channel));
 }
 
 export function getChannelNamingConventionHelp(): string[] {

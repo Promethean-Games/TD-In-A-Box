@@ -2,6 +2,7 @@ import type { AccessTier } from '@/lib/subscription';
 import { hasEntitlement } from '@/lib/subscription';
 import type { Tournament } from '@/lib/tournament';
 import { getPublicAssetPath } from '@/lib/appPaths';
+import { isInfoChannelId, isInfoChannelName } from '@/lib/channel';
 
 export type BroadcastStatus = 'LIVE' | 'STANDBY' | 'UP_NEXT';
 
@@ -420,9 +421,10 @@ export function getBroadcastRuntimeConfig(): BroadcastRuntimeConfig {
         }))
       : fallback.timingSlots;
 
+    const channelId = typeof parsed.channelId === 'string' ? parsed.channelId : fallback.channelId;
     return {
       cameraId: typeof parsed.cameraId === 'string' ? parsed.cameraId : nextCameraList[0]?.id ?? fallback.cameraId,
-      channelId: typeof parsed.channelId === 'string' ? parsed.channelId : fallback.channelId,
+      channelId: isInfoChannelId(channelId) ? '' : channelId,
       cameraList: nextCameraList,
       connectedCameraIds: nextConnectedCameraIds,
       cameraTableMap: nextCameraTableMap,
@@ -441,6 +443,9 @@ export function getBroadcastRuntimeConfig(): BroadcastRuntimeConfig {
 }
 
 export function saveBroadcastRuntimeConfig(config: BroadcastRuntimeConfig): BroadcastRuntimeConfig {
+  if (isInfoChannelId(config.channelId)) {
+    throw new Error('The Info channel cannot be selected as a broadcast destination.');
+  }
   if (typeof window !== 'undefined') {
     window.localStorage.setItem('tdiab_broadcast_runtime_config', JSON.stringify(config));
   }
@@ -654,6 +659,7 @@ function writeBroadcastPublications(entries: BroadcastPublication[]): BroadcastP
 
 export function getBroadcastPublications(): BroadcastPublication[] {
   return readBroadcastPublications()
+    .filter((publication) => !isInfoChannelName(publication.channelName) && !isInfoChannelId(publication.channelId))
     .slice()
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 }
@@ -669,6 +675,9 @@ export function getBroadcastPublicationByTournamentId(tournamentId?: string | nu
 }
 
 export function saveBroadcastPublication(publication: BroadcastPublication): BroadcastPublication {
+  if (isInfoChannelName(publication.channelName) || isInfoChannelId(publication.channelId)) {
+    throw new Error('The Info channel cannot be selected as a broadcast destination.');
+  }
   const normalized = normalizeBroadcastPublication(publication);
   if (!normalized) {
     throw new Error('Cannot save broadcast publication without a valid channelId.');

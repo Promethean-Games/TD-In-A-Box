@@ -1,48 +1,28 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { getTdtvChatChannelName } from '@/lib/tdtvChat';
+import {
+  isTdtvChatMessage,
+  loadTdtvChat,
+  MAX_TDTV_CHAT_MESSAGE_LENGTH,
+  MAX_TDTV_CHAT_MESSAGES,
+  MAX_TDTV_CHAT_NAME_LENGTH,
+  postTdtvChatMessage,
+  subscribeToTdtvChat,
+  type TdtvChatMessage
+} from '@/lib/tdtvChat';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-
-interface TdtvChatMessage {
-  id: string;
-  name: string;
-  text: string;
-  sentAt: number;
-}
 
 interface TdtvChatProps {
   tournamentId: string | null;
   isLive: boolean;
 }
 
-const MAX_MESSAGES = 100;
-const MAX_MESSAGE_LENGTH = 300;
-const MAX_NAME_LENGTH = 32;
-
-function isChatMessage(value: unknown): value is TdtvChatMessage {
-  if (!value || typeof value !== 'object') return false;
-  const message = value as Partial<TdtvChatMessage>;
-  return (
-    typeof message.id === 'string' &&
-    typeof message.name === 'string' &&
-    typeof message.text === 'string' &&
-    typeof message.sentAt === 'number' &&
-    Number.isFinite(message.sentAt) &&
-    message.sentAt > 0 &&
-    message.sentAt <= Date.now() + 60_000 &&
-    message.id.length <= 100 &&
-    message.name.trim().length > 0 &&
-    message.name.length <= MAX_NAME_LENGTH &&
-    message.text.length > 0 &&
-    message.text.length <= MAX_MESSAGE_LENGTH
-  );
-}
-
 export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
   const [name, setName] = useState('');
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<TdtvChatMessage[]>([]);
+  const [chatEnded, setChatEnded] = useState(false);
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'unavailable' | 'error'>('connecting');
   const channelRef = useRef<RealtimeChannel | null>(null);
   const chatEndedRef = useRef(false);
@@ -50,8 +30,10 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
   useEffect(() => {
     setMessages([]);
     setDraft('');
+    setChatEnded(false);
+    setConnection('connecting');
     chatEndedRef.current = false;
-    if (!isLive || !tournamentId) {
+    if (!tournamentId) {
       setConnection('unavailable');
       return;
     }
@@ -61,81 +43,122 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
     }
 
     let active = true;
-    const channel = supabase.channel(getTdtvChatChannelName(tournamentId), {
-      config: { broadcast: { ack: true } }
-    });
-    channelRef.current = channel;
-    channel
-      .on('broadcast', { event: 'comment' }, ({ payload }) => {
-        if (!active || chatEndedRef.current || !isChatMessage(payload)) return;
-        setMessages((current) => [...current, payload].slice(-MAX_MESSAGES));
-      })
-      .on('broadcast', { event: 'ended' }, ({ payload }) => {
-        if (!active || payload?.tournamentId !== tournamentId) return;
-        chatEndedRef.current = true;
-        setMessages([]);
-        setDraft('');
-        setConnection('unavailable');
-      })
-      .subscribe((status) => {
-        if (!active || chatEndedRef.current) return;
-        setConnection(status === 'SUBSCRIBED' ? 'connected' : status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' ? 'error' : 'connecting');
+    let hydrated = false;
+    const addMessage = (message: TdtvChatMessage) => {
+      if (!isTdtvChatMessage(message)) return;
+      setMessages((current) => {
+        const existing = current.findIndex((entry) => entry.id === message.id);
+        const next = existing === -1
+          ? [...current, message]
+          : current.map((entry, index) => index === existing ? message : entry);
+        return next.sort((left, right) => left.sentAt - right.sentAt).slice(-MAX_TDTV_CHAT_MESSAGES);
       });
+    };
+    const setEnded = () => {
+      chatEndedRef.current = true;
+      setChatEnded(true);
+      setDraft('');
+    };
+    const channel = subscribeToTdtvChat(
+      tournamentId,
+      (message) => {
+        if (active && !chatEndedRef.current) addMessage(message);
+      },
+      () => {
+        if (active) setEnded();
+      },
+      (status) => {
+        if (!active) return;
+        if (status === 'SUBSCRIBED') {
+          setConnection('connected');
+          if (hydrated) return;
+          hydrated = true;
+          void loadTdtvChat(tournamentId).then((chat) => {
+            if (!active) return;
+            setMessages((current) => {
+              const byId = new Map(current.map((message) => [message.id, message]));
+              chat.messages.forEach((message) => byId.set(message.id, message));
+              return Array.from(byId.values())
+                .sort((left, right) => left.sentAt - right.sentAt)
+                .slice(-MAX_TDTV_CHAT_MESSAGES);
+            });
+            if (chat.ended) setEnded();
+          }).catch(() => {
+            if (active) setConnection('error');
+          });
+          return;
+        }
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setConnection('error');
+        } else {
+          setConnection('connecting');
+        }
+      }
+    );
+    if (!channel) {
+      setConnection('error');
+      return;
+    }
+    channelRef.current = channel;
 
     return () => {
       active = false;
       if (channelRef.current === channel) channelRef.current = null;
-      void supabase.removeChannel(channel);
+      if (supabase) void supabase.removeChannel(channel);
     };
-  }, [isLive, tournamentId]);
+  }, [tournamentId]);
 
   const submitComment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const channel = channelRef.current;
-    const text = draft.trim().slice(0, MAX_MESSAGE_LENGTH);
-    const displayName = name.trim().slice(0, MAX_NAME_LENGTH) || 'Viewer';
-    if (!channel || connection !== 'connected' || chatEndedRef.current || !text || !tournamentId || !isLive) return;
+    const text = draft.trim().slice(0, MAX_TDTV_CHAT_MESSAGE_LENGTH);
+    const displayName = name.trim().slice(0, MAX_TDTV_CHAT_NAME_LENGTH) || 'Viewer';
+    if (!channelRef.current || connection !== 'connected' || chatEndedRef.current || !text || !tournamentId || !isLive) return;
 
-    const message: TdtvChatMessage = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-      name: displayName,
-      text,
-      sentAt: Date.now()
-    };
-    try {
-      const result = await channel.send({
-        type: 'broadcast',
-        event: 'comment',
-        payload: message
-      });
-      if (result !== 'ok') {
-        setConnection('error');
-        return;
-      }
-    } catch {
+    const id = globalThis.crypto?.randomUUID?.();
+    if (!id) {
       setConnection('error');
       return;
     }
-    setMessages((current) => [...current, message].slice(-MAX_MESSAGES));
-    setDraft('');
+    try {
+      const message = await postTdtvChatMessage(tournamentId, { id, name: displayName, text });
+      if (!chatEndedRef.current) {
+        setMessages((current) => {
+          const next = current.some((entry) => entry.id === message.id) ? current : [...current, message];
+          return next.sort((left, right) => left.sentAt - right.sentAt).slice(-MAX_TDTV_CHAT_MESSAGES);
+        });
+        setDraft('');
+      }
+    } catch (error) {
+      if (error instanceof Error && /closed|ended/i.test(error.message)) {
+        chatEndedRef.current = true;
+        setChatEnded(true);
+        setDraft('');
+      }
+      setConnection('error');
+      return;
+    }
   };
 
   const connectionLabel =
-    connection === 'connected'
-      ? 'Connected'
-      : connection === 'connecting'
-        ? 'Connecting…'
-        : connection === 'error'
-          ? 'Comments unavailable'
-          : 'Comments are only available during live broadcasts';
-  const chatIsOpen = isLive && !chatEndedRef.current;
-  const visibleMessages = chatIsOpen ? messages : [];
+    chatEnded
+      ? 'This tournament’s comments are closed'
+      : connection === 'connected' && !isLive
+        ? 'Viewing tournament comment history'
+        : connection === 'connected'
+          ? 'Connected'
+          : connection === 'connecting'
+            ? 'Connecting…'
+            : connection === 'error'
+              ? 'Comments unavailable'
+              : 'Comments are only available during live broadcasts';
+  const chatIsOpen = isLive && !chatEnded;
+  const visibleMessages = messages;
 
   return (
     <section className="tdtv-chat" aria-label="Live broadcast comments">
       <div className="tdtv-chat__header">
         <div>
-          <h2>Live comments</h2>
+          <h2>Tournament comments</h2>
           <span>{connectionLabel}</span>
         </div>
         <span className="tdtv-chat__live-indicator" aria-hidden="true" />
@@ -151,7 +174,7 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
           </article>
         )) : (
           <p className="tdtv-chat__empty">
-            {chatIsOpen ? 'Start the conversation. Comments are only shared during this live tournament.' : 'Comments will be available when a tournament is live.'}
+            {chatEnded ? 'Comments are closed for this tournament.' : chatIsOpen ? 'Start the conversation.' : 'Comments are available during live broadcasts.'}
           </p>
         )}
       </div>
@@ -161,9 +184,9 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
           <input
             type="text"
             value={name}
-            onChange={(event) => setName(event.target.value.slice(0, MAX_NAME_LENGTH))}
+            onChange={(event) => setName(event.target.value.slice(0, MAX_TDTV_CHAT_NAME_LENGTH))}
             placeholder="Your name"
-            maxLength={MAX_NAME_LENGTH}
+            maxLength={MAX_TDTV_CHAT_NAME_LENGTH}
             disabled={!chatIsOpen || connection !== 'connected'}
           />
         </label>
@@ -172,9 +195,9 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
           <input
             type="text"
             value={draft}
-            onChange={(event) => setDraft(event.target.value.slice(0, MAX_MESSAGE_LENGTH))}
+            onChange={(event) => setDraft(event.target.value.slice(0, MAX_TDTV_CHAT_MESSAGE_LENGTH))}
             placeholder={chatIsOpen ? 'Write a comment…' : 'Chat is closed'}
-            maxLength={MAX_MESSAGE_LENGTH}
+            maxLength={MAX_TDTV_CHAT_MESSAGE_LENGTH}
             disabled={!chatIsOpen || connection !== 'connected'}
           />
         </label>

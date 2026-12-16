@@ -105,6 +105,12 @@ npm run lint      # Check code quality
 - **Works well on Pages today:** single-browser tournament setup, bracket management, local broadcast UI flows, TDTV viewer layout checks.
 - **Needs Supabase configured for a real multi-device field test:** shared tournament data, auth, remote phone camera pairing across devices, and synchronized broadcast state.
 
+### Persistent TDTV comments
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the web app, then apply `supabase/migrations/20261216000000_tdtv_persistent_comments.sql` to the Supabase project. Comments are publicly readable and writable only through a validating database function; database row-level security prevents direct writes, and live delivery uses Postgres Changes. Do not put a service-role key in the web app.
+
+Tournament records are still browser-local and are not linked to `public.tournaments`. The database close function therefore accepts only an authenticated Supabase user who owns a matching server-side tournament record. Until tournaments are synced to that table, a local tournament completion cannot be durably closed server-side; the client reports this failure rather than exposing a public close operation. Comments remain publicly readable after closure.
+
 ### Pro+ test account setup
 
 For a privileged feature-testing account, create the user in the configured Supabase project using the Supabase Dashboard or another trusted admin-only tool. Do not add its password or a service-role key to this repository or any `VITE_` environment variable.

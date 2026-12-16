@@ -1,10 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createBroadcastPublicationOverlayConfig,
   createDefaultBroadcastRuntimeConfig,
   getBroadcastOverlayFrames,
+  getBroadcastPublicationByChannelId,
+  getBroadcastRuntimeConfig,
+  saveBroadcastPublication,
+  saveBroadcastRuntimeConfig,
   type BroadcastPublication
 } from './broadcast';
+import { DEFAULT_CHANNELS } from './channel';
+
+const storage = new Map<string, string>();
+
+afterEach(() => {
+  storage.clear();
+  vi.unstubAllGlobals();
+});
 
 function buildPublication(overrides: Partial<BroadcastPublication> = {}): BroadcastPublication {
   return {
@@ -41,7 +53,6 @@ describe('broadcast overlays', () => {
     const publication = buildPublication({
       overlayConfig: createBroadcastPublicationOverlayConfig(config, 'PRO_PLUS')
     });
-
     const frames = getBroadcastOverlayFrames(publication);
 
     expect(frames.map((frame) => frame.kind)).toEqual(['LEADERBOARD', 'RACE', 'SPONSOR', 'SPONSOR']);
@@ -78,5 +89,62 @@ describe('broadcast overlays', () => {
     expect(frames).toHaveLength(1);
     expect(frames[0]?.kind).toBe('DEFAULT');
     expect(frames[0]?.subtitle).toBe('Parlor Room • Parlor Room');
+  });
+});
+
+describe('Info channel broadcast assignments', () => {
+  it('rejects publication assignments to a channel identified by its entity name', () => {
+    const infoChannel = {
+      ...DEFAULT_CHANNELS[2],
+      id: 'channel-info',
+      number: 1789,
+      entityName: 'Info'
+    };
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value)
+      },
+      dispatchEvent: () => true
+    });
+    storage.set('tdiab_channel_registry', JSON.stringify([infoChannel]));
+    const existingInfoPublication = buildPublication({
+      channelId: infoChannel.id,
+      channelName: 'Info'
+    });
+    storage.set('tdiab_broadcast_publications', JSON.stringify([existingInfoPublication]));
+
+    expect(getBroadcastPublicationByChannelId(infoChannel.id)).toBeNull();
+    expect(() => saveBroadcastPublication(buildPublication({
+      channelId: infoChannel.id,
+      channelName: 'Info'
+    }))).toThrow('Info channel');
+    expect(storage.get('tdiab_broadcast_publications')).toBe(JSON.stringify([existingInfoPublication]));
+  });
+
+  it('does not restore or persist an Info channel runtime destination', () => {
+    const infoChannel = {
+      ...DEFAULT_CHANNELS[2],
+      id: 'channel-info',
+      number: 1789,
+      entityName: 'Info'
+    };
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value)
+      }
+    });
+    storage.set('tdiab_channel_registry', JSON.stringify([infoChannel]));
+    storage.set('tdiab_broadcast_runtime_config', JSON.stringify({
+      ...createDefaultBroadcastRuntimeConfig(),
+      channelId: infoChannel.id
+    }));
+
+    expect(getBroadcastRuntimeConfig().channelId).toBe('');
+    expect(() => saveBroadcastRuntimeConfig({
+      ...createDefaultBroadcastRuntimeConfig(),
+      channelId: infoChannel.id
+    })).toThrow('Info channel');
   });
 });
