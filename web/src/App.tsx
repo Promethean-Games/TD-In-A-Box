@@ -21,18 +21,24 @@ import PrivacyPolicy from '@/pages/PrivacyPolicy';
 import TermsOfService from '@/pages/TermsOfService';
 import AdminConsole from '@/pages/AdminConsole';
 import AccountPage from '@/pages/AccountPage';
+import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
 
 import './App.css';
 
 function App() {
   const { hydrate } = useTournamentStore();
   const [, setAuthVersion] = useState(0);
+  const isPublicTdtvSite = isStandaloneTdtvSite(
+    window.location.hostname,
+    import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true'
+  );
 
   useEffect(() => {
     hydrate();
   }, [hydrate]);
 
   useEffect(() => {
+    if (isPublicTdtvSite) return;
     void initializeAuth().finally(() => {
       setAuthVersion((value) => value + 1);
     });
@@ -40,7 +46,7 @@ function App() {
     return subscribeToAuthChanges(() => {
       setAuthVersion((value) => value + 1);
     });
-  }, []);
+  }, [isPublicTdtvSite]);
 
   return (
     <Router>
@@ -51,7 +57,11 @@ function App() {
 
 function AppLayout() {
   const location = useLocation();
-  const isViewerOnly =
+  const isPublicTdtvSite = isStandaloneTdtvSite(
+    window.location.hostname,
+    import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true'
+  );
+  const isViewerOnly = isPublicTdtvSite ||
     location.pathname.startsWith('/tdtv') ||
     location.pathname.startsWith('/tv-guide') ||
     location.pathname.startsWith('/camera-link');
@@ -66,30 +76,42 @@ function AppLayout() {
           {runtimeStatus.message}
         </div>
       )}
-      {currentUser.requiresPasswordReset ? (
+      {!isPublicTdtvSite && currentUser.requiresPasswordReset ? (
         <RequiredPasswordReset />
       ) : (
         <>
           {!isViewerOnly && <Navigation />}
           <main className={`main-content ${isViewerOnly ? 'main-content--viewer' : ''}`}>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-              <Route path="/terms-of-service" element={<TermsOfService />} />
-              <Route path="/account" element={<AccountPage />} />
-              <Route path="/admin" element={<AdminConsole />} />
-              <Route path="/tournaments" element={<Tournaments />} />
-              <Route path="/tournament/new" element={<TournamentSetup />} />
-              <Route path="/tournament/:id" element={<Tournament />} />
-              <Route path="/tournament/:id/workspace" element={<Workspace />} />
-              <Route path="/broadcast/:id" element={<BroadcastView />} />
-              <Route path="/camera-link/:pairCode" element={<CameraSender />} />
-              <Route path="/tv-guide" element={<TdtvViewer />} />
-              <Route path="/tv-guide/channel/:channelId" element={<TdtvViewer />} />
-              <Route path="/tdtv" element={<TdtvViewer />} />
-              <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
-            </Routes>
+            {isPublicTdtvSite ? (
+              <Routes>
+                <Route path="/" element={<TdtvViewer />} />
+                <Route path="/channel/:channelId" element={<TdtvViewer />} />
+                <Route path="/tv-guide" element={<TdtvViewer />} />
+                <Route path="/tv-guide/channel/:channelId" element={<TdtvViewer />} />
+                <Route path="/tdtv" element={<TdtvViewer />} />
+                <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
+                <Route path="*" element={<TdtvViewer />} />
+              </Routes>
+            ) : (
+              <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+                <Route path="/terms-of-service" element={<TermsOfService />} />
+                <Route path="/account" element={<AccountPage />} />
+                <Route path="/admin" element={<AdminConsole />} />
+                <Route path="/tournaments" element={<Tournaments />} />
+                <Route path="/tournament/new" element={<TournamentSetup />} />
+                <Route path="/tournament/:id" element={<Tournament />} />
+                <Route path="/tournament/:id/workspace" element={<Workspace />} />
+                <Route path="/broadcast/:id" element={<BroadcastView />} />
+                <Route path="/camera-link/:pairCode" element={<CameraSender />} />
+                <Route path="/tv-guide" element={<TdtvViewer />} />
+                <Route path="/tv-guide/channel/:channelId" element={<TdtvViewer />} />
+                <Route path="/tdtv" element={<TdtvViewer />} />
+                <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
+              </Routes>
+            )}
           </main>
         </>
       )}
