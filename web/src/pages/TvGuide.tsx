@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { deriveBroadcastChannelsFromTournaments, subscribeToBroadcastPublications } from '@/lib/broadcast';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './TvGuide.css';
@@ -7,7 +7,6 @@ import './TvGuide.css';
 const filters = ['All', 'Live', 'Standby', 'Featured'];
 
 export default function TvGuide() {
-  const navigate = useNavigate();
   const { tournaments } = useTournamentStore();
   const [, setPublicationVersion] = useState(0);
   const channels = deriveBroadcastChannelsFromTournaments(tournaments);
@@ -52,13 +51,13 @@ export default function TvGuide() {
   const tuneToSelected = () => {
     if (filteredChannels.length === 0) return;
     const target = filteredChannels[selectedIndex];
-    if (target) navigate(target.route);
+    if (target) window.location.assign(target.route);
   };
 
   const tuneToChannel = () => {
     const found = channels.find((channel) => Number(channel.number) === jumpChannel);
     if (found) {
-      navigate(found.route);
+      window.location.assign(found.route);
     }
   };
 
@@ -167,7 +166,7 @@ export default function TvGuide() {
                 <span>{channels[0]?.round ?? 'Ready'}</span>
                 <span>{channels[0]?.status === 'LIVE' ? 'Live' : 'Standby'}</span>
               </div>
-              <Link className="watch-btn" to={channels[0]?.route ?? '/tournaments'}>Watch Live</Link>
+              <a className="watch-btn" href={channels[0]?.route ?? 'https://watchtdtv.com/'}>Watch Live</a>
             </div>
           </section>
         )}
@@ -184,7 +183,7 @@ export default function TvGuide() {
                 key={channel.id}
                 type="button"
                 className={`guide-row ${selectedIndex === index ? 'selected' : ''}`}
-                onClick={() => navigate(channel.route)}
+                onClick={() => window.location.assign(channel.route)}
                 onFocus={() => setSelectedIndex(index)}
               >
                 <div className="guide-channel">

@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:pages": "vite build --base=/TD-In-A-Box/",
+    "build:tdtv": "node scripts/build-tdtv.mjs",
     "preview": "vite preview",
     "test": "vitest",
     "test:cross-platform": "vitest run src/lib/tournament.differential.test.ts",

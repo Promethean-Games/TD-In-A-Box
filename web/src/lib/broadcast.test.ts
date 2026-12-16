@@ -3,6 +3,7 @@ import {
   createBroadcastPublicationOverlayConfig,
   createDefaultBroadcastRuntimeConfig,
   getBroadcastOverlayFrames,
+  getBroadcastChannels,
   getBroadcastPublicationByChannelId,
   getBroadcastRuntimeConfig,
   saveBroadcastPublication,
@@ -89,6 +90,20 @@ describe('broadcast overlays', () => {
     expect(frames).toHaveLength(1);
     expect(frames[0]?.kind).toBe('DEFAULT');
     expect(frames[0]?.subtitle).toBe('Parlor Room • Parlor Room');
+  });
+
+  it('uses the dedicated public domain for broadcast channel links', () => {
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value)
+      }
+    });
+    storage.set('tdiab_broadcast_publications', JSON.stringify([buildPublication()]));
+
+    expect(getBroadcastChannels().find((channel) => channel.id === 'channel-101')?.route).toBe(
+      'https://watchtdtv.com/#/tdtv/channel/channel-101'
+    );
   });
 });
 

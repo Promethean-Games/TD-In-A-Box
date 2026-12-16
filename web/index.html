@@ -2,11 +2,71 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="TD in a Box - Tournament Director Application" />
     <meta name="theme-color" content="#1a1a1a" />
     <title>TD in a Box</title>
+    <script>
+      (() => {
+        const hostname = window.location.hostname.toLowerCase();
+        const isTdtvHost = hostname === 'watchtdtv.com' || hostname === 'www.watchtdtv.com';
+        if (!isTdtvHost) return;
+
+        if (hostname === 'www.watchtdtv.com' || window.location.protocol !== 'https:') {
+          window.location.replace(
+            `https://watchtdtv.com${window.location.pathname}${window.location.search}${window.location.hash}`
+          );
+          return;
+        }
+
+        const title = 'TDTV | Live Billiards Tournaments';
+        const description = 'Watch live billiards tournaments, browse the TDTV schedule, and follow featured matches.';
+        const canonicalUrl = 'https://watchtdtv.com/';
+        const imageUrl = `${canonicalUrl}images/tdtv-network-logo.png`;
+        document.title = title;
+
+        const setMeta = (attribute, key, content) => {
+          let element = document.head.querySelector(`meta[${attribute}="${key}"]`);
+          if (!element) {
+            element = document.createElement('meta');
+            element.setAttribute(attribute, key);
+            document.head.appendChild(element);
+          }
+          element.setAttribute('content', content);
+        };
+
+        setMeta('name', 'description', description);
+        setMeta('name', 'theme-color', '#080b10');
+        setMeta('property', 'og:title', title);
+        setMeta('property', 'og:description', description);
+        setMeta('property', 'og:type', 'website');
+        setMeta('property', 'og:url', canonicalUrl);
+        setMeta('property', 'og:image', imageUrl);
+        setMeta('property', 'og:site_name', 'TDTV');
+        setMeta('name', 'twitter:card', 'summary_large_image');
+        setMeta('name', 'twitter:title', title);
+        setMeta('name', 'twitter:description', description);
+        setMeta('name', 'twitter:image', imageUrl);
+
+        let canonical = document.head.querySelector('link[rel="canonical"]');
+        if (!canonical) {
+          canonical = document.createElement('link');
+          canonical.rel = 'canonical';
+          document.head.appendChild(canonical);
+        }
+        canonical.href = canonicalUrl;
+
+        let icon = document.head.querySelector('link[rel="icon"]');
+        if (!icon) {
+          icon = document.createElement('link');
+          icon.rel = 'icon';
+          document.head.appendChild(icon);
+        }
+        icon.type = 'image/png';
+        icon.href = `${canonicalUrl}images/tdtv-network-logo.png`;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

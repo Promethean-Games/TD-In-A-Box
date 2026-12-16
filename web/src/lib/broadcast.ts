@@ -3,6 +3,7 @@ import { hasEntitlement } from '@/lib/subscription';
 import type { Tournament } from '@/lib/tournament';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { isInfoChannelId, isInfoChannelName } from '@/lib/channel';
+import { getTdtvPublicChannelUrl } from '@/lib/tdtvDomain';
 
 export type BroadcastStatus = 'LIVE' | 'STANDBY' | 'UP_NEXT';
 
@@ -625,7 +626,7 @@ function publicationToChannel(publication: BroadcastPublication): BroadcastChann
     status: publication.status,
     now: publication.now,
     next: publication.next,
-    route: `/tdtv/channel/${publication.channelId}`,
+    route: getTdtvPublicChannelUrl(publication.channelId),
     venue: publication.venue,
     location: publication.location,
     format: publication.format,
@@ -831,7 +832,7 @@ export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[]
     status: 'LIVE',
     now: lobbySlides[0]?.title ?? 'TDTV Lobby',
     next: lobbySlides[1]?.title ?? `${TDTV_LOOP_SECONDS}s loop`,
-    route: `/tdtv/channel/${TDTV_LOOP_CHANNEL_ID}`,
+    route: getTdtvPublicChannelUrl(TDTV_LOOP_CHANNEL_ID),
     venue: 'TDTV Network',
     location: 'National Feed',
     format: `Loop ${TDTV_LOOP_SECONDS}s`,
