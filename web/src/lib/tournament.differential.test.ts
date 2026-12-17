@@ -22,7 +22,6 @@ describe('shared Kotlin and web tournament engine differential', () => {
     const fixture = JSON.parse(
       readFileSync(resolve(repositoryRoot, 'test-fixtures/double-elimination-differential.json'), 'utf8')
     ) as DifferentialFixture;
-    const gradleWrapper = resolve(repositoryRoot, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
     const gradleOutput =
       process.platform === 'win32'
         ? execFileSync(
