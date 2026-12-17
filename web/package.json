@@ -9,6 +9,8 @@
     "build": "vite build",
     "build:pages": "vite build --base=/TD-In-A-Box/",
     "build:tdtv": "node scripts/build-tdtv.mjs",
+    "build:directors": "node scripts/build-portal.mjs directors",
+    "build:admin": "node scripts/build-portal.mjs admin",
     "preview": "vite preview",
     "test": "vitest",
     "test:cross-platform": "vitest run src/lib/tournament.differential.test.ts",
