@@ -4,6 +4,7 @@ import type { Tournament } from '@/lib/tournament';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { isInfoChannelId, isInfoChannelName } from '@/lib/channel';
 import { getTdtvPublicChannelUrl } from '@/lib/tdtvDomain';
+import { getTdtvBroadcastDirectory } from '@/lib/broadcastDirectory';
 
 export type BroadcastStatus = 'LIVE' | 'STANDBY' | 'UP_NEXT';
 
@@ -93,12 +94,16 @@ export interface BroadcastPublicationOverlayConfig {
 }
 
 export interface BroadcastPublication {
+  broadcastId?: string;
   channelId: string;
   channelNumber: string;
   channelName: string;
   tournamentId: string;
   tournamentName: string;
   status: BroadcastStatus;
+  lifecycleStatus?: 'SCHEDULED' | 'STANDBY' | 'LIVE' | 'INTERRUPTED' | 'ENDED' | 'CANCELLED';
+  scheduledStart?: string | null;
+  timeZone?: string;
   now: string;
   next: string;
   venue: string;
@@ -658,8 +663,49 @@ function writeBroadcastPublications(entries: BroadcastPublication[]): BroadcastP
   return entries;
 }
 
-export function getBroadcastPublications(): BroadcastPublication[] {
-  return readBroadcastPublications()
+export function getBroadcastPublications(publicOnly = false): BroadcastPublication[] {
+  const cached = readBroadcastPublications();
+  const serverEntries = getTdtvBroadcastDirectory()
+    .map((entry): BroadcastPublication | null => {
+      if (entry.status === 'ENDED' || entry.status === 'CANCELLED') return null;
+      const status: BroadcastStatus =
+        entry.status === 'LIVE' ? 'LIVE' :
+          entry.status === 'SCHEDULED' ? 'UP_NEXT' :
+            entry.status === 'STANDBY' || entry.status === 'INTERRUPTED' ? 'STANDBY' : 'STANDBY';
+      return {
+        broadcastId: entry.broadcastId,
+        channelId: entry.channelId,
+        channelNumber: entry.channelNumber,
+        channelName: entry.tournamentName,
+        tournamentId: entry.tournamentId,
+        tournamentName: entry.tournamentName,
+        status,
+        lifecycleStatus: entry.status,
+        now: entry.publicInfo.now ?? entry.tournamentName,
+        next: entry.publicInfo.next ?? (entry.scheduledStart ? `Starts ${entry.scheduledStart}` : 'Awaiting next match'),
+        venue: entry.venueName,
+        location: entry.venueName,
+        format: entry.format,
+        round: entry.publicInfo.round ?? (entry.status === 'SCHEDULED' ? 'Scheduled' : 'Live'),
+        players: [
+          { id: '', name: 'Open table', score: 0 },
+          { id: '', name: 'Open table', score: 0 }
+        ],
+        cameraId: '',
+        cameraName: 'Camera',
+        cameraType: 'NETWORK',
+        tableNumber: null,
+        scheduledStart: entry.scheduledStart,
+        timeZone: entry.timeZone,
+        updatedAt: entry.updatedAt
+      };
+    })
+    .filter((entry): entry is BroadcastPublication => Boolean(entry));
+  const serverChannelIds = new Set(serverEntries.map((entry) => entry.channelId));
+  return [
+    ...serverEntries,
+    ...(publicOnly ? [] : cached.filter((entry) => !serverChannelIds.has(entry.channelId)))
+  ]
     .filter((publication) => !isInfoChannelName(publication.channelName) && !isInfoChannelId(publication.channelId))
     .slice()
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -816,9 +862,10 @@ export function getTournamentScheduleState(tournament: Tournament): { startsAt: 
   };
 }
 
-export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[]): BroadcastChannel[] {
+export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[], publicOnly = false): BroadcastChannel[] {
   const safeTournaments = Array.isArray(tournaments) ? tournaments : [];
-  const publications = getBroadcastPublications();
+  const publications = getBroadcastPublications(publicOnly);
+  const directoryChannels = publications.map(publicationToChannel);
   const publicationByTournamentId = new Map(
     publications
       .filter((publication) => publication.tournamentId)
@@ -844,7 +891,7 @@ export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[]
     ]
   };
 
-  const tournamentChannels = safeTournaments.slice(0, 4).map((tournament, index) => {
+  const tournamentChannels = publicOnly ? [] : safeTournaments.slice(0, 4).map((tournament, index) => {
     const activeMatch =
       tournament.matches.find((match) => match.state === 'IN_PROGRESS' || match.state === 'READY') ??
       tournament.matches.find((match) => match.state === 'COMPLETE') ??
@@ -924,7 +971,7 @@ export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[]
   });
 
   const knownTournamentIds = new Set(safeTournaments.map((tournament) => tournament.id));
-  const orphanPublicationChannels = publications
+  const orphanPublicationChannels = publicOnly ? directoryChannels : publications
     .filter((publication) => !publication.tournamentId || !knownTournamentIds.has(publication.tournamentId))
     .map((publication) => publicationToChannel(publication));
 

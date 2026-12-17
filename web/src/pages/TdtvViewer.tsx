@@ -15,6 +15,7 @@ import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import TdtvChat from '@/components/TdtvChat';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getPublicAssetPath } from '@/lib/appPaths';
+import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -34,8 +35,15 @@ export default function TdtvViewer() {
   const navigate = useNavigate();
   const { tournaments } = useTournamentStore();
   const [, setPublicationVersion] = useState(0);
-  const channels = deriveBroadcastChannelsFromTournaments(tournaments);
-  const lobbySlides = useMemo(() => getTdtvLobbySlides(tournaments), [tournaments]);
+  const isPublicTdtvSite = isStandaloneTdtvSite(
+    window.location.hostname,
+    import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true'
+  );
+  const channels = deriveBroadcastChannelsFromTournaments(tournaments, isPublicTdtvSite);
+  const lobbySlides = useMemo(
+    () => getTdtvLobbySlides(isPublicTdtvSite ? [] : tournaments),
+    [isPublicTdtvSite, tournaments]
+  );
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [lobbySlideIndex, setLobbySlideIndex] = useState(0);
   const [overlayIndex, setOverlayIndex] = useState(0);
@@ -73,10 +81,10 @@ export default function TdtvViewer() {
       return {
         channel,
         status: publication?.status ?? channel.status,
-        date: tournament?.date ?? null
+        date: publication?.scheduledStart ?? tournament?.date ?? null
       };
     })
-    .filter((entry) => entry.status === 'LIVE' || entry.status === 'UP_NEXT')
+    .filter((entry) => entry.status === 'LIVE' || entry.status === 'UP_NEXT' || entry.status === 'STANDBY')
     .sort((left, right) => {
       const statusRank = (status: string) => status === 'LIVE' ? 0 : status === 'UP_NEXT' ? 1 : 2;
       const byStatus = statusRank(left.status) - statusRank(right.status);

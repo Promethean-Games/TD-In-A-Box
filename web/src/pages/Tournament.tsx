@@ -30,16 +30,23 @@ import {
   type BroadcastCameraSource,
   type BroadcastRuntimeConfig,
   type BroadcastTimingSlot,
-  clearBroadcastPublication,
   clearPublishedBroadcastLiveStream,
   createBroadcastPublicationOverlayConfig,
   getBroadcastOverlayFrames,
-  getBroadcastPublicationByTournamentId,
   getBroadcastRuntimeConfig,
   publishBroadcastLiveStream,
-  saveBroadcastPublication,
   saveBroadcastRuntimeConfig
 } from '@/lib/broadcast';
+import {
+  cancelTdtvBroadcast,
+  endTdtvBroadcast,
+  getOwnedTdtvBroadcastByTournamentId,
+  publishTdtvBroadcast,
+  setTdtvBroadcastHeartbeatChannel,
+  setTdtvBroadcastStandby,
+  startTdtvBroadcast,
+  subscribeToTdtvBroadcastDirectory
+} from '@/lib/broadcastDirectory';
 import {
   formatChannelOptionLabel,
   getBroadcastChannelAccessKey,
@@ -174,6 +181,10 @@ export default function Tournament() {
   } = useTournamentStore();
   const currentTournament = currentTournamentStore ?? EMPTY_TOURNAMENT;
 
+  useEffect(() => subscribeToTdtvBroadcastDirectory(() => {
+    setDirectoryVersion((version) => version + 1);
+  }), []);
+
   const [newPlayerName, setNewPlayerName] = useState('');
   const [seedingMode, setSeedingMode] = useState<TournamentSeedMode>('ENTERED');
   const [manualOrder, setManualOrder] = useState<string[]>([]);
@@ -210,6 +221,13 @@ export default function Tournament() {
   const [networkCameraName, setNetworkCameraName] = useState('Network Camera');
   const [networkCameraUrl, setNetworkCameraUrl] = useState('');
   const [isGoLiveConfirmOpen, setIsGoLiveConfirmOpen] = useState(false);
+  const [broadcastScheduleInput, setBroadcastScheduleInput] = useState(() => {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    return now.toISOString().slice(0, 16);
+  });
+  const [isBroadcastSaving, setIsBroadcastSaving] = useState(false);
+  const [, setDirectoryVersion] = useState(0);
   const [sponsorConfirmChecked, setSponsorConfirmChecked] = useState(false);
   const [tosConfirmChecked, setTosConfirmChecked] = useState(false);
   const [identityPromptOpenByPlayerId, setIdentityPromptOpenByPlayerId] = useState<Record<string, boolean>>({});
@@ -386,6 +404,9 @@ export default function Tournament() {
   const canUseQrCamera = isPayingMember;
   const canUseUsbCamera = isPayingMember;
   const canUseNetworkCamera = canAccessEntitlement(currentUser, 'broadcast.tdtv');
+  const currentTdtvPublication = currentTournament?.id
+    ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
+    : null;
   const canUsePlayerIdentity = canAccessEntitlement(currentUser, 'players.universal_id');
   const maxCameraFeeds = getTierLimit(accessTier, 'cameraFeeds');
 
@@ -797,27 +818,9 @@ export default function Tournament() {
   useEffect(() => {
     if (!currentTournament?.id) return;
     const publication = buildBroadcastPublication();
-    const existing = getBroadcastPublicationByTournamentId(currentTournament.id);
-
-    if (broadcastConfig.streamStatus === 'STANDBY') {
-      if (!existing && !publication) return;
-      const standbyPublication = publication
-        ? { ...publication, status: 'STANDBY' as const, updatedAt: new Date().toISOString() }
-        : existing
-          ? { ...existing, status: 'STANDBY' as const, updatedAt: new Date().toISOString() }
-          : null;
-      if (!standbyPublication) return;
-      saveBroadcastPublication(standbyPublication);
-      clearPublishedBroadcastLiveStream(standbyPublication.channelId);
-      return;
-    }
-
     if (!publication) return;
-    if (existing && existing.channelId !== publication.channelId) {
-      clearBroadcastPublication(existing.channelId);
-    }
-    saveBroadcastPublication(publication);
-    if (activePreviewStream) {
+    const existing = getOwnedTdtvBroadcastByTournamentId(currentTournament.id);
+    if (broadcastConfig.streamStatus === 'LIVE' && existing?.channelId === publication.channelId && activePreviewStream) {
       publishBroadcastLiveStream(publication.channelId, activePreviewStream);
     } else {
       clearPublishedBroadcastLiveStream(publication.channelId);
@@ -2519,7 +2522,50 @@ export default function Tournament() {
     setIsGoLiveConfirmOpen(true);
   };
 
-  const handleConfirmGoLive = () => {
+  const handleScheduleBroadcast = async () => {
+    if (!canUseTdChannelHub || !currentTournament.id || !selectedBroadcastChannel) {
+      setCameraError('An eligible TDTV subscription and broadcast channel are required to publish.');
+      return;
+    }
+    const publication = buildBroadcastPublication('UP_NEXT');
+    if (!publication) {
+      setCameraError('Select a valid TDTV broadcast channel before scheduling.');
+      return;
+    }
+    setIsBroadcastSaving(true);
+    try {
+      if (currentTdtvPublication?.status === 'ENDED') {
+        throw new Error('An ended broadcast cannot be rescheduled. Create a new tournament publication instead.');
+      }
+      const schedule = new Date(broadcastScheduleInput);
+      if (Number.isNaN(schedule.getTime())) throw new Error('Enter a valid broadcast start time.');
+      await publishTdtvBroadcast({
+        tournamentId: publication.tournamentId,
+        channelId: publication.channelId,
+        channelNumber: publication.channelNumber,
+        tournamentName: publication.tournamentName,
+        venueName: publication.venue,
+        format: publication.format,
+        scheduledStart: schedule.toISOString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        status: 'SCHEDULED',
+        expectedUpdatedAt: currentTdtvPublication?.updatedAt,
+        publicInfo: {
+          now: publication.now,
+          next: publication.next,
+          round: publication.round
+        }
+      });
+      setCameraError(null);
+      setCameraStatusNote('Tournament scheduled and published to the public TDTV guide.');
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'Unable to schedule the TDTV broadcast.');
+    } finally {
+      setIsBroadcastSaving(false);
+    }
+  };
+
+  const handleConfirmGoLive = async () => {
     if (!tosConfirmChecked) {
       setCameraError('You must agree to the broadcast ToS to go live.');
       return;
@@ -2530,38 +2576,92 @@ export default function Tournament() {
     }
     if (!selectedBroadcastChannel) return;
 
-    updateBroadcastConfig((current) => ({
-      ...current,
-      streamStatus: 'LIVE',
-      cameraId: selectedCameraSource?.id ?? current.cameraId
-    }));
     const publication = buildBroadcastPublication('LIVE');
-    const existingPublication = getBroadcastPublicationByTournamentId(currentTournament.id);
-    if (publication) {
+    if (!publication || !currentTournament?.id) return;
+    setIsBroadcastSaving(true);
+    try {
+      const existingPublication = getOwnedTdtvBroadcastByTournamentId(currentTournament.id);
       if (existingPublication && existingPublication.channelId !== publication.channelId) {
-        clearBroadcastPublication(existingPublication.channelId);
+        throw new Error('This tournament is already published on a different TDTV channel. Cancel its existing publication before changing channels.');
       }
-      saveBroadcastPublication(publication);
-      if (activePreviewStream) {
-        publishBroadcastLiveStream(publication.channelId, activePreviewStream);
+      if (!existingPublication) {
+        await publishTdtvBroadcast({
+          tournamentId: publication.tournamentId,
+          channelId: publication.channelId,
+          channelNumber: publication.channelNumber,
+          tournamentName: publication.tournamentName,
+          venueName: publication.venue,
+          format: publication.format,
+          scheduledStart: new Date().toISOString(),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          status: 'SCHEDULED',
+          publicInfo: { now: publication.now, next: publication.next, round: publication.round }
+        });
       }
+      await startTdtvBroadcast(publication.channelId);
+      setTdtvBroadcastHeartbeatChannel(publication.channelId, true);
+      if (activePreviewStream) publishBroadcastLiveStream(publication.channelId, activePreviewStream);
+      updateBroadcastConfig((current) => ({
+        ...current,
+        streamStatus: 'LIVE',
+        cameraId: selectedCameraSource?.id ?? current.cameraId
+      }));
+      setCameraError(null);
+      setIsGoLiveConfirmOpen(false);
+      setCameraStatusNote(`Live on ${formatChannelOptionLabel(selectedBroadcastChannel)}. TDTV viewers are connecting to the live feed.`);
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'Unable to start the TDTV broadcast.');
+    } finally {
+      setIsBroadcastSaving(false);
     }
-    setCameraError(null);
-    setIsGoLiveConfirmOpen(false);
-    setCameraStatusNote(`Live on ${formatChannelOptionLabel(selectedBroadcastChannel)}. TDTV viewers are connecting to the live feed.`);
   };
 
-  const handleStandbyBroadcast = () => {
-    updateBroadcastConfig((current) => ({
-      ...current,
-      streamStatus: 'STANDBY'
-    }));
-    const publication = buildBroadcastPublication('STANDBY');
-    if (publication) {
-      saveBroadcastPublication(publication);
-      clearPublishedBroadcastLiveStream(publication.channelId);
+  const handleStandbyBroadcast = async () => {
+    const publication = currentTournament?.id
+      ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
+      : null;
+    if (!publication) {
+      setCameraError('This tournament has no TDTV publication to return to standby.');
+      return;
     }
-    setCameraStatusNote('Broadcast returned to standby.');
+    setIsBroadcastSaving(true);
+    try {
+      await setTdtvBroadcastStandby(publication.channelId);
+      setTdtvBroadcastHeartbeatChannel(publication.channelId, false);
+      clearPublishedBroadcastLiveStream(publication.channelId);
+      updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
+      setCameraError(null);
+      setCameraStatusNote('Broadcast returned to standby.');
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'Unable to return the broadcast to standby.');
+    } finally {
+      setIsBroadcastSaving(false);
+    }
+  };
+
+  const handleEndOrCancelBroadcast = async () => {
+    const publication = currentTournament?.id
+      ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
+      : null;
+    if (!publication) return;
+    setIsBroadcastSaving(true);
+    try {
+      if (publication.status === 'SCHEDULED' || publication.status === 'STANDBY') {
+        await cancelTdtvBroadcast(publication.channelId);
+        setCameraStatusNote('Scheduled broadcast cancelled.');
+      } else {
+        await endTdtvBroadcast(publication.channelId);
+        setCameraStatusNote('Broadcast ended.');
+      }
+      setTdtvBroadcastHeartbeatChannel(publication.channelId, false);
+      clearPublishedBroadcastLiveStream(publication.channelId);
+      updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
+      setCameraError(null);
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV broadcast.');
+    } finally {
+      setIsBroadcastSaving(false);
+    }
   };
 
   const handleAddSponsorSlot = () => {
@@ -3654,7 +3754,7 @@ export default function Tournament() {
                           type="button"
                           className="primary-action"
                           onClick={handleGoLiveToChannel}
-                          disabled={!canGoLive || isTournamentReadOnly}
+                          disabled={!canGoLive || isTournamentReadOnly || isBroadcastSaving}
                         >
                           Go live to TDTV channel
                         </button>
@@ -3662,7 +3762,7 @@ export default function Tournament() {
                           type="button"
                           className="secondary-action"
                           onClick={handleStandbyBroadcast}
-                          disabled={broadcastConfig.streamStatus !== 'LIVE'}
+                          disabled={broadcastConfig.streamStatus !== 'LIVE' || isBroadcastSaving}
                         >
                           {isTournamentReadOnly ? 'End stream' : 'Return to standby'}
                         </button>
@@ -3671,6 +3771,57 @@ export default function Tournament() {
                   </div>
 
                   <article className="broadcast-panel">
+                    <div className="broadcast-timing-slot-editor">
+                      <div className="broadcast-timing-slot-editor-head">
+                        <strong>Public TDTV listing</strong>
+                        <span>
+                          {currentTdtvPublication
+                            ? `${currentTdtvPublication.status} · ${currentTdtvPublication.channelNumber}`
+                            : 'Not published'}
+                        </span>
+                      </div>
+                      <p className="broadcast-copy">
+                        Publishing makes the tournament name, venue, format, channel and schedule visible in the public TDTV guide. Private tournament and player details are not published.
+                      </p>
+                      <label className="control-group">
+                        <span>Scheduled start</span>
+                        <input
+                          type="datetime-local"
+                          value={broadcastScheduleInput}
+                          onChange={(event) => setBroadcastScheduleInput(event.target.value)}
+                          disabled={!canUseTdChannelHub || isTournamentReadOnly || isBroadcastSaving}
+                        />
+                      </label>
+                      {!canUseTdChannelHub && (
+                        <p className="broadcast-copy">
+                          Publishing to the public TDTV directory requires the existing Pro+ or Venue broadcast entitlement.
+                        </p>
+                      )}
+                      <div className="camera-route-row">
+                        <button
+                          type="button"
+                          className="secondary-action"
+                          onClick={() => void handleScheduleBroadcast()}
+                          disabled={!canUseTdChannelHub || isTournamentReadOnly || isBroadcastSaving}
+                        >
+                          {isBroadcastSaving ? 'Saving…' : currentTdtvPublication ? 'Update schedule' : 'Schedule on TDTV'}
+                        </button>
+                        {currentTdtvPublication &&
+                          currentTdtvPublication.status !== 'ENDED' &&
+                          currentTdtvPublication.status !== 'CANCELLED' && (
+                          <button
+                            type="button"
+                            className="secondary-action danger-action"
+                            onClick={() => void handleEndOrCancelBroadcast()}
+                            disabled={isTournamentReadOnly || isBroadcastSaving}
+                          >
+                            {currentTdtvPublication.status === 'SCHEDULED' || currentTdtvPublication.status === 'STANDBY'
+                              ? 'Cancel listing'
+                              : 'End broadcast'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     {!canManageSponsorSlots && (
                       <p className="broadcast-copy">
                         Sponsor slot creation is available for Pro+, Venue, and Platform Admin tiers.

@@ -4,6 +4,7 @@ import {
   createDefaultBroadcastRuntimeConfig,
   getBroadcastOverlayFrames,
   getBroadcastChannels,
+  getBroadcastPublications,
   getBroadcastPublicationByChannelId,
   getBroadcastRuntimeConfig,
   saveBroadcastPublication,
@@ -104,6 +105,19 @@ describe('broadcast overlays', () => {
     expect(getBroadcastChannels().find((channel) => channel.id === 'channel-101')?.route).toBe(
       'https://watchtdtv.com/#/tdtv/channel/channel-101'
     );
+  });
+
+  it('does not expose local-only publications in the public directory view', () => {
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value)
+      }
+    });
+    storage.set('tdiab_broadcast_publications', JSON.stringify([buildPublication()]));
+
+    expect(getBroadcastPublications(true)).toEqual([]);
+    expect(getBroadcastPublications()).toHaveLength(1);
   });
 });
 

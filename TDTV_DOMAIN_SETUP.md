@@ -100,23 +100,28 @@ authentication initialization and password-reset gates.
   Pages to apply it; use an approved proxy/CDN if custom response headers
   become a requirement.
 
-## Important broadcast data limitation
+## Central broadcast directory status
 
-The current publishing and schedule data are stored in browser `localStorage`
-(`tdiab_broadcast_publications` and tournament records). The TV viewer's
-schedule is derived from that local state. Supabase Realtime currently
-provides cross-device WebRTC signaling for a known channel ID, but it does not
-provide a shared public channel directory or synchronized broadcast
-publication/tournament state. A visitor on `watchtdtv.com` therefore cannot
-reliably discover a director's locally published broadcast or schedule just
-because the standalone viewer loads.
+The repository now includes
+`supabase/migrations/20261216010000_tdtv_persistent_broadcasts.sql` and
+client integration for a persistent Supabase-backed broadcast directory.
+Director publication/schedule actions use owner-checked RPCs; the public
+viewer reads only the server directory, and local publication storage is
+retained only as a compatibility cache for the TDIAB app. The public projection
+does not include owner IDs, tournament IDs, bracket/player data, camera URLs,
+stream keys or authentication tokens.
 
-The standalone page reuses the existing viewer, ads, layouts, relay, and
-comments code; it does not claim that cross-device publication synchronization
-is solved. Production public broadcast parity remains blocked until
-publication and schedule data are written to and publicly readable from the
-existing backend with owner-authorized writes. Do not weaken existing
-tournament RLS policies or expose director controls to work around this gap.
+The migration has **not** been applied to a database and no cross-device
+database test has been performed. Apply and validate it in an isolated
+Supabase project before deployment. Until that is done, a visitor to
+`watchtdtv.com` cannot discover a director's listing through the new directory.
+See `TDTV_INFRASTRUCTURE_AUDIT.md` for API, security, lifecycle, video delivery
+and verification details.
+
+The directory synchronizes broadcast metadata, not video. The existing
+WebRTC relay still requires a connected director host and creates peer
+connections for viewers; separate-device video delivery and TURN capacity
+remain unverified. No new paid service or infrastructure was introduced.
 
 ## Verification checklist
 

@@ -22,6 +22,11 @@ import TermsOfService from '@/pages/TermsOfService';
 import AdminConsole from '@/pages/AdminConsole';
 import AccountPage from '@/pages/AccountPage';
 import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
+import {
+  clearOwnedTdtvBroadcasts,
+  refreshOwnedTdtvBroadcasts,
+  startTdtvBroadcastDirectorySync
+} from '@/lib/broadcastDirectory';
 
 import './App.css';
 
@@ -38,14 +43,43 @@ function App() {
   }, [hydrate]);
 
   useEffect(() => {
-    if (isPublicTdtvSite) return;
-    void initializeAuth().finally(() => {
-      setAuthVersion((value) => value + 1);
-    });
+    return startTdtvBroadcastDirectorySync();
+  }, []);
 
-    return subscribeToAuthChanges(() => {
-      setAuthVersion((value) => value + 1);
+  useEffect(() => {
+    if (isPublicTdtvSite) return;
+    let active = true;
+    void initializeAuth()
+      .then(async () => {
+        if (active && getCurrentUser().id !== 'guest-user') {
+          await refreshOwnedTdtvBroadcasts().catch((error: unknown) => {
+            console.error('Unable to load director TDTV publications.', error);
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Unable to initialize authentication.', error);
+      })
+      .finally(() => {
+        if (active) setAuthVersion((value) => value + 1);
+      });
+
+    const unsubscribe = subscribeToAuthChanges((user) => {
+      clearOwnedTdtvBroadcasts();
+      if (user.id !== 'guest-user') {
+        void refreshOwnedTdtvBroadcasts().catch((error: unknown) => {
+          console.error('Unable to load director TDTV publications.', error);
+        }).finally(() => {
+          if (active) setAuthVersion((value) => value + 1);
+        });
+      } else {
+        setAuthVersion((value) => value + 1);
+      }
     });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [isPublicTdtvSite]);
 
   return (
