@@ -2,25 +2,26 @@
 
 ## Architecture and current state
 
-The existing web app is published at
-`https://promethean-games.github.io/TD-In-A-Box/`; this repository contains a
-`deploy-pages.yml` Actions workflow. At inspection time, the GitHub Pages API
-reported the legacy `gh-pages` branch source, no custom domain, and HTTPS
-enforcement enabled.
+The live Pages configuration was re-checked on 2026-12-17 after
+`watchtdtv.com` reported a blank page. GitHub's Pages API reports
+`watchtdtv.com` as the custom domain on this repository, with the legacy
+`gh-pages` branch source and HTTPS enforcement disabled.
 
-GitHub Pages supports one custom domain for a Pages site. Assigning
-`watchtdtv.com` to this repository would make the existing TDIAB deployment
-use that domain too, conflicting with the requirement to preserve TDIAB's
-existing domain routing. The implementation therefore builds a separate,
-TDTV-only site from this same codebase. It does not duplicate application
-source or modify the existing deployment.
+The blank page was caused by a deployment-base mismatch: the live root HTML
+referenced `/TD-In-A-Box/assets/...`, but those asset URLs return 404 on
+`watchtdtv.com`. The root asset directory does serve files, confirming that
+the published HTML and asset layout do not match. The Pages workflow has been
+corrected to build and publish the standalone TDTV app at `/`. This workflow
+change has **not** been run or deployed.
 
-The recommended destination is a separate public repository,
-`Promethean-Games/watchtdtv`, published through GitHub Pages. The new
-`deploy-watchtdtv.yml` workflow is manual-only. It builds and uploads the
-standalone output by default; publishing occurs only when the workflow is
-manually dispatched with `publish=true`. No repository, DNS, Pages settings,
-or production deployment was changed as part of this work.
+GitHub Pages supports one custom domain per Pages site. The proposed separate
+repository `Promethean-Games/watchtdtv` does not currently exist (GitHub
+returned 404), so the existing repository's Pages workflow is currently the
+available deployment path. To preserve the TDIAB app on its former project
+URL, first set up a separate Pages site/repository for TDIAB and change the
+deployment arrangement deliberately; serving both applications from the same
+custom-domain Pages root is not supported by the current routing/security
+design.
 
 The standalone build uses root-relative assets and a root TDTV viewer route,
 while the existing build keeps its `/TD-In-A-Box/` base path. Old hash-router
@@ -31,27 +32,20 @@ authentication initialization and password-reset gates.
 
 ## Required GitHub setup
 
-1. Verify `watchtdtv.com` for the `Promethean-Games` organization in GitHub
-   organization settings before adding it to a Pages site. GitHub generates a
-   unique TXT challenge; add that exact value at the registrar and keep the
-   TXT record in place. The challenge value is account-specific and cannot be
-   supplied by this repository.
-2. Create a **public** repository named `Promethean-Games/watchtdtv`. Initialize
-   it with a README so the deployment action has a target repository.
-3. In the source repository's Actions secrets, add
-   `WATCHTDTV_PAGES_TOKEN`: a fine-grained token restricted to
-   `Promethean-Games/watchtdtv`, with Contents read/write permission. Do not
-   put this token in Vite environment variables or source files.
-4. Configure Pages in the new repository to publish the `gh-pages` branch from
-   the root directory. Add `watchtdtv.com` as its custom domain. Keep HTTPS
-   enforcement enabled after GitHub has provisioned the certificate.
-5. In this repository, open **Actions > Build and optionally publish standalone
-   TDTV → Run workflow**. Leave `publish` false to build/inspect the artifact.
-   Publishing requires a separate deliberate run with `publish` true; this
-   task did not run that workflow.
-6. Configure DNS only after the new Pages site lists `watchtdtv.com` as its
-   custom domain. GitHub's verified Pages documentation specifies these
-   records:
+1. The current GitHub Pages site already has `watchtdtv.com` configured.
+   No DNS edits or deployment token are required to correct the asset paths.
+2. Review and approve a run of **Actions > Deploy standalone TDTV to GitHub
+   Pages**. This publishes the root-relative TDTV build rather than the
+   project-base TDIAB app that produced the broken links.
+3. In the repository's **Settings > Pages**, confirm `watchtdtv.com` is the
+   custom domain. Enable **Enforce HTTPS** after GitHub provisions the
+   certificate. It was disabled at the last API check.
+4. If migrating to a separate Pages repository in the future, verify the
+   domain for the organization, create the repository, and configure its
+   `gh-pages` branch before moving the custom domain. The unique GitHub TXT
+   challenge must be copied from GitHub settings; do not guess it. DNS
+   currently resolves to GitHub Pages, so do not edit records for this
+   asset-path correction. The verified records for a future migration are:
 
    | Type | Host | Value | TTL |
    |---|---|---|---|
@@ -148,33 +142,32 @@ After manual setup and a deliberate deployment:
 
 ## Local implementation checks
 
-The standalone and existing TDIAB builds both completed successfully; web lint
-passed; 64 web tests passed with the Kotlin differential integration test
-excluded. That integration test was started but did not complete in this
-environment. A local Chromium smoke check verified the root viewer, legacy
-channel deep-link refresh, and management-route fallback at 390x844, 768x1024,
-and 1440x900. All three widths had no horizontal overflow or page exceptions,
-and the management route remained viewer-only. Screenshots and checks used a
-local build, not the live custom domain. The responsive deployment should
-still be checked again after DNS/Pages setup.
+The standalone root build completed after the asset-path diagnosis. It emits
+`index.html`, CSS and JavaScript under `assets/`, and `CNAME` at the output
+root. The production build and lint passed, and all 66 web tests passed,
+including the Kotlin differential test. The live domain still serves the old
+project-base HTML until the corrected Pages workflow is approved and deployed.
+Local checks do not confirm the remote deployment or custom-domain HTTPS
+setting.
 
 ## Rollback
 
-1. Disable or remove the custom domain from the dedicated `watchtdtv` Pages
-   repository; do not change the existing `TD-In-A-Box` Pages settings.
-2. Restore only the prior apex and `www` records recorded at the registrar
-   before cutover. Do not delete unrelated DNS records.
-3. Disable the `watchtdtv` workflow or remove its Pages deployment token if the
-   separate site is no longer needed.
+1. Revert the Pages workflow artifact selection to the previous deployment
+   only if the previous page is known to be functional; that version currently
+   produces broken root asset URLs on the custom domain.
+2. Do not remove the custom domain or alter DNS as a rollback for an asset-path
+   issue. If changing the domain-hosting architecture, first record and review
+   all DNS and Pages settings and preserve unrelated records.
 
 ## Remaining manual steps
 
-The domain owner must verify the organization domain in GitHub, create and
-configure the separate Pages repository, add the narrowly scoped deployment
-token secret, review and manually trigger publication, and update DNS at the
-registrar. The Supabase-backed public broadcast directory/synchronization is
-also still required before remote public broadcasts can be considered
-production-ready.
+The code change is not live until an authorized person approves and runs the
+Pages deployment workflow. The domain owner must enable HTTPS in the GitHub
+Pages dashboard once the certificate is ready. Do not alter DNS: the current
+domain resolves to GitHub Pages. Decide separately how TDIAB will be hosted,
+since the current Pages custom domain is attached to this repository. The
+Supabase-backed public broadcast directory/synchronization is also still
+required before remote public broadcasts can be considered production-ready.
 
 ## Provider references
 
