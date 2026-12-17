@@ -117,6 +117,7 @@ describe('broadcast overlays', () => {
     storage.set('tdiab_broadcast_publications', JSON.stringify([buildPublication()]));
 
     expect(getBroadcastPublications(true)).toEqual([]);
+    expect(getBroadcastPublicationByChannelId('channel-101', true)).toBeNull();
     expect(getBroadcastPublications()).toHaveLength(1);
   });
 });

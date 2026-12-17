@@ -205,6 +205,9 @@ begin
     or p_payload ->> 'scheduled_start_at' is null then
     raise exception 'A valid channel, tournament, title, and scheduled start are required.';
   end if;
+  if lower(clean_channel_id) = 'channel-info' or lower(clean_title) = 'info' then
+    raise exception 'The Info channel cannot be published to TDTV.';
+  end if;
 
   begin
     schedule_start := (p_payload ->> 'scheduled_start_at')::timestamptz;

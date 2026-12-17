@@ -684,7 +684,7 @@ export function getBroadcastPublications(publicOnly = false): BroadcastPublicati
         now: entry.publicInfo.now ?? entry.tournamentName,
         next: entry.publicInfo.next ?? (entry.scheduledStart ? `Starts ${entry.scheduledStart}` : 'Awaiting next match'),
         venue: entry.venueName,
-        location: entry.venueName,
+        location: entry.publicInfo.location ?? entry.venueName,
         format: entry.format,
         round: entry.publicInfo.round ?? (entry.status === 'SCHEDULED' ? 'Scheduled' : 'Live'),
         players: [
