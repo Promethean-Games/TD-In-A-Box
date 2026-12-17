@@ -15,3 +15,8 @@ export function resolvePortalTarget(hostname: string, configuredTarget?: string)
   if (normalizedHostname === 'admin.watchtdtv.com') return 'admin';
   return 'app';
 }
+
+export function usesPathBasedRouting(hostname: string, configuredTarget?: string): boolean {
+  const target = resolvePortalTarget(hostname, configuredTarget);
+  return target === 'directors' || target === 'admin';
+}

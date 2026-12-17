@@ -1,0 +1,43 @@
+name: Validate Cloudflare portal builds
+
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - '.github/workflows/validate-cloudflare-portals.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'web/**'
+      - '.github/workflows/validate-cloudflare-portals.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build director portal
+        run: npm run build:directors
+
+      - name: Build admin portal
+        run: npm run build:admin

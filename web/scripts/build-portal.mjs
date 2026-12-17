@@ -2,14 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadEnv } from 'vite';
 
 const targets = {
   directors: {
-    domain: 'app.watchtdtv.com',
     output: 'dist-directors'
   },
   admin: {
-    domain: 'admin.watchtdtv.com',
     output: 'dist-admin'
   }
 };
@@ -21,6 +20,17 @@ if (!target) {
 
 const scriptDirectory = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const webDirectory = resolve(scriptDirectory, '..');
+const buildEnv = loadEnv('production', webDirectory, '');
+const privateEnvName = /^VITE_.*(?:SECRET|PASSWORD|TOKEN|CREDENTIAL|PRIVATE|SERVICE_ROLE|API_KEY|TURN_USERNAME)/i;
+const unsafeEnvNames = Object.keys(buildEnv).filter((name) => privateEnvName.test(name));
+
+if (unsafeEnvNames.length > 0) {
+  throw new Error(
+    `Refusing to build a browser portal with private VITE_ variables: ${unsafeEnvNames.join(', ')}. ` +
+    'Keep privileged credentials in server-side secrets.'
+  );
+}
+
 const viteCli = resolve(webDirectory, 'node_modules', 'vite', 'bin', 'vite.js');
 const build = spawnSync(
   process.execPath,
@@ -41,4 +51,4 @@ const build = spawnSync(
 if (build.error) throw build.error;
 if (build.status !== 0) process.exit(build.status ?? 1);
 
-writeFileSync(resolve(webDirectory, target.output, 'CNAME'), `${target.domain}\n`);
+writeFileSync(resolve(webDirectory, target.output, '_redirects'), '/* /index.html 200\n');

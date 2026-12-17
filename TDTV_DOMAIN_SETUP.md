@@ -79,9 +79,10 @@ authentication initialization and password-reset gates.
 
 ## Runtime configuration, origins, and security
 
-- The standalone workflow consumes the existing public build secrets:
-  `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_API_URL`. Only the
-  Supabase anon key belongs in a browser build; never add a service-role key.
+- The standalone workflow consumes `VITE_SUPABASE_URL` and
+  `VITE_SUPABASE_ANON_KEY`. `VITE_API_URL` is not currently read by the web
+  application. Only the Supabase anon key belongs in a browser build; never
+  add a service-role key.
 - No director authentication is initialized on the standalone viewing domain.
   Leave the Supabase project Site URL and existing TDIAB callback configuration
   unchanged. If a future feature needs browser auth redirects on TDTV, add
@@ -107,28 +108,26 @@ The public viewer and authenticated portals are built as separate applications:
 | `app.watchtdtv.com` | Tournament director workflows | `npm run build:directors` | Supabase login; TD accounts may self-register |
 | `admin.watchtdtv.com` | Platform administration only | `npm run build:admin` | Exact `info@promethean-games.com` identity with trusted `PLATFORM_ADMIN` role and verification |
 
-GitHub Pages assigns one custom domain to one Pages site. The app and admin
-targets therefore require two additional Pages repositories:
-`Promethean-Games/tdiab-directors` and `Promethean-Games/tdiab-admin`.
-`.github/workflows/deploy-director-portals.yml` builds both artifacts on manual
-dispatch. Set `publish=true` only after both repositories exist and their
-`gh-pages` Pages sources are configured. Add Actions secrets
-`DIRECTORS_PAGES_TOKEN` and `ADMIN_PAGES_TOKEN`, each narrowly scoped to its
-respective target repository with Contents read/write access. The workflow is
-not run or deployed by this change.
+Cloudflare Pages will host both portals independently from the existing
+`Promethean-Games/TD-In-A-Box` repository. The projects use root-relative
+assets and a Pages SPA fallback; `watchtdtv.com` remains on its current
+deployment. Configure each Cloudflare Pages project independently with its
+own build command and output directory. The old workflow that published to
+separate GitHub repositories has been replaced with a non-deploying build
+validation workflow. See `CLOUDFLARE_DEPLOYMENT_GUIDE.md` for exact settings.
 
-Configure these DNS records after their matching GitHub Pages sites list the
-custom domains:
+After creating projects named `tdiab-directors` and `tdiab-admin`, first add
+their matching custom domains in each Cloudflare Pages project's **Custom
+domains** settings. Then configure these DNS records at Hostinger:
 
 | Type | Host | Value | TTL |
 |---|---|---|---|
-| CNAME | `app` | `Promethean-Games.github.io` | 3600 seconds |
-| CNAME | `admin` | `Promethean-Games.github.io` | 3600 seconds |
+| CNAME | `app` | `tdiab-directors.pages.dev` | Auto (or Hostinger default) |
+| CNAME | `admin` | `tdiab-admin.pages.dev` | Auto (or Hostinger default) |
 
-Do not edit DNS as part of this code change. At each target repository, set
-the custom domain to the matching subdomain and enable HTTPS after GitHub
-provisions certificates. Keep existing apex, `www`, MX, TXT and unrelated
-records unchanged.
+Wait for Cloudflare validation and TLS provisioning. If the Cloudflare
+project names differ, use their actual `*.pages.dev` hostnames. No DNS was
+changed. Keep existing apex, `www`, MX, TXT and unrelated records unchanged.
 
 For TD signup, the database migration adds a case-insensitive unique username
 to `profiles`, provisions self-registered director accounts as Basic-tier TDs,
@@ -139,11 +138,15 @@ allowlist; do not replace the existing Site URL. The signup link returns to
 the director portal root. Usernames are unique profile handles; the email
 address remains the Supabase sign-in identifier.
 
+Add `https://admin.watchtdtv.com/` to the Supabase Auth redirect URL allowlist
+as well.
+
 The admin portal has no self-signup. The existing `info@promethean-games.com`
 Supabase account must have a trusted `PLATFORM_ADMIN` app role and verified
-profile provisioned through Supabase's authorized admin process. The portal
-also checks the authenticated server session; the email string alone does not
-grant administrator access.
+profile provisioned through Supabase's authorized admin process. Apply
+`supabase/migrations/20261217020000_trusted_admin_rls.sql` before deployment:
+it enforces active, verified administrator access through server-side RLS.
+The client route guard is not the authorization boundary.
 
 ## Central broadcast directory status
 
@@ -199,34 +202,30 @@ After manual setup and a deliberate deployment:
 
 The standalone root build completed after the asset-path diagnosis. Director
 and Admin root builds now emit `index.html`, CSS and JavaScript under `assets/`,
-with the appropriate `CNAME` at each output root. Their deployment workflow
-and the TD profile migration have not been run against the hosting provider or
-database. Tests and local builds do not prove hosted authentication, email
-confirmation, or database authorization.
+plus a Cloudflare Pages `_redirects` SPA fallback. Their Cloudflare deployment
+and Supabase migrations have not been run. Tests and local builds do not prove
+hosted authentication, email confirmation, or database authorization.
 
 ## Rollback
 
-1. Revert the Pages workflow artifact selection to the previous deployment
-   only if the previous page is known to be functional; that version currently
-   produces broken root asset URLs on the custom domain.
-2. Do not remove the custom domain or alter DNS as a rollback for an asset-path
-   issue. If changing the domain-hosting architecture, first record and review
-   all DNS and Pages settings and preserve unrelated records.
+1. Roll back a director or admin portal independently using that Cloudflare
+   Pages project's deployment history; do not change the other portal.
+2. Do not remove the existing `watchtdtv.com` domain or change its DNS as a
+   portal rollback. If changing the hosting architecture, review the current
+   apex Pages deployment and all DNS settings first, and preserve unrelated
+   records.
 
 ## Remaining manual steps
 
-Create the two target repositories and configure their Pages `gh-pages`
-sources, add the scoped `DIRECTORS_PAGES_TOKEN` and `ADMIN_PAGES_TOKEN`
-secrets, and configure the public build secrets `VITE_SUPABASE_URL`,
-`VITE_SUPABASE_ANON_KEY`, and `VITE_API_URL` in the source repository's Actions
-settings. The current repository secret listing was empty when checked, so
-these values are not confirmed as configured. Run the portal workflow with
-`publish=true` only after review.
-Then set each repository's matching custom domain and add the `app` and
-`admin` CNAMEs at the registrar; no DNS was changed here. Configure the
-Supabase Auth redirect allowlist and email confirmation, apply and validate
-the new profile migration, and provision the trusted admin account's server
-metadata/profile. Verify all three sites over HTTPS after propagation.
+Create two Cloudflare Pages projects from this repository and configure their
+independent production build settings. Add the public Supabase URL and anon
+key to each Pages production environment; do not add service-role or relay
+credentials. Configure the custom domains and `app` and `admin` CNAMEs at
+Hostinger; no DNS was changed here. Configure the Supabase Auth redirect
+allowlist, apply and validate the profile and trusted-admin RLS migrations,
+and provision the trusted admin account's server metadata/profile. Verify all
+three sites over HTTPS after propagation. See
+`CLOUDFLARE_DEPLOYMENT_GUIDE.md` for exact values.
 The current apex Pages source must still be confirmed as serving the intended
 standalone viewer. The latest HTTP check confirms root-relative JS/CSS assets
 are served, but does not validate browser rendering or viewer functionality.
@@ -235,5 +234,5 @@ readiness requirement.
 
 ## Provider references
 
-- [GitHub Pages custom domains and DNS records](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site)
-- [Verifying a custom domain for GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages)
+- [Cloudflare Pages Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/)
+- [Cloudflare Pages custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/)

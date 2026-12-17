@@ -149,6 +149,27 @@ create table if not exists public.sponsors (
   created_at timestamptz not null default now()
 );
 
+create or replace function public.is_platform_admin_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    join public.platform_admin_config pac
+      on lower(p.email) = lower(pac.admin_email)
+    where p.id = auth.uid()
+      and lower(p.email) = 'info@promethean-games.com'
+      and p.role = 'PLATFORM_ADMIN'
+      and p.status = 'ACTIVE'
+      and p.verified = true
+      and pac.is_active = true
+  );
+$$;
+
 alter table public.profiles enable row level security;
 alter table public.venues enable row level security;
 alter table public.channels enable row level security;
@@ -156,35 +177,23 @@ alter table public.tournaments enable row level security;
 alter table public.tournament_players enable row level security;
 alter table public.broadcast_configs enable row level security;
 alter table public.sponsors enable row level security;
+alter table public.platform_admin_config enable row level security;
 
 create policy "profiles_are_private_to_owner" on public.profiles
   for all using (auth.uid() = id)
   with check (auth.uid() = id);
 
 create policy "platform_admin_can_manage_profiles" on public.profiles
-  for all using (
-    exists (
-      select 1 from public.profiles p
-      where p.id = auth.uid() and p.role = 'PLATFORM_ADMIN' and p.verified = true
-    )
-  );
+  for all using (public.is_platform_admin_user())
+  with check (public.is_platform_admin_user());
 
 create policy "platform_admin_can_manage_venues" on public.venues
-  for all using (
-    exists (
-      select 1 from public.profiles p
-      where p.id = auth.uid() and p.role = 'PLATFORM_ADMIN' and p.verified = true
-    )
-  );
+  for all using (public.is_platform_admin_user())
+  with check (public.is_platform_admin_user());
 
 create policy "owners_and_platform_admins_can_manage_tournaments" on public.tournaments
-  for all using (
-    auth.uid() = owner_id
-    or exists (
-      select 1 from public.profiles p
-      where p.id = auth.uid() and p.role = 'PLATFORM_ADMIN' and p.verified = true
-    )
-  );
+  for all using (auth.uid() = owner_id or public.is_platform_admin_user())
+  with check (auth.uid() = owner_id or public.is_platform_admin_user());
 
 create policy "owners_and_platform_admins_can_manage_players" on public.tournament_players
   for all using (
@@ -192,10 +201,16 @@ create policy "owners_and_platform_admins_can_manage_players" on public.tourname
       select 1 from public.tournaments t
       where t.id = tournament_id and (
         t.owner_id = auth.uid()
-        or exists (
-          select 1 from public.profiles p
-          where p.id = auth.uid() and p.role = 'PLATFORM_ADMIN' and p.verified = true
-        )
+        or public.is_platform_admin_user()
+      )
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.tournaments t
+      where t.id = tournament_id and (
+        t.owner_id = auth.uid()
+        or public.is_platform_admin_user()
       )
     )
   );
@@ -206,10 +221,16 @@ create policy "owners_and_admins_can_manage_broadcast_config" on public.broadcas
       select 1 from public.tournaments t
       where t.id = tournament_id and (
         t.owner_id = auth.uid()
-        or exists (
-          select 1 from public.profiles p
-          where p.id = auth.uid() and p.role = 'PLATFORM_ADMIN' and p.verified = true
-        )
+        or public.is_platform_admin_user()
+      )
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.tournaments t
+      where t.id = tournament_id and (
+        t.owner_id = auth.uid()
+        or public.is_platform_admin_user()
       )
     )
   );
@@ -218,12 +239,8 @@ create policy "public_read_sponsors" on public.sponsors
   for select using (true);
 
 create policy "platform_admin_can_manage_sponsors" on public.sponsors
-  for all using (
-    exists (
-      select 1 from public.profiles p
-      where p.id = auth.uid() and p.role = 'PLATFORM_ADMIN' and p.verified = true
-    )
-  );
+  for all using (public.is_platform_admin_user())
+  with check (public.is_platform_admin_user());
 
 create or replace function public.handle_new_user()
 returns trigger
@@ -273,22 +290,8 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
-create or replace function public.is_platform_admin_user()
-returns boolean
-language sql
-security definer
-set search_path = public
-as $$
-  select exists (
-    select 1
-    from public.profiles p
-    left join public.platform_admin_config pac on pac.admin_email = lower(p.email)
-    where p.id = auth.uid()
-      and p.role = 'PLATFORM_ADMIN'
-      and p.verified = true
-      and pac.is_active = true
-  );
-$$;
+revoke all on function public.is_platform_admin_user() from public, anon;
+grant execute on function public.is_platform_admin_user() to authenticated;
 
 create or replace function public.enforce_platform_admin_email()
 returns trigger
@@ -323,12 +326,8 @@ create trigger platform_admin_role_guard
   execute function public.enforce_platform_admin_email();
 
 create policy "platform_admin_config_is_private" on public.platform_admin_config
-  for all using (
-    exists (
-      select 1 from public.profiles p
-      where p.id = auth.uid() and p.role = 'PLATFORM_ADMIN' and p.verified = true
-    )
-  );
+  for all using (public.is_platform_admin_user())
+  with check (public.is_platform_admin_user());
 
 insert into public.platform_admin_config (admin_email, is_active, verified_by, verified_at)
 values (

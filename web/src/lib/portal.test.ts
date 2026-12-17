@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolvePortalTarget } from './portal';
+import { resolvePortalTarget, usesPathBasedRouting } from './portal';
 
 describe('portal target routing', () => {
   it('uses the dedicated public, directors, and administrator hostnames', () => {
@@ -13,5 +13,14 @@ describe('portal target routing', () => {
     expect(resolvePortalTarget('localhost', 'directors')).toBe('directors');
     expect(resolvePortalTarget('localhost', 'admin')).toBe('admin');
     expect(resolvePortalTarget('localhost', 'invalid')).toBe('app');
+  });
+
+  it('uses browser paths for director/admin portals and hashes elsewhere', () => {
+    expect(usesPathBasedRouting('app.watchtdtv.com')).toBe(true);
+    expect(usesPathBasedRouting('admin.watchtdtv.com')).toBe(true);
+    expect(usesPathBasedRouting('localhost', 'directors')).toBe(true);
+    expect(usesPathBasedRouting('localhost', 'admin')).toBe(true);
+    expect(usesPathBasedRouting('watchtdtv.com')).toBe(false);
+    expect(usesPathBasedRouting('localhost')).toBe(false);
   });
 });

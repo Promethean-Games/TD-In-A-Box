@@ -1,4 +1,4 @@
-import { HashRouter as Router, Routes, Route, useLocation, Navigate } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getCurrentUser, initializeAuth, subscribeToAuthChanges } from '@/lib/auth';
@@ -40,6 +40,9 @@ function App() {
       (import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true' ? 'tdtv' : undefined)
   );
   const isPublicTdtvSite = portalTarget === 'tdtv';
+  const AppRouter = portalTarget === 'directors' || portalTarget === 'admin'
+    ? BrowserRouter
+    : HashRouter;
 
   useEffect(() => {
     hydrate();
@@ -86,9 +89,9 @@ function App() {
   }, [isPublicTdtvSite]);
 
   return (
-    <Router>
+    <AppRouter>
       <AppLayout />
-    </Router>
+    </AppRouter>
   );
 }
 
