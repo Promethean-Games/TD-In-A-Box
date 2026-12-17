@@ -31,7 +31,8 @@ routing. Direct navigation and refreshes on paths such as
 `https://app.watchtdtv.com/login`,
 `https://app.watchtdtv.com/tournament/<id>`, and
 `https://admin.watchtdtv.com/admin` serve the app shell and resolve the
-requested route.
+requested route. The project pins Vite 6.4.6, satisfying Cloudflare's
+automatic Vite configuration requirement of Vite 6.0.0 or newer.
 
 The GitHub workflow `.github/workflows/validate-cloudflare-portals.yml` only
 builds both artifacts to validate changes. It does not publish to Cloudflare.
