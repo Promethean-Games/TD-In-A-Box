@@ -5,14 +5,17 @@
 The live Pages configuration was re-checked on 2026-12-17 after
 `watchtdtv.com` reported a blank page. GitHub's Pages API reports
 `watchtdtv.com` as the custom domain on this repository, with the legacy
-`gh-pages` branch source and HTTPS enforcement disabled.
+`gh-pages` branch source and HTTPS enforcement enabled.
 
-The blank page was caused by a deployment-base mismatch: the live root HTML
-referenced `/TD-In-A-Box/assets/...`, but those asset URLs return 404 on
-`watchtdtv.com`. The root asset directory does serve files, confirming that
-the published HTML and asset layout do not match. The Pages workflow has been
-corrected to build and publish the standalone TDTV app at `/`. This workflow
-change has **not** been run or deployed.
+The blank page was caused by a deployment-base mismatch: the previously
+published root HTML referenced `/TD-In-A-Box/assets/...`, which returned 404
+on `watchtdtv.com`. The latest live response now references `/assets/...`, and
+both JavaScript and CSS assets returned HTTP 200. GitHub still reports the
+legacy `gh-pages` branch as the Pages source, so confirm that the intended
+standalone build is what that branch serves. Static HTML initially contains
+the TDIAB title; an inline script changes it to the TDTV title and adds TDTV
+metadata when executed on the apex domain. This HTTP check does not verify the
+browser-rendered viewer or its client-side behavior.
 
 GitHub Pages supports one custom domain per Pages site. The proposed separate
 repository `Promethean-Games/watchtdtv` does not currently exist (GitHub
@@ -38,8 +41,8 @@ authentication initialization and password-reset gates.
    Pages**. This publishes the root-relative TDTV build rather than the
    project-base TDIAB app that produced the broken links.
 3. In the repository's **Settings > Pages**, confirm `watchtdtv.com` is the
-   custom domain. Enable **Enforce HTTPS** after GitHub provisions the
-   certificate. It was disabled at the last API check.
+   custom domain and **Enforce HTTPS** remains enabled; the latest Pages API
+   check reports it enabled.
 4. If migrating to a separate Pages repository in the future, verify the
    domain for the organization, create the repository, and configure its
    `gh-pages` branch before moving the custom domain. The unique GitHub TXT
@@ -94,6 +97,54 @@ authentication initialization and password-reset gates.
   Pages to apply it; use an approved proxy/CDN if custom response headers
   become a requirement.
 
+## Director and administrator portals
+
+The public viewer and authenticated portals are built as separate applications:
+
+| Host | Purpose | Build target | Access |
+|---|---|---|---|
+| `watchtdtv.com` | Anonymous TDTV viewing only | `npm run build:tdtv` | Public |
+| `app.watchtdtv.com` | Tournament director workflows | `npm run build:directors` | Supabase login; TD accounts may self-register |
+| `admin.watchtdtv.com` | Platform administration only | `npm run build:admin` | Exact `info@promethean-games.com` identity with trusted `PLATFORM_ADMIN` role and verification |
+
+GitHub Pages assigns one custom domain to one Pages site. The app and admin
+targets therefore require two additional Pages repositories:
+`Promethean-Games/tdiab-directors` and `Promethean-Games/tdiab-admin`.
+`.github/workflows/deploy-director-portals.yml` builds both artifacts on manual
+dispatch. Set `publish=true` only after both repositories exist and their
+`gh-pages` Pages sources are configured. Add Actions secrets
+`DIRECTORS_PAGES_TOKEN` and `ADMIN_PAGES_TOKEN`, each narrowly scoped to its
+respective target repository with Contents read/write access. The workflow is
+not run or deployed by this change.
+
+Configure these DNS records after their matching GitHub Pages sites list the
+custom domains:
+
+| Type | Host | Value | TTL |
+|---|---|---|---|
+| CNAME | `app` | `Promethean-Games.github.io` | 3600 seconds |
+| CNAME | `admin` | `Promethean-Games.github.io` | 3600 seconds |
+
+Do not edit DNS as part of this code change. At each target repository, set
+the custom domain to the matching subdomain and enable HTTPS after GitHub
+provisions certificates. Keep existing apex, `www`, MX, TXT and unrelated
+records unchanged.
+
+For TD signup, the database migration adds a case-insensitive unique username
+to `profiles`, provisions self-registered director accounts as Basic-tier TDs,
+and prevents users from modifying their own role, tier, status, verification,
+venue assignment or permissions. Supabase Auth email confirmation must be
+enabled. Add `https://app.watchtdtv.com/` to the Supabase Auth redirect URL
+allowlist; do not replace the existing Site URL. The signup link returns to
+the director portal root. Usernames are unique profile handles; the email
+address remains the Supabase sign-in identifier.
+
+The admin portal has no self-signup. The existing `info@promethean-games.com`
+Supabase account must have a trusted `PLATFORM_ADMIN` app role and verified
+profile provisioned through Supabase's authorized admin process. The portal
+also checks the authenticated server session; the email string alone does not
+grant administrator access.
+
 ## Central broadcast directory status
 
 The repository now includes
@@ -139,16 +190,19 @@ After manual setup and a deliberate deployment:
 7. Check DNS with `Resolve-DnsName watchtdtv.com` and
    `Resolve-DnsName www.watchtdtv.com`; check HTTPS and redirects in a browser.
    Wait for DNS propagation and certificate provisioning if necessary.
+8. For both portal sites, verify that anonymous users are sent to login, TD
+   sign-up requires a unique username/email/password and confirmation, and only
+   the trusted `info@promethean-games.com` administrator session reaches the
+   Admin Console.
 
 ## Local implementation checks
 
-The standalone root build completed after the asset-path diagnosis. It emits
-`index.html`, CSS and JavaScript under `assets/`, and `CNAME` at the output
-root. The production build and lint passed, and all 66 web tests passed,
-including the Kotlin differential test. The live domain still serves the old
-project-base HTML until the corrected Pages workflow is approved and deployed.
-Local checks do not confirm the remote deployment or custom-domain HTTPS
-setting.
+The standalone root build completed after the asset-path diagnosis. Director
+and Admin root builds now emit `index.html`, CSS and JavaScript under `assets/`,
+with the appropriate `CNAME` at each output root. Their deployment workflow
+and the TD profile migration have not been run against the hosting provider or
+database. Tests and local builds do not prove hosted authentication, email
+confirmation, or database authorization.
 
 ## Rollback
 
@@ -161,13 +215,23 @@ setting.
 
 ## Remaining manual steps
 
-The code change is not live until an authorized person approves and runs the
-Pages deployment workflow. The domain owner must enable HTTPS in the GitHub
-Pages dashboard once the certificate is ready. Do not alter DNS: the current
-domain resolves to GitHub Pages. Decide separately how TDIAB will be hosted,
-since the current Pages custom domain is attached to this repository. The
-Supabase-backed public broadcast directory/synchronization is also still
-required before remote public broadcasts can be considered production-ready.
+Create the two target repositories and configure their Pages `gh-pages`
+sources, add the scoped `DIRECTORS_PAGES_TOKEN` and `ADMIN_PAGES_TOKEN`
+secrets, and configure the public build secrets `VITE_SUPABASE_URL`,
+`VITE_SUPABASE_ANON_KEY`, and `VITE_API_URL` in the source repository's Actions
+settings. The current repository secret listing was empty when checked, so
+these values are not confirmed as configured. Run the portal workflow with
+`publish=true` only after review.
+Then set each repository's matching custom domain and add the `app` and
+`admin` CNAMEs at the registrar; no DNS was changed here. Configure the
+Supabase Auth redirect allowlist and email confirmation, apply and validate
+the new profile migration, and provision the trusted admin account's server
+metadata/profile. Verify all three sites over HTTPS after propagation.
+The current apex Pages source must still be confirmed as serving the intended
+standalone viewer. The latest HTTP check confirms root-relative JS/CSS assets
+are served, but does not validate browser rendering or viewer functionality.
+The Supabase-backed public broadcast directory remains a separate production
+readiness requirement.
 
 ## Provider references
 

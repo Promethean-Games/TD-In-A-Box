@@ -60,6 +60,7 @@ export type PermissionName =
 export interface AppUser {
   id: string;
   name: string;
+  username?: string;
   email: string;
   role: UserRole;
   tier: SubscriptionTier;
@@ -234,6 +235,18 @@ export function isAuthorizedPlatformAdminEmail(email: string | null | undefined)
   return typeof email === 'string' && email.trim().toLowerCase() === PLATFORM_ADMIN_EMAIL;
 }
 
+export function isTrustedPlatformAdmin(
+  email: string | null | undefined,
+  metadata: Record<string, unknown> | null | undefined
+): boolean {
+  return Boolean(
+    isAuthorizedPlatformAdminEmail(email) &&
+    metadata?.role === 'PLATFORM_ADMIN' &&
+    metadata.status === 'ACTIVE' &&
+    metadata.verified === true
+  );
+}
+
 function isValidRole(value: unknown): value is UserRole {
   return value === 'PLATFORM_ADMIN' || value === 'VENUE_ADMIN' || value === 'TD' || value === 'USER';
 }
@@ -309,6 +322,7 @@ function fromStoredUser(user: Partial<AppUser>): AppUser {
   return applyPlatformAdminOverrides({
     id: typeof user.id === 'string' && user.id.length > 0 ? user.id : DEFAULT_USER.id,
     name: typeof user.name === 'string' && user.name.length > 0 ? user.name : DEFAULT_USER.name,
+    username: typeof user.username === 'string' ? user.username : undefined,
     email: typeof user.email === 'string' ? user.email : DEFAULT_USER.email,
     role,
     tier: isSubscriptionTier(user.tier) ? user.tier : 'BASIC',
@@ -336,6 +350,7 @@ function mapSupabaseUser(user: SupabaseUser): AppUser {
         : typeof userMetadata.full_name === 'string' && userMetadata.full_name.length > 0
           ? userMetadata.full_name
           : email?.split('@')[0] ?? 'User',
+    username: typeof userMetadata.username === 'string' ? userMetadata.username : undefined,
     email,
     role,
     tier: resolveSubscriptionTier(appMetadata.tier, getCachedUserTier(user.id)),
@@ -488,6 +503,33 @@ export async function initializeAuth(): Promise<AppUser> {
   return persistCurrentUser(mapSupabaseUser(data.user));
 }
 
+export async function getAuthenticatedAppUser(): Promise<AppUser | null> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase authentication is not configured.');
+  }
+
+  const { data, error } = await supabase.auth.getUser();
+  if (error) {
+    if (error.status === 401) return clearCurrentUser();
+    throw new Error(`Unable to verify the current sign-in: ${error.message}`);
+  }
+  if (!data.user) return clearCurrentUser();
+  return persistCurrentUser(mapSupabaseUser(data.user));
+}
+
+export async function hasTrustedPlatformAdminSession(): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase authentication is not configured.');
+  }
+  const { data, error } = await supabase.auth.getUser();
+  if (error) {
+    if (error.status === 401) return false;
+    throw new Error(`Unable to verify platform administrator access: ${error.message}`);
+  }
+  const user = data.user;
+  return isTrustedPlatformAdmin(user?.email, user?.app_metadata);
+}
+
 export function subscribeToAuthChanges(onChange: (user: AppUser) => void): () => void {
   if (!isSupabaseConfigured || !supabase) {
     return () => undefined;
@@ -524,22 +566,33 @@ export async function signInWithEmail(email: string, password: string): Promise<
   return persistCurrentUser(mapSupabaseUser(data.user));
 }
 
-export async function signUpWithEmail(email: string, password: string, name: string): Promise<AuthSignUpResult> {
+export async function signUpWithEmail(email: string, password: string, username: string): Promise<AuthSignUpResult> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase auth is not configured.');
+  }
+
+  const cleanUsername = username.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(cleanUsername)) {
+    throw new Error('Username must be 3-30 characters and use letters, numbers, dots, underscores or hyphens.');
   }
 
   const { data, error } = await supabase.auth.signUp({
     email: email.trim(),
     password,
     options: {
+      emailRedirectTo: typeof window === 'undefined' ? undefined : window.location.origin,
       data: {
-        name: name.trim()
+        name: cleanUsername,
+        username: cleanUsername,
+        portal_target: 'directors'
       }
     }
   });
 
   if (error) {
+    if (/That TD username is already in use|profiles_username_lower_unique_idx/i.test(error.message)) {
+      throw new Error('That username is already in use. Choose another one.');
+    }
     throw new Error(error.message);
   }
 

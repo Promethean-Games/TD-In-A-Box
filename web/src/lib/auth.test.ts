@@ -12,6 +12,7 @@ import {
   getUserTierLabel,
   hasPermission,
   isAuthorizedPlatformAdminEmail,
+  isTrustedPlatformAdmin,
   listEffectivePermissions,
   resolveSupabaseRole,
   resolveSubscriptionTier,
@@ -108,6 +109,25 @@ describe('authorization model', () => {
     expect(resolveSupabaseRole('info@promethean-games.com', 'TD')).toBe('TD');
     expect(resolveSupabaseRole('info@promethean-games.com', 'PLATFORM_ADMIN')).toBe('PLATFORM_ADMIN');
     expect(resolveSupabaseRole('tester@example.com', 'PLATFORM_ADMIN')).toBe('USER');
+  });
+
+  it('requires trusted admin role, active status, and verification metadata', () => {
+    expect(isTrustedPlatformAdmin('info@promethean-games.com', {
+      role: 'PLATFORM_ADMIN',
+      status: 'ACTIVE',
+      verified: true
+    })).toBe(true);
+    expect(isTrustedPlatformAdmin('info@promethean-games.com', {})).toBe(false);
+    expect(isTrustedPlatformAdmin('other@example.com', {
+      role: 'PLATFORM_ADMIN',
+      status: 'ACTIVE',
+      verified: true
+    })).toBe(false);
+    expect(isTrustedPlatformAdmin('info@promethean-games.com', {
+      role: 'PLATFORM_ADMIN',
+      status: 'ACTIVE',
+      verified: false
+    })).toBe(false);
   });
 
   it('uses the trusted Supabase tier first and retains a saved user tier when metadata omits it', () => {

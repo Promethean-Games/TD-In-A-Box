@@ -27,7 +27,13 @@ const build = spawnSync(
   [viteCli, 'build', '--base=/', `--outDir=${target.output}`],
   {
     cwd: webDirectory,
-    env: { ...process.env, VITE_PORTAL_TARGET: process.argv[2] },
+    env: {
+      ...process.env,
+      VITE_PORTAL_TARGET: process.argv[2],
+      ...(process.argv[2] === 'admin'
+        ? { VITE_PLATFORM_ADMIN_EMAIL: 'info@promethean-games.com' }
+        : {})
+    },
     stdio: 'inherit'
   }
 );

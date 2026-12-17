@@ -1,0 +1,17 @@
+export type PortalTarget = 'app' | 'directors' | 'admin' | 'tdtv';
+
+const PORTAL_TARGETS = new Set<PortalTarget>(['app', 'directors', 'admin', 'tdtv']);
+
+export function resolvePortalTarget(hostname: string, configuredTarget?: string): PortalTarget {
+  if (configuredTarget && PORTAL_TARGETS.has(configuredTarget as PortalTarget)) {
+    return configuredTarget as PortalTarget;
+  }
+
+  const normalizedHostname = hostname.trim().toLowerCase().replace(/\.$/, '');
+  if (normalizedHostname === 'watchtdtv.com' || normalizedHostname === 'www.watchtdtv.com') {
+    return 'tdtv';
+  }
+  if (normalizedHostname === 'app.watchtdtv.com') return 'directors';
+  if (normalizedHostname === 'admin.watchtdtv.com') return 'admin';
+  return 'app';
+}

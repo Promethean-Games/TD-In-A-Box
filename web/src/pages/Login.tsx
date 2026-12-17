@@ -1,13 +1,23 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { isSupabaseConfigured } from '@/lib/supabase';
-import { signInWithEmail, signUpWithEmail } from '@/lib/auth';
+import {
+  isAuthorizedPlatformAdminEmail,
+  hasTrustedPlatformAdminSession,
+  signInWithEmail,
+  signOutCurrentUser,
+  signUpWithEmail
+} from '@/lib/auth';
 import './Login.css';
 
-export default function Login() {
+interface LoginProps {
+  portalTarget?: 'app' | 'directors' | 'admin';
+}
+
+export default function Login({ portalTarget = 'app' }: LoginProps) {
   const navigate = useNavigate();
   const [mode, setMode] = useState<'sign-in' | 'create-account'>('sign-in');
-  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -23,22 +33,37 @@ export default function Login() {
       setError('Password must be at least 6 characters.');
       return;
     }
+    if (portalTarget === 'admin' && !isAuthorizedPlatformAdminEmail(email)) {
+      setError('The Admin portal only accepts the authorized platform administrator account.');
+      return;
+    }
 
     setSubmitting(true);
 
     try {
       if (mode === 'sign-in') {
-        await signInWithEmail(email, password);
-        navigate('/account');
+        const user = await signInWithEmail(email, password);
+        if (
+          portalTarget === 'admin' &&
+          (
+            user.role !== 'PLATFORM_ADMIN' ||
+            !isAuthorizedPlatformAdminEmail(user.email) ||
+            !(await hasTrustedPlatformAdminSession())
+          )
+        ) {
+          await signOutCurrentUser();
+          throw new Error('This account is not authorized to access the Admin portal.');
+        }
+        navigate(portalTarget === 'admin' ? '/admin' : portalTarget === 'directors' ? '/' : '/account');
       } else {
-        const result = await signUpWithEmail(email, password, name);
+        const result = await signUpWithEmail(email, password, username);
         setMessage(
           result.requiresEmailConfirmation
-            ? 'Account created. Check your email to confirm your sign-in before continuing.'
+            ? 'Profile created. Check your email for the confirmation link before signing in.'
             : 'Account created. You are now signed in.'
         );
         if (!result.requiresEmailConfirmation) {
-          navigate('/account');
+          navigate(portalTarget === 'directors' ? '/' : '/account');
         }
       }
     } catch (submitError) {
@@ -52,11 +77,16 @@ export default function Login() {
     <div className="login-page">
       <div className="login-card">
         <div className="login-copy">
-          <span className="login-eyebrow">Secure access</span>
-          <h1>{mode === 'sign-in' ? 'Sign in to TD in a Box' : 'Create your account'}</h1>
+          <span className="login-eyebrow">{portalTarget === 'admin' ? 'Restricted administration' : 'Secure access'}</span>
+          <h1>
+            {mode === 'sign-in'
+              ? portalTarget === 'admin' ? 'Sign in to TD in a Box Admin' : 'Sign in to the TD portal'
+              : 'Create your TD profile'}
+          </h1>
           <p>
-            Use your Supabase-backed email and password to access your account. Platform Admin access still
-            requires verified server-side metadata and is not granted by self-signup alone.
+            {portalTarget === 'admin'
+              ? 'Access is restricted to the verified info@promethean-games.com platform administrator account.'
+              : 'Use your email to sign in. New TD profiles require a unique username, password, and email confirmation.'}
           </p>
         </div>
 
@@ -70,15 +100,19 @@ export default function Login() {
         {message && <div className="login-notice login-notice--success">{message}</div>}
 
         <form className="login-form" onSubmit={handleSubmit}>
-          {mode === 'create-account' && (
+          {mode === 'create-account' && portalTarget !== 'admin' && (
             <div className="login-field">
-              <label htmlFor="name">Name</label>
+              <label htmlFor="username">TD username</label>
               <input
-                id="name"
+                id="username"
                 type="text"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Your name"
+                value={username}
+                onChange={(event) => setUsername(event.target.value.toLowerCase())}
+                placeholder="Choose a username"
+                minLength={3}
+                maxLength={30}
+                pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,29}"
+                autoComplete="username"
                 required
               />
             </div>
@@ -91,7 +125,8 @@ export default function Login() {
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              placeholder="your@email.com"
+              placeholder={portalTarget === 'admin' ? 'info@promethean-games.com' : 'you@example.com'}
+              autoComplete="email"
               required
             />
           </div>
@@ -105,6 +140,7 @@ export default function Login() {
               onChange={(event) => setPassword(event.target.value)}
               placeholder="Password"
               minLength={6}
+              autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
               required
             />
           </div>
@@ -115,19 +151,24 @@ export default function Login() {
         </form>
 
         <div className="login-footer">
-          <button
-            type="button"
-            className="login-switch"
-            onClick={() => {
-              setMode(mode === 'sign-in' ? 'create-account' : 'sign-in');
-              setError(null);
-              setMessage(null);
-            }}
+          {portalTarget !== 'admin' && (
+            <button
+              type="button"
+              className="login-switch"
+              onClick={() => {
+                setMode(mode === 'sign-in' ? 'create-account' : 'sign-in');
+                setError(null);
+                setMessage(null);
+              }}
+            >
+              {mode === 'sign-in' ? 'Need a TD profile? Create one' : 'Already registered? Sign in'}
+            </button>
+          )}
+          <Link
+            to={portalTarget === 'app' ? '/' : 'https://watchtdtv.com/'}
+            className="login-link"
           >
-            {mode === 'sign-in' ? 'Need an account? Create one' : 'Already have an account? Sign in'}
-          </button>
-          <Link to="/" className="login-link">
-            Return home
+            {portalTarget === 'app' ? 'Return home' : 'Watch TDTV'}
           </Link>
         </div>
       </div>

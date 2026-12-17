@@ -240,6 +240,15 @@ export default function AccountPage() {
               </div>
             </div>
 
+            {user.username && (
+              <div className="account-row">
+                <div className="account-field">
+                  <label>TD username</label>
+                  <div className="value">{user.username}</div>
+                </div>
+              </div>
+            )}
+
             <div className="account-row">
               <div className="account-field">
                 <label>Role</label>

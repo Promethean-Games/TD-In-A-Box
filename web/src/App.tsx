@@ -1,4 +1,4 @@
-import { HashRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getCurrentUser, initializeAuth, subscribeToAuthChanges } from '@/lib/auth';
@@ -6,6 +6,7 @@ import { getRuntimeStatus } from '@/lib/runtime';
 import { useTouchClickGuard } from '@/lib/touchClickGuard';
 import Navigation from '@/components/Navigation';
 import RequiredPasswordReset from '@/pages/RequiredPasswordReset';
+import PortalRouteGuard from '@/components/PortalRouteGuard';
 
 // Pages
 import Dashboard from '@/pages/Dashboard';
@@ -21,7 +22,7 @@ import PrivacyPolicy from '@/pages/PrivacyPolicy';
 import TermsOfService from '@/pages/TermsOfService';
 import AdminConsole from '@/pages/AdminConsole';
 import AccountPage from '@/pages/AccountPage';
-import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
+import { resolvePortalTarget } from '@/lib/portal';
 import {
   clearOwnedTdtvBroadcasts,
   refreshOwnedTdtvBroadcasts,
@@ -33,10 +34,12 @@ import './App.css';
 function App() {
   const { hydrate } = useTournamentStore();
   const [, setAuthVersion] = useState(0);
-  const isPublicTdtvSite = isStandaloneTdtvSite(
+  const portalTarget = resolvePortalTarget(
     window.location.hostname,
-    import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true'
+    import.meta.env.VITE_PORTAL_TARGET ??
+      (import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true' ? 'tdtv' : undefined)
   );
+  const isPublicTdtvSite = portalTarget === 'tdtv';
 
   useEffect(() => {
     hydrate();
@@ -91,10 +94,13 @@ function App() {
 
 function AppLayout() {
   const location = useLocation();
-  const isPublicTdtvSite = isStandaloneTdtvSite(
+  const portalTarget = resolvePortalTarget(
     window.location.hostname,
-    import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true'
+    import.meta.env.VITE_PORTAL_TARGET ??
+      (import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true' ? 'tdtv' : undefined)
   );
+  const isPublicTdtvSite = portalTarget === 'tdtv';
+  const isAdminPortal = portalTarget === 'admin';
   const isViewerOnly = isPublicTdtvSite ||
     location.pathname.startsWith('/tdtv') ||
     location.pathname.startsWith('/tv-guide') ||
@@ -114,7 +120,7 @@ function AppLayout() {
         <RequiredPasswordReset />
       ) : (
         <>
-          {!isViewerOnly && <Navigation />}
+          {!isViewerOnly && !isAdminPortal && <Navigation />}
           <main className={`main-content ${isViewerOnly ? 'main-content--viewer' : ''}`}>
             {isPublicTdtvSite ? (
               <Routes>
@@ -126,6 +132,33 @@ function AppLayout() {
                 <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
                 <Route path="*" element={<TdtvViewer />} />
               </Routes>
+            ) : isAdminPortal ? (
+              <Routes>
+                <Route path="/login" element={<Login portalTarget="admin" />} />
+                <Route element={<PortalRouteGuard portal="admin" />}>
+                  <Route path="/" element={<Navigate to="/admin" replace />} />
+                  <Route path="/admin" element={<AdminConsole />} />
+                </Route>
+                <Route path="*" element={<Navigate to="/admin" replace />} />
+              </Routes>
+            ) : portalTarget === 'directors' ? (
+              <Routes>
+                <Route path="/login" element={<Login portalTarget="directors" />} />
+                <Route element={<PortalRouteGuard portal="directors" />}>
+                  <Route path="/" element={<Dashboard />} />
+                  <Route path="/account" element={<AccountPage />} />
+                  <Route path="/tournaments" element={<Tournaments />} />
+                  <Route path="/tournament/new" element={<TournamentSetup />} />
+                  <Route path="/tournament/:id" element={<Tournament />} />
+                  <Route path="/tournament/:id/workspace" element={<Workspace />} />
+                  <Route path="/broadcast/:id" element={<BroadcastView />} />
+                  <Route path="/tv-guide" element={<TdtvViewer />} />
+                  <Route path="/tv-guide/channel/:channelId" element={<TdtvViewer />} />
+                  <Route path="/tdtv" element={<TdtvViewer />} />
+                  <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Route>
+              </Routes>
             ) : (
               <Routes>
                 <Route path="/login" element={<Login />} />
@@ -133,7 +166,9 @@ function AppLayout() {
                 <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                 <Route path="/terms-of-service" element={<TermsOfService />} />
                 <Route path="/account" element={<AccountPage />} />
-                <Route path="/admin" element={<AdminConsole />} />
+                <Route element={<PortalRouteGuard portal="admin" />}>
+                  <Route path="/admin" element={<AdminConsole />} />
+                </Route>
                 <Route path="/tournaments" element={<Tournaments />} />
                 <Route path="/tournament/new" element={<TournamentSetup />} />
                 <Route path="/tournament/:id" element={<Tournament />} />
