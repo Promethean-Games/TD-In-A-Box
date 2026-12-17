@@ -74,7 +74,7 @@ export default function TdtvViewer() {
   const schedule = useMemo(() => channels
     .filter((channel) => channel.id !== TDTV_LOOP_CHANNEL_ID)
     .map((channel) => {
-      const publication = getBroadcastPublicationByChannelId(channel.id);
+      const publication = getBroadcastPublicationByChannelId(channel.id, isPublicTdtvSite);
       const tournament = tournaments.find((entry) =>
         entry.id === (publication?.tournamentId ?? channel.id)
       );
@@ -92,12 +92,12 @@ export default function TdtvViewer() {
       const leftDate = left.date ? new Date(left.date).getTime() : Number.MAX_SAFE_INTEGER;
       const rightDate = right.date ? new Date(right.date).getTime() : Number.MAX_SAFE_INTEGER;
       return leftDate - rightDate;
-    }), [channels, tournaments]);
+    }), [channels, tournaments, isPublicTdtvSite]);
 
   const activeChannel = useMemo(() => {
     const activePublicationChannel = channels.find((channel) =>
       channel.id !== TDTV_LOOP_CHANNEL_ID &&
-      getBroadcastPublicationByChannelId(channel.id)?.status === 'LIVE'
+      getBroadcastPublicationByChannelId(channel.id, isPublicTdtvSite)?.status === 'LIVE'
     );
     const fallback = channelId
       ? channels.find((channel) => channel.id === channelId) ?? null
@@ -119,10 +119,10 @@ export default function TdtvViewer() {
         { id: 'player-2', name: 'Player 2', score: 0 }
       ]
     };
-  }, [channelId, schedule, channels]);
+  }, [channelId, schedule, channels, isPublicTdtvSite]);
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
-  const activePublication = getBroadcastPublicationByChannelId(activeChannel.id);
+  const activePublication = getBroadcastPublicationByChannelId(activeChannel.id, isPublicTdtvSite);
   const activeTournament = tournaments.find((tournament) =>
     tournament.id === (activePublication?.tournamentId ?? activeChannel.id)
   ) ?? null;

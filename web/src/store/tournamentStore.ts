@@ -12,6 +12,7 @@ import {
 import { getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import { clearBroadcastPublication, getBroadcastPublicationByTournamentId } from '@/lib/broadcast';
 import { closeTdtvChat } from '@/lib/tdtvChat';
+import { getOwnedTdtvBroadcastByTournamentId } from '@/lib/broadcastDirectory';
 import {
   canCreateTemplates,
   canUseChipTournament,
@@ -25,6 +26,12 @@ function endTournamentChat(tournamentId: string): void {
   void closeTdtvChat(tournamentId).catch((error: unknown) => {
     console.warn('Unable to close TDTV comments for tournament.', error);
   });
+  const broadcast = getOwnedTdtvBroadcastByTournamentId(tournamentId);
+  if (broadcast && broadcast.channelId !== tournamentId) {
+    void closeTdtvChat(broadcast.channelId).catch((error: unknown) => {
+      console.warn('Unable to close public TDTV comments for tournament.', error);
+    });
+  }
 }
 
 export interface TournamentStore {

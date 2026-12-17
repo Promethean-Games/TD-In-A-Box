@@ -711,9 +711,12 @@ export function getBroadcastPublications(publicOnly = false): BroadcastPublicati
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 }
 
-export function getBroadcastPublicationByChannelId(channelId?: string | null): BroadcastPublication | null {
+export function getBroadcastPublicationByChannelId(
+  channelId?: string | null,
+  publicOnly = false
+): BroadcastPublication | null {
   if (!channelId) return null;
-  return getBroadcastPublications().find((publication) => publication.channelId === channelId) ?? null;
+  return getBroadcastPublications(publicOnly).find((publication) => publication.channelId === channelId) ?? null;
 }
 
 export function getBroadcastPublicationByTournamentId(tournamentId?: string | null): BroadcastPublication | null {
@@ -750,9 +753,11 @@ export function subscribeToBroadcastPublications(onChange: () => void): () => vo
     }
   };
   window.addEventListener(BROADCAST_PUBLICATIONS_EVENT, handleBroadcastUpdate);
+  window.addEventListener('tdiab:tdtv-directory-changed', handleBroadcastUpdate);
   window.addEventListener('storage', handleStorage);
   return () => {
     window.removeEventListener(BROADCAST_PUBLICATIONS_EVENT, handleBroadcastUpdate);
+    window.removeEventListener('tdiab:tdtv-directory-changed', handleBroadcastUpdate);
     window.removeEventListener('storage', handleStorage);
   };
 }
