@@ -111,6 +111,7 @@ Roles describe who the user is in the system. Tiers describe what paid product a
 - Local broadcasting
 - Broadcast overlays
 - 1 camera
+- No instant replay capture, slow motion, highlight recording, or highlight reels
 - Cannot publish to TDTV
 - Cannot use network broadcasting
 - Cannot use tournament branding
@@ -124,6 +125,9 @@ Roles describe who the user is in the system. Tiers describe what paid product a
 - Tournament branding
 - Sponsor logos / placements / rotation / acknowledgments
 - Multi-camera support
+- Instant replay capture, preview, trimming, and TDTV airing
+- 0.5x replay playback
+- Local highlight saving and local highlight reel export
 - Camera feeds can be assigned to tables
 - Featured Table can drive program switching
 
@@ -133,6 +137,7 @@ Roles describe who the user is in the system. Tiers describe what paid product a
 - Venue-level broadcast / network capabilities
 - Venue advertising
 - Persistent venue presence within the TDTV ecosystem
+- All Pro+ instant replay and highlight capabilities
 
 **Viewing rule:** TDTV viewing is free. Publishing to the TDTV network requires **PRO_PLUS** or **VENUE**.
 
@@ -233,6 +238,10 @@ Every gated feature must have:
 | broadcast.multi_camera | Multi-camera support | PRO_PLUS | More than 1 camera |
 | broadcast.camera_table_assignment | Camera-to-table assignment | PRO_PLUS | Broadcast context only |
 | broadcast.featured_table_switching | Featured Table drives switching | PRO_PLUS | Broadcast context only |
+| broadcast.instant_replay | Rolling instant replay, preview, trim, and air | PRO_PLUS | Local rolling buffer; replay video is not uploaded |
+| broadcast.replay_slow_motion | Slow-motion instant replay | PRO_PLUS | 0.5x playback |
+| broadcast.highlights.local | Save and manage local highlight clips | PRO_PLUS | Device/browser-local storage |
+| broadcast.highlight_reels.local | Compile and export a local highlight reel | PRO_PLUS | Local processing/export only |
 | broadcast.venue_network | Venue broadcast / network capability | VENUE | Venue-only |
 | venue.advertising | Venue advertising | VENUE | Venue-only |
 
@@ -295,6 +304,7 @@ The current web entitlement implementation is expected to align to this document
 
 - centralized entitlement definitions
 - INTERNAL access modeled separately from customer tiers
+- Instant replay and local highlight tools are unavailable to BASIC and PRO; PRO_PLUS and VENUE include them, while PLATFORM_ADMIN access still requires trusted active and verified admin authorization
 - role and tier checks separated for gated product access
 - centralized tournament, template, history, and camera-limit policy
 - pricing UI aligned to the tier catalog

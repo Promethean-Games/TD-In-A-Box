@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { getTemporaryIceConfiguration } from '@/lib/turnIce';
+import type { ReplayMetadata } from '@/lib/instantReplay';
 
 type RelayMessageType =
   | 'viewer-ready'
@@ -9,7 +10,14 @@ type RelayMessageType =
   | 'host-offer'
   | 'host-ice'
   | 'host-camera-transition'
+  | 'host-presentation-state'
   | 'host-stop';
+
+export interface ReplayPresentationState {
+  mode: 'LIVE' | 'REPLAY';
+  speed: 1 | 0.5;
+  metadata: ReplayMetadata | null;
+}
 
 interface RelayMessage {
   type: RelayMessageType;
@@ -21,6 +29,7 @@ interface RelayMessage {
 export interface HostChannelRelay {
   channelId: string;
   updateStream: (stream: MediaStream) => Promise<void>;
+  updatePresentation: (presentation: ReplayPresentationState) => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -40,6 +49,25 @@ function randomRelayId(): string {
 function relayErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
   return fallback;
+}
+
+function isReplayPresentationState(value: unknown): value is ReplayPresentationState {
+  if (!value || typeof value !== 'object') return false;
+  const presentation = value as Record<string, unknown>;
+  if (
+    (presentation.mode !== 'LIVE' && presentation.mode !== 'REPLAY') ||
+    (presentation.speed !== 1 && presentation.speed !== 0.5)
+  ) return false;
+  if (presentation.mode === 'LIVE' && presentation.metadata === null) return true;
+  if (!presentation.metadata || typeof presentation.metadata !== 'object') return false;
+  const metadata = presentation.metadata as Record<string, unknown>;
+  if (!Array.isArray(metadata.players) || metadata.players.length !== 2) return false;
+  return metadata.players.every((player) => (
+    Boolean(player) &&
+    typeof player === 'object' &&
+    typeof (player as Record<string, unknown>).name === 'string' &&
+    typeof (player as Record<string, unknown>).score === 'number'
+  ));
 }
 
 async function subscribeRelayChannel(channelName: string) {
@@ -98,6 +126,7 @@ export async function createHostChannelRelay(
   const pendingPeerSetupByViewerId = new Map<string, Promise<void>>();
   const pendingIceByViewerId = new Map<string, RTCIceCandidateInit[]>();
   let currentStream = initialStream;
+  let currentPresentation: ReplayPresentationState = { mode: 'LIVE', speed: 1, metadata: null };
   let isClosed = false;
 
   const closeViewerPeer = (viewerId: string) => {
@@ -202,9 +231,14 @@ export async function createHostChannelRelay(
     if (!message || typeof message.type !== 'string') return;
 
     if (message.type === 'viewer-ready' && message.viewerId) {
-      void createPeerForViewer(message.viewerId).catch((error) => {
-        onError?.(relayErrorMessage(error, 'Failed to initialize viewer relay.'));
-      });
+      void createPeerForViewer(message.viewerId)
+        .then(() => sendRelayMessage(relayChannel, {
+          type: 'host-presentation-state',
+          viewerId: message.viewerId,
+          payload: currentPresentation,
+          ts: Date.now()
+        }))
+        .catch((error) => onError?.(relayErrorMessage(error, 'Failed to initialize viewer relay.')));
       return;
     }
 
@@ -260,18 +294,29 @@ export async function createHostChannelRelay(
       if (isClosed || currentStream !== stream) return;
       const nextVideoTrack = stream.getVideoTracks()[0] ?? null;
       const nextAudioTrack = stream.getAudioTracks()[0] ?? null;
+      const replacements: Promise<void>[] = [];
       peersByViewerId.forEach((peer) => {
-        peer.getSenders().forEach((sender) => {
-          if (sender.track?.kind === 'video') {
-            void sender.replaceTrack(nextVideoTrack).catch((error) => {
-              onError?.(relayErrorMessage(error, 'Failed to switch the live video track.'));
-            });
-          } else if (sender.track?.kind === 'audio') {
-            void sender.replaceTrack(nextAudioTrack).catch((error) => {
-              onError?.(relayErrorMessage(error, 'Failed to switch the live audio track.'));
-            });
-          }
+        peer.getTransceivers().forEach((transceiver) => {
+          const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track.kind;
+          const track = kind === 'video' ? nextVideoTrack : kind === 'audio' ? nextAudioTrack : undefined;
+          if (track === undefined) return;
+          replacements.push(transceiver.sender.replaceTrack(track).catch((error) => {
+            onError?.(relayErrorMessage(
+              error,
+              kind === 'video' ? 'Failed to switch the live video track.' : 'Failed to switch the live audio track.'
+            ));
+            throw error;
+          }));
         });
+      });
+      await Promise.all(replacements);
+    },
+    updatePresentation: async (presentation: ReplayPresentationState) => {
+      currentPresentation = presentation;
+      await sendRelayMessage(relayChannel, {
+        type: 'host-presentation-state',
+        payload: presentation,
+        ts: Date.now()
       });
     },
     stop: async () => {
@@ -293,7 +338,8 @@ export async function createViewerChannelRelay(
   onStream: (stream: MediaStream | null) => void,
   onError?: (message: string) => void,
   onCameraTransition?: () => void,
-  onDiagnostic?: (message: string) => void
+  onDiagnostic?: (message: string) => void,
+  onPresentation?: (presentation: ReplayPresentationState) => void
 ): Promise<ViewerChannelRelay> {
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId));
   const viewerId = randomRelayId();
@@ -379,6 +425,7 @@ export async function createViewerChannelRelay(
     if (message.type === 'host-stop') {
       if (!isClosed) {
         onStream(null);
+        onPresentation?.({ mode: 'LIVE', speed: 1, metadata: null });
         hasReceivedOffer = false;
         remoteDescriptionTask = null;
         pendingIceCandidates.length = 0;
@@ -389,6 +436,14 @@ export async function createViewerChannelRelay(
 
     if (message.type === 'host-camera-transition') {
       onCameraTransition?.();
+      return;
+    }
+
+    if (message.type === 'host-presentation-state' && message.payload) {
+      if (isReplayPresentationState(message.payload)) {
+        const presentation = message.payload;
+        onPresentation?.(presentation);
+      }
       return;
     }
 

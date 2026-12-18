@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { Rewind } from 'lucide-react';
 import {
   type BroadcastRuntimeConfig,
   BroadcastStatus,
@@ -11,7 +12,11 @@ import {
   getBroadcastRuntimeConfig,
   subscribeToBroadcastPublications
 } from '@/lib/broadcast';
-import { createViewerChannelRelay, type ViewerChannelRelay } from '@/lib/liveRelay';
+import {
+  createViewerChannelRelay,
+  type ReplayPresentationState,
+  type ViewerChannelRelay
+} from '@/lib/liveRelay';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './BroadcastView.css';
 
@@ -43,11 +48,22 @@ export default function BroadcastView() {
   const playerRef = useRef<HTMLDivElement | null>(null);
   const liveVideoRef = useRef<HTMLVideoElement | null>(null);
   const relayRef = useRef<ViewerChannelRelay | null>(null);
+  const replayPresentationRef = useRef<ReplayPresentationState>({
+    mode: 'LIVE',
+    speed: 1,
+    metadata: null
+  });
+  const replayPresentationLastSeenAtRef = useRef(Date.now());
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
   const [status, setStatus] = useState<BroadcastStatus>(channel?.status ?? 'LIVE');
   const [isStreamRunning, setIsStreamRunning] = useState(channel?.status === 'LIVE');
+  const [replayPresentation, setReplayPresentation] = useState<ReplayPresentationState>({
+    mode: 'LIVE',
+    speed: 1,
+    metadata: null
+  });
   const [runtimeConfig] = useState<BroadcastRuntimeConfig>(() => getBroadcastRuntimeConfig());
   const activePublication = getBroadcastPublicationByChannelId(channel?.id);
   const publishedStream = getPublishedBroadcastLiveStream(channel?.id);
@@ -102,6 +118,10 @@ export default function BroadcastView() {
 
     let cancelled = false;
     setRelayStream(null);
+    const livePresentation: ReplayPresentationState = { mode: 'LIVE', speed: 1, metadata: null };
+    replayPresentationRef.current = livePresentation;
+    replayPresentationLastSeenAtRef.current = Date.now();
+    setReplayPresentation(livePresentation);
     if (relayRef.current?.channelId === channelKey) {
       return;
     }
@@ -116,7 +136,13 @@ export default function BroadcastView() {
           if (!cancelled) {
             setRelayStream(stream);
           }
-        }, undefined, triggerCameraTransition);
+        }, undefined, triggerCameraTransition, undefined, (presentation) => {
+          if (!cancelled) {
+            replayPresentationRef.current = presentation;
+            replayPresentationLastSeenAtRef.current = Date.now();
+            setReplayPresentation(presentation);
+          }
+        });
         if (cancelled) {
           await relay.stop();
           return;
@@ -140,6 +166,21 @@ export default function BroadcastView() {
         void relay.stop();
       }
     };
+  }, []);
+
+  useEffect(() => {
+    const stalePresentationTimer = window.setInterval(() => {
+      if (
+        replayPresentationRef.current.mode === 'REPLAY' &&
+        Date.now() - replayPresentationLastSeenAtRef.current > 15_000
+      ) {
+        const livePresentation: ReplayPresentationState = { mode: 'LIVE', speed: 1, metadata: null };
+        replayPresentationRef.current = livePresentation;
+        replayPresentationLastSeenAtRef.current = Date.now();
+        setReplayPresentation(livePresentation);
+      }
+    }, 3_000);
+    return () => window.clearInterval(stalePresentationTimer);
   }, []);
 
   useEffect(() => {
@@ -245,13 +286,18 @@ export default function BroadcastView() {
   };
 
   const effectiveStatus: BroadcastStatus = isStreamRunning ? 'LIVE' : status;
+  const replayPlayers = replayPresentation.mode === 'REPLAY' ? replayPresentation.metadata?.players : null;
+  const displayedPlayers = replayPlayers ?? channel?.players;
+  const statusLabel = replayPresentation.mode === 'REPLAY'
+    ? `INSTANT REPLAY${replayPresentation.speed === 0.5 ? ' · 0.5×' : ''}`
+    : effectiveStatus;
 
   return (
     <div className="broadcast-layout">
       <main className="broadcast-main">
         <header className="broadcast-head">
           <div>
-            <span className="live-chip">{effectiveStatus}</span>
+            <span className={`live-chip ${replayPresentation.mode === 'REPLAY' ? 'is-replay' : ''}`}>{statusLabel}</span>
             <h1>{channelName}</h1>
           </div>
           <Link className="guide-link" to="/tv-guide">Back to TV Guide</Link>
@@ -275,7 +321,11 @@ export default function BroadcastView() {
             ) : null}
             <div className="player-topbar">
               <div className="stream-meta">
-                <span className="player-live">{isStreamRunning ? 'LIVE' : 'READY'}</span>
+                <span className={`player-live ${replayPresentation.mode === 'REPLAY' ? 'is-replay' : ''}`}>
+                  {replayPresentation.mode === 'REPLAY' ? (
+                    <><Rewind size={13} aria-hidden="true" /> {statusLabel}</>
+                  ) : isStreamRunning ? 'LIVE' : 'READY'}
+                </span>
                 <span className="stream-label">{channel?.now ?? 'Live tournament stream'}</span>
               </div>
               <button type="button" className="fullscreen-btn" onClick={toggleFullscreen}>
@@ -285,31 +335,37 @@ export default function BroadcastView() {
 
             <div className="player-center">
               <div className="table-panel-mini">
-                <span className="table-tag">{channel?.round ?? 'Table'}</span>
+                <span className="table-tag">
+                  {replayPresentation.mode === 'REPLAY' && replayPresentation.metadata?.round
+                    ? `Round ${replayPresentation.metadata.round}`
+                    : replayPresentation.mode === 'REPLAY' && replayPresentation.metadata?.stage
+                      ? replayPresentation.metadata.stage
+                      : channel?.round ?? 'Table'}
+                </span>
                 {runtimeConfig.raceTrackingEnabled ? (
                   <div className="score-players">
                     <div className="player-summary">
-                      <span className="player-name">{channel?.players?.[0]?.name ?? 'Player 1'}</span>
-                      <span className="score-value">{channel?.players?.[0]?.score ?? 0}</span>
+                      <span className="player-name">{displayedPlayers?.[0]?.name ?? 'Player 1'}</span>
+                      <span className="score-value">{displayedPlayers?.[0]?.score ?? 0}</span>
                     </div>
                     <span className="score-divider">:</span>
                     <div className="player-summary opponent">
-                      <span className="score-value">{channel?.players?.[1]?.score ?? 0}</span>
-                      <span className="player-name">{channel?.players?.[1]?.name ?? 'Player 2'}</span>
+                      <span className="score-value">{displayedPlayers?.[1]?.score ?? 0}</span>
+                      <span className="player-name">{displayedPlayers?.[1]?.name ?? 'Player 2'}</span>
                     </div>
                   </div>
                 ) : (
                   <div className="player-id-stack">
                     <div className="player-id-line">
-                      <strong>{channel?.players?.[0]?.name ?? 'Player 1'}</strong>
-                      {formatPlayerSystemId(channel?.players?.[0]?.id) && (
-                        <small>{formatPlayerSystemId(channel?.players?.[0]?.id)}</small>
+                      <strong>{displayedPlayers?.[0]?.name ?? 'Player 1'}</strong>
+                      {formatPlayerSystemId(displayedPlayers?.[0]?.id) && (
+                        <small>{formatPlayerSystemId(displayedPlayers?.[0]?.id)}</small>
                       )}
                     </div>
                     <div className="player-id-line">
-                      <strong>{channel?.players?.[1]?.name ?? 'Player 2'}</strong>
-                      {formatPlayerSystemId(channel?.players?.[1]?.id) && (
-                        <small>{formatPlayerSystemId(channel?.players?.[1]?.id)}</small>
+                      <strong>{displayedPlayers?.[1]?.name ?? 'Player 2'}</strong>
+                      {formatPlayerSystemId(displayedPlayers?.[1]?.id) && (
+                        <small>{formatPlayerSystemId(displayedPlayers?.[1]?.id)}</small>
                       )}
                     </div>
                   </div>
@@ -319,11 +375,11 @@ export default function BroadcastView() {
 
             {runtimeConfig.raceTrackingEnabled ? (
               <div className="player-scorebar">
-                <strong>{channel?.players?.[0]?.name ?? 'Player 1'}</strong>
-                <span className="score">{channel?.players?.[0]?.score ?? 0}</span>
+                <strong>{displayedPlayers?.[0]?.name ?? 'Player 1'}</strong>
+                <span className="score">{displayedPlayers?.[0]?.score ?? 0}</span>
                 <span className="divider">-</span>
-                <span className="score">{channel?.players?.[1]?.score ?? 0}</span>
-                <strong>{channel?.players?.[1]?.name ?? 'Player 2'}</strong>
+                <span className="score">{displayedPlayers?.[1]?.score ?? 0}</span>
+                <strong>{displayedPlayers?.[1]?.name ?? 'Player 2'}</strong>
               </div>
             ) : (
               <div className="player-id-bar">

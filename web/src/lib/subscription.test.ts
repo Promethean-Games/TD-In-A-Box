@@ -21,6 +21,22 @@ describe('subscription entitlement catalog', () => {
     expect(hasEntitlement('PRO_PLUS', 'broadcast.tdtv')).toBe(true);
   });
 
+  it('gates instant replay and highlights to Pro+ and Venue', () => {
+    const replayEntitlements = [
+      'broadcast.instant_replay',
+      'broadcast.replay_slow_motion',
+      'broadcast.highlights.local',
+      'broadcast.highlight_reels.local'
+    ] as const;
+    for (const entitlement of replayEntitlements) {
+      expect(hasEntitlement('BASIC', entitlement)).toBe(false);
+      expect(hasEntitlement('PRO', entitlement)).toBe(false);
+      expect(hasEntitlement('PRO_PLUS', entitlement)).toBe(true);
+      expect(hasEntitlement('VENUE', entitlement)).toBe(true);
+      expect(hasEntitlement('INTERNAL', entitlement)).toBe(true);
+    }
+  });
+
   it('exposes source-of-truth limits and pricing', () => {
     expect(getTierLimit('BASIC', 'savedTournamentRecords')).toBe(5);
     expect(getTierLimit('PRO', 'templates')).toBe(5);

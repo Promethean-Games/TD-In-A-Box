@@ -13,7 +13,10 @@ import {
   GitBranch,
   Info,
   Layers3,
+  Pause,
   Play,
+  Radio,
+  RotateCcw,
   SlidersHorizontal,
   Trash2,
   Trophy,
@@ -76,6 +79,21 @@ import {
   type PairSignalMessage
 } from '@/lib/webrtcPairing';
 import { createHostChannelRelay, type HostChannelRelay } from '@/lib/liveRelay';
+import {
+  getReplayMetadataAt,
+  isReplayCaptureSupported,
+  RollingReplayRecorder,
+  type ReplayClip,
+  type ReplayMetadata
+} from '@/lib/instantReplay';
+import type { ReplayPresentationState } from '@/lib/liveRelay';
+import {
+  deleteLocalHighlight,
+  listLocalHighlights,
+  renameLocalHighlight,
+  saveLocalHighlight,
+  type SavedLocalHighlight
+} from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import {
@@ -216,6 +234,21 @@ export default function Tournament() {
   selectedPhoneCameraIdRef.current = selectedPhoneCameraId;
   const [phonePairQrDataUrls, setPhonePairQrDataUrls] = useState<Record<string, string>>({});
   const [activePreviewStream, setActivePreviewStream] = useState<MediaStream | null>(() => broadcastHostSession.stream);
+  const [replayAvailableMs, setReplayAvailableMs] = useState(0);
+  const [replayBufferError, setReplayBufferError] = useState<string | null>(null);
+  const [replayClip, setReplayClip] = useState<ReplayClip | null>(null);
+  const [replayClipSavedId, setReplayClipSavedId] = useState<string | null>(null);
+  const [replayClipUrl, setReplayClipUrl] = useState('');
+  const [replayVideoReady, setReplayVideoReady] = useState(false);
+  const [replayStartMs, setReplayStartMs] = useState(0);
+  const [replayEndMs, setReplayEndMs] = useState(0);
+  const [replaySpeed, setReplaySpeed] = useState<1 | 0.5>(1);
+  const [replayPreviewPlaying, setReplayPreviewPlaying] = useState(false);
+  const [replayCapturePending, setReplayCapturePending] = useState(false);
+  const [isReplayAiring, setIsReplayAiring] = useState(false);
+  const [replayOutputStream, setReplayOutputStream] = useState<MediaStream | null>(null);
+  const [savedHighlights, setSavedHighlights] = useState<SavedLocalHighlight[]>([]);
+  const [replayStorageError, setReplayStorageError] = useState<string | null>(null);
   const [previewVideoActive, setPreviewVideoActive] = useState(false);
   const [previewOverlayIndex, setPreviewOverlayIndex] = useState(0);
   const [networkCameraName, setNetworkCameraName] = useState('Network Camera');
@@ -255,6 +288,12 @@ export default function Tournament() {
   const hostIceSentLoggedRef = useRef(false);
   const senderIceReceivedLoggedRef = useRef(false);
   const liveRelayRef = useRef<HostChannelRelay | null>(broadcastHostSession.relay);
+  const replayRecorderRef = useRef<RollingReplayRecorder | null>(null);
+  const replayCaptureLockRef = useRef(false);
+  const replayVideoRef = useRef<HTMLVideoElement | null>(null);
+  const replayOutputStreamRef = useRef<MediaStream | null>(null);
+  const replayPresentationRef = useRef<ReplayPresentationState>({ mode: 'LIVE', speed: 1, metadata: null });
+  const lastSentReplayPresentationRef = useRef('');
   const pendingIncomingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const matchCarouselTrackRef = useRef<HTMLDivElement | null>(null);
   const matchCarouselCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -398,17 +437,33 @@ export default function Tournament() {
   const payoutShareTotal = payoutShareDraft.reduce((sum, value) => sum + value, 0);
   const currentUser = getCurrentUser();
   const accessTier = getEffectiveTier(currentUser);
+  const broadcastChannelAccessKey = getBroadcastChannelAccessKey(currentUser);
+  const allowedBroadcastChannels = useMemo(
+    () => {
+      const user = getCurrentUser();
+      return getBroadcastChannelAccessKey(user) === broadcastChannelAccessKey
+        ? getAllowedBroadcastChannelsForUser(user)
+        : [];
+    },
+    [broadcastChannelAccessKey]
+  );
   const isPayingMember = canAccessEntitlement(currentUser, 'broadcast.local');
   const canManageSponsorSlots = canAccessEntitlement(currentUser, 'broadcast.sponsors');
   const canUseTdChannelHub = canAccessEntitlement(currentUser, 'broadcast.tdtv');
   const canUseQrCamera = isPayingMember;
   const canUseUsbCamera = isPayingMember;
   const canUseNetworkCamera = canAccessEntitlement(currentUser, 'broadcast.tdtv');
+  const selectedBroadcastChannel =
+    allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
+    allowedBroadcastChannels[0] ??
+    null;
   const currentTdtvPublication = currentTournament?.id
     ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
     : null;
   const canUsePlayerIdentity = canAccessEntitlement(currentUser, 'players.universal_id');
   const maxCameraFeeds = getTierLimit(accessTier, 'cameraFeeds');
+  const canUseInstantReplay = canAccessEntitlement(currentUser, 'broadcast.instant_replay');
+  const replayCaptureSupported = isReplayCaptureSupported();
 
   const totalTables = Math.max(1, Math.floor(Number(currentTournament?.tableCount || 1)));
   const tableOptions = Array.from({ length: totalTables }, (_, index) => index + 1);
@@ -424,6 +479,331 @@ export default function Tournament() {
       }),
     [broadcastConfig.cameraTableMap, connectedCameraIds]
   );
+  const buildReplayMetadata = useCallback((): ReplayMetadata => {
+    const activeMatch =
+      matches.find((match) => match.id === activeBracketMatchId) ??
+      matches.find((match) => match.state === 'IN_PROGRESS' || match.state === 'READY') ??
+      matches.find((match) => match.state === 'COMPLETE') ??
+      null;
+    const entrants = activeMatch?.entrants ?? [];
+    const playerSnapshots = entrants.slice(0, 2).map((entrantId) => {
+      const player = players.find((entry) => entry.id === entrantId);
+      return {
+        id: player?.id ?? '',
+        name: player?.displayName ?? 'Open table',
+        score: Number(player?.wins ?? 0)
+      };
+    });
+    const tableNumber = Number(broadcastConfig.cameraTableMap?.[broadcastConfig.cameraId] ?? 0);
+    const replayPlayers: ReplayMetadata['players'] = [
+      playerSnapshots[0] ?? { id: '', name: 'Open table', score: 0 },
+      playerSnapshots[1] ?? { id: '', name: 'Open table', score: 0 }
+    ];
+    return {
+      tournamentId: currentTournament?.id ?? '',
+      tournamentName: currentTournament?.name ?? selectedBroadcastChannel?.entityName ?? 'Tournament',
+      matchId: activeMatch?.id ?? null,
+      channelId: selectedBroadcastChannel?.id ?? currentTdtvPublication?.channelId ?? '',
+      tableNumber: tableNumber > 0 ? tableNumber : null,
+      round: activeMatch?.round ?? null,
+      stage: activeMatch?.stage ?? null,
+      players: replayPlayers,
+      raceTo: activeMatch?.stage === 'LOSERS'
+        ? currentTournament?.losersRaceTo ?? null
+        : currentTournament?.winnersRaceTo ?? null,
+      matchStatus: activeMatch?.state ?? null
+    };
+  }, [
+    activeBracketMatchId,
+    broadcastConfig.cameraId,
+    broadcastConfig.cameraTableMap,
+    currentTournament,
+    currentTdtvPublication?.channelId,
+    matches,
+    players,
+    selectedBroadcastChannel
+  ]);
+  const replayMetadataGetterRef = useRef(buildReplayMetadata);
+  replayMetadataGetterRef.current = buildReplayMetadata;
+  const publishReplayPresentation = useCallback((presentation: ReplayPresentationState) => {
+    replayPresentationRef.current = presentation;
+    const serialized = JSON.stringify(presentation);
+    if (serialized === lastSentReplayPresentationRef.current) return;
+    lastSentReplayPresentationRef.current = serialized;
+    void liveRelayRef.current?.updatePresentation(presentation).catch((error) => {
+      setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV replay presentation.');
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isReplayAiring) return;
+    const heartbeat = window.setInterval(() => {
+      void liveRelayRef.current?.updatePresentation(replayPresentationRef.current).catch((error) => {
+        setCameraError(error instanceof Error ? error.message : 'Unable to refresh replay presentation state.');
+      });
+    }, 5_000);
+    return () => window.clearInterval(heartbeat);
+  }, [isReplayAiring]);
+
+  useEffect(() => {
+    const isEligibleLiveSource =
+      canUseInstantReplay &&
+      replayCaptureSupported &&
+      broadcastConfig.streamStatus === 'LIVE' &&
+      Boolean(activePreviewStream?.getVideoTracks().some((track) => track.readyState === 'live'));
+    if (!isEligibleLiveSource || !activePreviewStream) {
+      replayRecorderRef.current?.stop();
+      replayRecorderRef.current = null;
+      setReplayAvailableMs(0);
+      if (canUseInstantReplay && broadcastConfig.streamStatus === 'LIVE' && !replayCaptureSupported) {
+        setReplayBufferError('Instant replay is unavailable in this browser.');
+      }
+      return;
+    }
+
+    setReplayBufferError(null);
+    const recorder = new RollingReplayRecorder(
+      () => replayMetadataGetterRef.current(),
+      (availableMs) => setReplayAvailableMs(availableMs),
+      setReplayBufferError
+    );
+    replayRecorderRef.current = recorder;
+    if (!recorder.start(activePreviewStream)) {
+      replayRecorderRef.current = null;
+    }
+    return () => {
+      recorder.stop();
+      if (replayRecorderRef.current === recorder) replayRecorderRef.current = null;
+    };
+  }, [
+    activePreviewStream,
+    broadcastConfig.streamStatus,
+    canUseInstantReplay,
+    replayCaptureSupported
+  ]);
+
+  useEffect(() => {
+    if (!replayClip) {
+      setReplayClipUrl('');
+      setReplayVideoReady(false);
+      return;
+    }
+    const url = URL.createObjectURL(replayClip.blob);
+    setReplayClipUrl(url);
+    setReplayVideoReady(false);
+    return () => URL.revokeObjectURL(url);
+  }, [replayClip]);
+
+  useEffect(() => {
+    const video = replayVideoRef.current;
+    if (!video || !replayClipUrl) return;
+    video.pause();
+    video.src = replayClipUrl;
+    video.load();
+  }, [replayClipUrl]);
+
+  const handleCaptureReplay = useCallback(() => {
+    if (replayCaptureLockRef.current || !replayRecorderRef.current) return;
+    replayCaptureLockRef.current = true;
+    setReplayCapturePending(true);
+    try {
+      const clip = replayRecorderRef.current.capture(30_000);
+      if (!clip) {
+        setReplayBufferError('No replay footage is available yet.');
+        return;
+      }
+      setReplayClip(clip);
+      setReplayClipSavedId(null);
+      setReplayStartMs(clip.selectedStartMs);
+      setReplayEndMs(clip.selectedEndMs);
+      setReplaySpeed(1);
+      setReplayPreviewPlaying(false);
+    } finally {
+      window.setTimeout(() => {
+        replayCaptureLockRef.current = false;
+        setReplayCapturePending(false);
+      }, 700);
+    }
+  }, []);
+
+  const handleReturnToLive = useCallback(() => {
+    replayVideoRef.current?.pause();
+    const outgoing = replayOutputStreamRef.current;
+    replayOutputStreamRef.current = null;
+    outgoing?.getTracks().forEach((track) => track.stop());
+    setReplayOutputStream(null);
+    setIsReplayAiring(false);
+    setReplayPreviewPlaying(false);
+    publishReplayPresentation({ mode: 'LIVE', speed: 1, metadata: null });
+    if (activePreviewStream && liveRelayRef.current) {
+      void liveRelayRef.current.updateStream(activePreviewStream).catch((error) => {
+        setCameraError(error instanceof Error ? error.message : 'Unable to restore the live camera feed.');
+      });
+    }
+  }, [activePreviewStream, publishReplayPresentation]);
+
+  const handleAirReplay = useCallback(async () => {
+    const video = replayVideoRef.current as (HTMLVideoElement & {
+      captureStream?: () => MediaStream;
+      mozCaptureStream?: () => MediaStream;
+    }) | null;
+    if (!video || !replayClip || !replayVideoReady) return;
+    const captureStream = video.captureStream ?? video.mozCaptureStream;
+    if (!captureStream) {
+      setReplayBufferError('Replay broadcasting is unavailable in this browser.');
+      return;
+    }
+    try {
+      video.pause();
+      video.playbackRate = replaySpeed;
+      video.currentTime = replayStartMs / 1000;
+      const output = captureStream.call(video);
+      if (!output.getVideoTracks().some((track) => track.readyState === 'live')) {
+        throw new Error('The browser did not provide a playable replay video track.');
+      }
+      replayOutputStreamRef.current?.getTracks().forEach((track) => track.stop());
+      replayOutputStreamRef.current = output;
+      setReplayOutputStream(output);
+      setIsReplayAiring(true);
+      setReplayPreviewPlaying(true);
+      const metadata = getReplayMetadataAt(replayClip, replayStartMs);
+      publishReplayPresentation({ mode: 'REPLAY', speed: replaySpeed, metadata });
+      await video.play();
+      if (liveRelayRef.current) await liveRelayRef.current.updateStream(output);
+    } catch (error) {
+      handleReturnToLive();
+      setReplayBufferError(error instanceof Error ? error.message : 'Unable to air the selected replay.');
+    }
+  }, [
+    handleReturnToLive,
+    publishReplayPresentation,
+    replayClip,
+    replaySpeed,
+    replayStartMs,
+    replayVideoReady
+  ]);
+
+  const handleReplayTimeUpdate = useCallback(() => {
+    const video = replayVideoRef.current;
+    if (!video || !replayClip) return;
+    const currentOffsetMs = video.currentTime * 1000;
+    if (currentOffsetMs < replayStartMs) {
+      video.currentTime = replayStartMs / 1000;
+      return;
+    }
+    if (currentOffsetMs >= replayEndMs) {
+      video.pause();
+      setReplayPreviewPlaying(false);
+      if (isReplayAiring) handleReturnToLive();
+      return;
+    }
+    if (isReplayAiring) {
+      const metadata = getReplayMetadataAt(replayClip, currentOffsetMs);
+      publishReplayPresentation({ mode: 'REPLAY', speed: replaySpeed, metadata });
+    }
+  }, [
+    handleReturnToLive,
+    isReplayAiring,
+    publishReplayPresentation,
+    replayClip,
+    replayEndMs,
+    replaySpeed,
+    replayStartMs
+  ]);
+  const refreshSavedHighlights = useCallback(async () => {
+    if (!currentUser?.id || !currentUser.email) {
+      setSavedHighlights([]);
+      return;
+    }
+    try {
+      setSavedHighlights(await listLocalHighlights(currentUser.id));
+      setReplayStorageError(null);
+    } catch (error) {
+      setReplayStorageError(error instanceof Error ? error.message : 'Unable to load local highlights.');
+    }
+  }, [currentUser?.email, currentUser?.id]);
+
+  useEffect(() => {
+    void refreshSavedHighlights();
+  }, [refreshSavedHighlights]);
+
+  useEffect(() => {
+    const video = replayVideoRef.current;
+    if (video) video.playbackRate = replaySpeed;
+    if (isReplayAiring && replayClip) {
+      publishReplayPresentation({
+        mode: 'REPLAY',
+        speed: replaySpeed,
+        metadata: getReplayMetadataAt(replayClip, video?.currentTime ? video.currentTime * 1000 : replayStartMs)
+      });
+    }
+  }, [isReplayAiring, publishReplayPresentation, replayClip, replaySpeed, replayStartMs]);
+
+  const handleSaveReplayClip = useCallback(async () => {
+    if (!replayClip || !currentUser?.id || !currentUser.email) return;
+    try {
+      const saved = await saveLocalHighlight(replayClip, currentUser.id, replaySpeed);
+      setReplayClipSavedId(saved.id);
+      await refreshSavedHighlights();
+    } catch (error) {
+      setReplayStorageError(error instanceof Error ? error.message : 'Unable to save this highlight locally.');
+    }
+  }, [currentUser?.email, currentUser?.id, refreshSavedHighlights, replayClip, replaySpeed]);
+
+  const handleOpenSavedHighlight = useCallback((highlight: SavedLocalHighlight) => {
+    const clip: ReplayClip = {
+      id: highlight.id,
+      blob: highlight.blob,
+      mimeType: highlight.mimeType,
+      capturedAt: highlight.capturedAt,
+      durationMs: highlight.durationMs,
+      selectedStartMs: highlight.selectedStartMs,
+      selectedEndMs: highlight.selectedEndMs,
+      initialMetadata: highlight.initialMetadata,
+      snapshots: highlight.snapshots
+    };
+    setReplayClip(clip);
+    setReplayClipSavedId(highlight.id);
+    setReplayStartMs(highlight.selectedStartMs);
+    setReplayEndMs(highlight.selectedEndMs);
+    setReplaySpeed(highlight.playbackSpeed);
+    setReplayPreviewPlaying(false);
+  }, []);
+
+  const handleExportSavedHighlight = useCallback((highlight: SavedLocalHighlight) => {
+    const url = URL.createObjectURL(highlight.blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${highlight.title.replace(/[^\w.-]+/g, '-')}.${highlight.mimeType.includes('mp4') ? 'mp4' : 'webm'}`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }, []);
+
+  const handleRenameSavedHighlight = useCallback(async (highlight: SavedLocalHighlight) => {
+    const title = window.prompt('Name this highlight', highlight.title);
+    if (!title?.trim() || !currentUser?.id || !currentUser.email) return;
+    try {
+      await renameLocalHighlight(currentUser.id, highlight.id, title);
+      await refreshSavedHighlights();
+    } catch (error) {
+      setReplayStorageError(error instanceof Error ? error.message : 'Unable to rename this highlight.');
+    }
+  }, [currentUser?.email, currentUser?.id, refreshSavedHighlights]);
+
+  const handleDeleteSavedHighlight = useCallback(async (highlight: SavedLocalHighlight) => {
+    if (!currentUser?.id || !currentUser.email || !window.confirm(`Permanently delete "${highlight.title}" from this device?`)) return;
+    try {
+      await deleteLocalHighlight(currentUser.id, highlight.id);
+      await refreshSavedHighlights();
+    } catch (error) {
+      setReplayStorageError(error instanceof Error ? error.message : 'Unable to delete this highlight.');
+    }
+  }, [currentUser?.email, currentUser?.id, refreshSavedHighlights]);
+
+  useEffect(() => () => {
+    replayOutputStreamRef.current?.getTracks().forEach((track) => track.stop());
+    replayOutputStreamRef.current = null;
+  }, []);
   const connectedFeedCount = mappedConnectedCameraIds.length;
   const usbAndCaptureSources = useMemo(
     () => broadcastConfig.cameraList.filter((camera) => camera.type === 'USB' || camera.type === 'OBS'),
@@ -504,16 +884,6 @@ export default function Tournament() {
           ? bracketRounds[bracketRounds.length - 1]?.matches ?? []
           : [],
     [bracketRounds, currentTournament?.status, remainingMatches]
-  );
-  const broadcastChannelAccessKey = getBroadcastChannelAccessKey(currentUser);
-  const allowedBroadcastChannels = useMemo(
-    () => {
-      const user = getCurrentUser();
-      return getBroadcastChannelAccessKey(user) === broadcastChannelAccessKey
-        ? getAllowedBroadcastChannelsForUser(user)
-        : [];
-    },
-    [broadcastChannelAccessKey]
   );
   const channelNamingConventionHelp = useMemo(() => getChannelNamingConventionHelp(), []);
   useEffect(() => {
@@ -721,10 +1091,6 @@ export default function Tournament() {
     workflowTab
   ]);
 
-  const selectedBroadcastChannel =
-    allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
-    allowedBroadcastChannels[0] ??
-    null;
   const activeCameraTable =
     selectedCameraSource && broadcastConfig.cameraTableMap
       ? broadcastConfig.cameraTableMap[selectedCameraSource.id] ?? null
@@ -829,15 +1195,18 @@ export default function Tournament() {
 
   useEffect(() => {
     const activeChannelId = selectedBroadcastChannel?.id ?? '';
+    const outgoingStream = isReplayAiring && replayOutputStream
+      ? replayOutputStream
+      : activePreviewStream;
     const hasLiveVideoTrack = Boolean(
-      activePreviewStream?.getVideoTracks().some((track) => track.readyState === 'live')
+      outgoingStream?.getVideoTracks().some((track) => track.readyState === 'live')
     );
     const shouldRelayLiveFeed =
       broadcastConfig.streamStatus === 'LIVE' &&
       activeChannelId.length > 0 &&
       hasLiveVideoTrack;
 
-    if (!shouldRelayLiveFeed || !activePreviewStream) {
+    if (!shouldRelayLiveFeed || !outgoingStream) {
       if (liveRelayRef.current) {
         void liveRelayRef.current.stop();
         liveRelayRef.current = null;
@@ -849,7 +1218,9 @@ export default function Tournament() {
     let cancelled = false;
 
     if (liveRelayRef.current?.channelId === activeChannelId) {
-      void liveRelayRef.current.updateStream(activePreviewStream);
+      void liveRelayRef.current.updateStream(outgoingStream).catch((error) => {
+        setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV media source.');
+      });
       broadcastHostSession.relay = liveRelayRef.current;
       return;
     }
@@ -861,7 +1232,7 @@ export default function Tournament() {
           liveRelayRef.current = null;
           broadcastHostSession.relay = null;
         }
-        const relay = await createHostChannelRelay(activeChannelId, activePreviewStream, (message) => {
+        const relay = await createHostChannelRelay(activeChannelId, outgoingStream, (message) => {
           setCameraError(message);
         });
         if (cancelled) {
@@ -870,6 +1241,7 @@ export default function Tournament() {
         }
         liveRelayRef.current = relay;
         broadcastHostSession.relay = relay;
+        await relay.updatePresentation(replayPresentationRef.current);
       } catch (error) {
         if (!cancelled) {
           setCameraError(error instanceof Error ? error.message : 'Unable to relay live stream to TDTV viewers.');
@@ -880,7 +1252,13 @@ export default function Tournament() {
     return () => {
       cancelled = true;
     };
-  }, [activePreviewStream, broadcastConfig.streamStatus, selectedBroadcastChannel?.id]);
+  }, [
+    activePreviewStream,
+    broadcastConfig.streamStatus,
+    isReplayAiring,
+    replayOutputStream,
+    selectedBroadcastChannel?.id
+  ]);
 
   const previewSelectedSource = useCallback(async () => {
     if (cameraInputMode === 'QR' || !selectedCameraSource) return;
@@ -2617,6 +2995,14 @@ export default function Tournament() {
   };
 
   const handleStandbyBroadcast = async () => {
+    if (replayClip && !replayClipSavedId && !window.confirm('This captured replay has not been saved. End the broadcast and discard it?')) {
+      return;
+    }
+    if (isReplayAiring) handleReturnToLive();
+    if (replayClip && !replayClipSavedId) {
+      setReplayClip(null);
+      setReplayClipSavedId(null);
+    }
     const publication = currentTournament?.id
       ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
       : null;
@@ -2640,6 +3026,14 @@ export default function Tournament() {
   };
 
   const handleEndOrCancelBroadcast = async () => {
+    if (replayClip && !replayClipSavedId && !window.confirm('This captured replay has not been saved. End the broadcast and discard it?')) {
+      return;
+    }
+    if (isReplayAiring) handleReturnToLive();
+    if (replayClip && !replayClipSavedId) {
+      setReplayClip(null);
+      setReplayClipSavedId(null);
+    }
     const publication = currentTournament?.id
       ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
       : null;
@@ -3767,6 +4161,228 @@ export default function Tournament() {
                           {isTournamentReadOnly ? 'End stream' : 'Return to standby'}
                         </button>
                       </div>
+
+                      <section className="instant-replay-panel" aria-label="Instant replay and highlights">
+                        <div className="instant-replay-heading">
+                          <div>
+                            <strong>Instant Replay</strong>
+                            <p>
+                              {canUseInstantReplay
+                                ? broadcastConfig.streamStatus !== 'LIVE'
+                                  ? 'Go live to initialize the rolling replay buffer.'
+                                  : replayBufferError
+                                    ? replayBufferError
+                                    : `Buffer ${replayAvailableMs >= 30_000 ? 'ready' : 'initializing'} · ${Math.floor(replayAvailableMs / 1000)}s / 30s`
+                                : 'Instant replay and highlight capture require Pro+ or Venue access.'}
+                            </p>
+                          </div>
+                          {isReplayAiring && <span className="replay-airing-label">INSTANT REPLAY ON AIR</span>}
+                        </div>
+                        <div className="camera-route-row replay-capture-row">
+                          <button
+                            type="button"
+                            className="primary-action replay-capture-button"
+                            onClick={handleCaptureReplay}
+                            disabled={
+                              !canUseInstantReplay ||
+                              !replayCaptureSupported ||
+                              replayAvailableMs <= 0 ||
+                              replayCapturePending ||
+                              broadcastConfig.streamStatus !== 'LIVE'
+                            }
+                          >
+                            <RotateCcw size={17} aria-hidden="true" />
+                            {replayCapturePending ? 'Capturing…' : 'Capture Instant Replay'}
+                          </button>
+                          {isReplayAiring && (
+                            <button type="button" className="secondary-action" onClick={handleReturnToLive}>
+                              Return to Live
+                            </button>
+                          )}
+                        </div>
+
+                        {replayClip && (
+                          <div className="replay-editor">
+                            <div className="replay-video-shell">
+                              <video
+                                ref={replayVideoRef}
+                                src={replayClipUrl || undefined}
+                                controls
+                                playsInline
+                                onLoadedMetadata={(event) => {
+                                  const video = event.currentTarget;
+                                  video.currentTime = replayStartMs / 1000;
+                                  video.playbackRate = replaySpeed;
+                                  setReplayVideoReady(true);
+                                }}
+                                onTimeUpdate={handleReplayTimeUpdate}
+                                onPlay={() => setReplayPreviewPlaying(true)}
+                                onPause={() => setReplayPreviewPlaying(false)}
+                                onEnded={() => {
+                                  setReplayPreviewPlaying(false);
+                                  if (isReplayAiring) handleReturnToLive();
+                                }}
+                                aria-label="Captured instant replay preview"
+                              />
+                            </div>
+                            <div className="replay-meta-row">
+                              <span>Captured {new Date(replayClip.capturedAt).toLocaleTimeString()}</span>
+                              <span>{replayClip.initialMetadata?.tournamentName ?? 'Tournament'}</span>
+                              {replayClip.initialMetadata?.matchId && <span>Match {replayClip.initialMetadata.matchId.slice(0, 8)}</span>}
+                              {replayClip.initialMetadata?.players.map((player) => player.name).filter(Boolean).join(' vs ') && (
+                                <span>
+                                  {replayClip.initialMetadata.players.map((player) => `${player.name} ${player.score}`).join(' – ')}
+                                </span>
+                              )}
+                              <span>
+                                {(Math.max(0, replayEndMs - replayStartMs) / 1000).toFixed(1)}s clip · {replaySpeed}× ·
+                                {' '}{(Math.max(0, replayEndMs - replayStartMs) / 1000 / replaySpeed).toFixed(1)}s on air
+                              </span>
+                            </div>
+                            <div className="replay-presets" aria-label="Replay duration presets">
+                              {[5, 10, 15, 30].map((seconds) => (
+                                <button
+                                  type="button"
+                                  key={seconds}
+                                  className="secondary-action"
+                                  disabled={!replayClip}
+                                  onClick={() => {
+                                    const nextEnd = replayClip.durationMs;
+                                    setReplayEndMs(nextEnd);
+                                    setReplayStartMs(Math.max(0, nextEnd - seconds * 1000));
+                                    if (replayVideoRef.current) replayVideoRef.current.currentTime = Math.max(0, nextEnd - seconds * 1000) / 1000;
+                                  }}
+                                >
+                                  {seconds}s
+                                </button>
+                              ))}
+                            </div>
+                            <label className="replay-trim-control">
+                              <span>Trim beginning</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={Math.max(0, replayEndMs - 1_000)}
+                                step={100}
+                                value={replayStartMs}
+                                onChange={(event) => setReplayStartMs(Number(event.target.value))}
+                              />
+                            </label>
+                            <label className="replay-trim-control">
+                              <span>Trim end</span>
+                              <input
+                                type="range"
+                                min={Math.min(replayClip.durationMs, replayStartMs + 1_000)}
+                                max={replayClip.durationMs}
+                                step={100}
+                                value={replayEndMs}
+                                onChange={(event) => setReplayEndMs(Number(event.target.value))}
+                              />
+                            </label>
+                            <div className="replay-editor-actions">
+                              <button
+                                type="button"
+                                className="secondary-action"
+                                onClick={() => {
+                                  const video = replayVideoRef.current;
+                                  if (!video) return;
+                                  if (video.paused) void video.play().catch((error) => setReplayBufferError(error.message));
+                                  else video.pause();
+                                }}
+                                disabled={!replayVideoReady}
+                              >
+                                {replayPreviewPlaying ? <Pause size={15} /> : <Play size={15} />}
+                                {replayPreviewPlaying ? 'Pause' : 'Play'}
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary-action"
+                                onClick={() => {
+                                  const video = replayVideoRef.current;
+                                  if (!video) return;
+                                  video.currentTime = replayStartMs / 1000;
+                                  void video.play().catch((error) => setReplayBufferError(error.message));
+                                }}
+                                disabled={!replayVideoReady}
+                              >
+                                <RotateCcw size={15} /> Restart
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary-action"
+                                onClick={() => setReplaySpeed((speed) => speed === 1 ? 0.5 : 1)}
+                              >
+                                {replaySpeed === 1 ? '0.5× Slow motion' : 'Normal speed'}
+                              </button>
+                              <button
+                                type="button"
+                                className="primary-action"
+                                onClick={() => void handleAirReplay()}
+                                disabled={
+                                  !replayVideoReady ||
+                                  !canUseInstantReplay ||
+                                  broadcastConfig.streamStatus !== 'LIVE' ||
+                                  !selectedBroadcastChannel
+                                }
+                              >
+                                <Radio size={15} /> Air Replay
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary-action"
+                                onClick={() => void handleSaveReplayClip()}
+                                disabled={!canUseInstantReplay || !currentUser?.id || !currentUser?.email || Boolean(replayClipSavedId)}
+                              >
+                                {replayClipSavedId ? 'Clip Saved' : 'Save Clip'}
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary-action"
+                                onClick={() => {
+                                  if (replayClip && !replayClipSavedId && !window.confirm('Discard this unsaved replay capture?')) return;
+                                  if (isReplayAiring) handleReturnToLive();
+                                  setReplayClip(null);
+                                  setReplayClipSavedId(null);
+                                  setReplayClipUrl('');
+                                }}
+                              >
+                                Discard
+                              </button>
+                            </div>
+                            <p className="replay-small-note">
+                              Airing switches the existing viewer feed. Preview and on-air trims do not rewrite the saved source file; Save Clip keeps the full captured segment in this browser.
+                            </p>
+                          </div>
+                        )}
+                        {replayStorageError && <p className="camera-status-error">{replayStorageError}</p>}
+                        {currentUser?.id && currentUser.email && (
+                          <div className="local-highlights">
+                            <strong>Local Highlights <span>({savedHighlights.length})</span></strong>
+                            {savedHighlights.length === 0 ? (
+                              <p className="replay-small-note">Saved clips remain on this device. Browser storage may be cleared by device or browser settings.</p>
+                            ) : (
+                              <div className="local-highlight-list">
+                                {savedHighlights.map((highlight) => (
+                                  <div className="local-highlight-row" key={highlight.id}>
+                                    <div>
+                                      <strong>{highlight.title}</strong>
+                                      <span>
+                                        {highlight.tournamentName} · {(highlight.durationMs / 1000).toFixed(1)}s · {(highlight.blob.size / (1024 * 1024)).toFixed(1)} MB
+                                      </span>
+                                    </div>
+                                    <div className="replay-editor-actions">
+                                      <button type="button" className="secondary-action" onClick={() => handleOpenSavedHighlight(highlight)}>Preview</button>
+                                      <button type="button" className="secondary-action" onClick={() => void handleRenameSavedHighlight(highlight)}>Rename</button>
+                                      <button type="button" className="secondary-action" onClick={() => handleExportSavedHighlight(highlight)}>Export</button>
+                                      <button type="button" className="secondary-action" onClick={() => void handleDeleteSavedHighlight(highlight)}>Delete</button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </section>
                     </article>
                   </div>
 

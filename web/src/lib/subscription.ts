@@ -90,6 +90,10 @@ const ENTITLEMENT_CATALOG = {
   'broadcast.multi_camera': { name: 'Multi-camera support', minTier: 'PRO_PLUS' },
   'broadcast.camera_table_assignment': { name: 'Camera-to-table assignment', minTier: 'PRO_PLUS' },
   'broadcast.featured_table_switching': { name: 'Featured Table program switching', minTier: 'PRO_PLUS' },
+  'broadcast.instant_replay': { name: 'Instant replay capture, trimming, and airing', minTier: 'PRO_PLUS' },
+  'broadcast.replay_slow_motion': { name: 'Instant replay slow motion', minTier: 'PRO_PLUS' },
+  'broadcast.highlights.local': { name: 'Local highlight management', minTier: 'PRO_PLUS' },
+  'broadcast.highlight_reels.local': { name: 'Local highlight reel export', minTier: 'PRO_PLUS' },
   'broadcast.venue_network': { name: 'Venue-level broadcast and network capability', minTier: 'VENUE' },
   'venue.advertising': { name: 'Venue advertising', minTier: 'VENUE' },
   'account.standard': {
