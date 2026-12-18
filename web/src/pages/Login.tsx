@@ -48,11 +48,11 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
 
     try {
       if (mode === 'sign-in') {
-        const user = await signInWithEmail(email, password);
+        const user = await signInWithEmail(email, password, portalTarget === 'directors');
         setSignedIn(true);
         if (portalTarget === 'directors' && !canAccessDirectorPortal(user)) {
           throw new Error(
-            'Your account signed in, but it does not have an active TD or venue administrator role. Contact an administrator to finish setting up your account.'
+            'Your account does not currently have active director access.'
           );
         }
         if (

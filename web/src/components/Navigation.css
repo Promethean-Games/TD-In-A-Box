@@ -148,3 +148,8 @@
     font-size: 1rem;
   }
 }
+.global-nav__links a.global-nav__upgrade {
+  color: #f5c451;
+  font-weight: 800;
+}
+.global-nav__links a.global-nav__upgrade:hover { color: #ffd875; }

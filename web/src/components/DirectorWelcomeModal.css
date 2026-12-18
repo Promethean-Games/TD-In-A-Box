@@ -1,0 +1,49 @@
+.director-welcome {
+  width: min(94vw, 600px);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 2rem;
+  border: 1px solid #88713b;
+  border-radius: 20px;
+  color: #fff;
+  background: #111922;
+}
+.director-welcome::backdrop { background: rgba(0, 0, 0, .75); }
+.director-welcome__close {
+  float: right;
+  min-width: 44px;
+  min-height: 44px;
+  color: #fff;
+  background: transparent;
+  border: 1px solid #687482;
+  border-radius: 8px;
+  font-size: 1.5rem;
+}
+.director-welcome__offer { padding: 1rem; border-radius: 12px; background: #302813; }
+.director-welcome__offer ul { padding-left: 1.5rem; line-height: 1.7; }
+.director-welcome__actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+.director-welcome__actions button, .director-gold-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: .65rem 1rem;
+  border: 1px solid #b5b5b5;
+  border-radius: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.director-welcome__actions button { color: #fff; background: transparent; }
+.director-gold-button { color: #171717; background: #f5c451; border-color: #f5c451; text-decoration: none; }
+.director-gold-button:hover { background: #ffd875; }
+.premium-feature-offer {
+  min-height: 44px;
+  padding: .5rem .75rem;
+  border: 1px solid #f5c451;
+  border-radius: 8px;
+  color: #f5c451;
+  background: transparent;
+  font-weight: 700;
+  cursor: pointer;
+}
+.premium-feature-offer:hover { color: #ffd875; border-color: #ffd875; }

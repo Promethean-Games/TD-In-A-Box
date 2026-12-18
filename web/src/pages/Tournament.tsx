@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Link, useParams } from 'react-router-dom';
+import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
   type BroadcastStatus,
@@ -4270,6 +4271,10 @@ export default function Tournament() {
                             </p>
                           </div>
                           {isReplayAiring && <span className="replay-airing-label">INSTANT REPLAY ON AIR</span>}
+                          {!canUseInstantReplay && (
+                            <PremiumFeatureOffer title="Instant Replay"
+                              description="Capture and replay the moments that matter during your live broadcasts." />
+                          )}
                         </div>
                         <div className="camera-route-row replay-capture-row">
                           <button

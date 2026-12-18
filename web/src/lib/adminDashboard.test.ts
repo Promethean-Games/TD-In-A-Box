@@ -20,7 +20,10 @@ describe('admin audit exports', () => {
 
     const csv = exportAuditEventsCsv([event]);
 
-    expect(csv).toContain('"occurred_at","actor_id","event_category"');
+    expect(csv.split('\r\n')[0]).toBe(
+      '"occurred_at","request_id","actor_id","event_category","action","entity_type","entity_id","outcome","reason","previous_values","new_values"'
+    );
+    expect(csv).toContain('"2026-12-18T12:00:00.000Z","request-fixture-001","admin-1","moderation"');
     expect(csv).toContain('"Copyright complaint: ""reported clip"""');
     expect(csv).toContain('"{""status"":""LIVE""}"');
   });

@@ -63,6 +63,9 @@ export default function Navigation() {
           {hasPermission(currentUser, 'platform.manage_users') && !isPlatformAdmin && (
             <Link className={isActive(['/admin'])} aria-current={isActive(['/admin']) ? 'page' : undefined} to="/admin">Admin Console</Link>
           )}
+          {isSignedIn && currentUser.role !== 'PLATFORM_ADMIN' && currentUser.tier === 'BASIC' && (
+            <Link className="global-nav__upgrade" to="/account?section=billing">Upgrade to Pro+</Link>
+          )}
           <Link
             className={isActive([isSignedIn ? '/account' : '/login'])}
             aria-current={isActive([isSignedIn ? '/account' : '/login']) ? 'page' : undefined}

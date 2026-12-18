@@ -1,6 +1,7 @@
 import { authenticatedUser, database, handleError, HttpError, methodCheck, required, response, stripe, stripeLivemode } from './billing-http.ts';
 import type { Environment, Fetch } from './billing-http.ts';
 import { customerByUser } from './reconciliation.ts';
+import { verifiedOffer } from './pricing.ts';
 
 type Attempt = { attempt_id: string; tier: string; created_at: string; stripe_session_id: string | null };
 type StripeCustomer = { id: string; livemode: boolean };
@@ -21,7 +22,12 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
       try { payload = await request.json(); } catch { throw new HttpError(400, 'Invalid request.'); }
       if (!payload || typeof payload !== 'object' || !('tier' in payload)
         || (payload.tier !== 'PRO_PLUS' && payload.tier !== 'VENUE')) throw new HttpError(400, 'Invalid subscription tier.');
-      const price = required(env, payload.tier === 'PRO_PLUS' ? 'STRIPE_PRO_PLUS_PRICE_ID' : 'STRIPE_VENUE_PRICE_ID');
+      if (!('offerFingerprint' in payload) || typeof payload.offerFingerprint !== 'string'
+        || !/^[0-9a-f]{64}$/.test(payload.offerFingerprint)) throw new HttpError(400, 'A verified offer is required.');
+      const { priceId: price, offer } = await verifiedOffer(env, fetcher, payload.tier);
+      if (offer.fingerprint !== payload.offerFingerprint) {
+        throw new HttpError(409, 'The subscription offer changed. Refresh pricing before continuing.');
+      }
       const livemode = stripeLivemode(env);
       const reservations = await database<Attempt[]>(env, fetcher, 'rpc/stripe_reserve_checkout', {
         method: 'POST', body: JSON.stringify({ p_user_id: user.id, p_tier: payload.tier })
@@ -65,6 +71,11 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
         }
         if (previous.status === 'open' && attempt.tier === payload.tier
           && previous.url && new URL(previous.url).protocol === 'https:') {
+          const items = await stripe<{ data: Array<{ price: { id: string }; quantity: number }>; has_more: boolean }>(
+            env, fetcher, `checkout/sessions/${encodeURIComponent(previous.id)}/line_items?limit=2`);
+          if (items.has_more || items.data?.length !== 1 || items.data[0].price?.id !== price || items.data[0].quantity !== 1) {
+            throw new HttpError(409, 'Existing checkout price changed. Contact support before continuing.');
+          }
           return response(200, { url: previous.url });
         }
         if (previous.status === 'open' && attempt.tier !== payload.tier) {

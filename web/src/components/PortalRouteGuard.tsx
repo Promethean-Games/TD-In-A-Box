@@ -5,6 +5,7 @@ import {
   getAuthenticatedAppUser,
   hasTrustedPlatformAdminSession,
   isAuthorizedPlatformAdminEmail,
+  provisionDirector,
   subscribeToAuthChanges,
   type AppUser
 } from '@/lib/auth';
@@ -62,18 +63,26 @@ export default function PortalRouteGuard({ portal }: { portal: ProtectedPortal }
       setState({ status: 'allowed' });
     };
 
-    const initialRequest = ++request;
-    void getAuthenticatedAppUser()
-      .then((user) => accept(user, initialRequest))
-      .catch((error: unknown) => {
+    const verify = (currentRequest: number) => {
+      void getAuthenticatedAppUser()
+        .then(async (user) => {
+          if (portal === 'directors' && user?.role === 'TD') {
+            user = await provisionDirector(false);
+          }
+          return accept(user, currentRequest);
+        })
+        .catch((error: unknown) => {
         console.error(`Unable to verify ${portal} portal access.`, error);
-        if (active && initialRequest === request) {
+        if (active && currentRequest === request) {
           setState({ status: 'denied', message: 'Unable to verify your account. Please try again.' });
         }
       });
+    };
 
-    const unsubscribe = subscribeToAuthChanges((user) => {
-      void accept(user, ++request);
+    verify(++request);
+    const unsubscribe = subscribeToAuthChanges(() => {
+      const currentRequest = ++request;
+      window.setTimeout(() => verify(currentRequest), 0);
     });
     return () => {
       active = false;

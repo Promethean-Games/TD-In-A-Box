@@ -7,6 +7,7 @@ import {
   getUserRoleLabel,
   getUserTierLabel,
   hasInternalAccess,
+  getAuthenticatedAppUser,
   signOutCurrentUser,
   updateCurrentUserProfile
 } from '@/lib/auth';
@@ -20,38 +21,9 @@ import {
   submitVenueChannelChangeRequest,
   updateVenueChannelSettings
 } from '@/lib/channel';
-import { getTierPriceShortLabel, type SubscriptionTier } from '@/lib/subscription';
+import { loadBillingPricing, openBilling, reconcileBilling, type BillingPricing } from '@/lib/billing';
+import PlanComparison from '@/components/PlanComparison';
 import './AccountPage.css';
-
-const SUBSCRIPTION_OPTIONS: { tier: SubscriptionTier; name: string; price: string; detail: string }[] = [
-  { tier: 'BASIC', name: 'Basic', price: getTierPriceShortLabel('BASIC'), detail: 'Core tournament workflow for individual testing.' },
-  { tier: 'PRO', name: 'Pro', price: getTierPriceShortLabel('PRO'), detail: 'Broadcast basics, templates, and expanded tournament tools.' },
-  { tier: 'PRO_PLUS', name: 'Pro+', price: getTierPriceShortLabel('PRO_PLUS'), detail: 'TDTV channel access, advanced broadcast tools, and branding.' },
-  { tier: 'VENUE', name: 'Venue', price: getTierPriceShortLabel('VENUE'), detail: 'Venue-level channel, device, and broadcast controls.' }
-];
-
-const BROADCAST_BILLING_OPTIONS = [
-  {
-    tier: 'PRO' as const,
-    name: 'Pro',
-    price: getTierPriceShortLabel('PRO'),
-    kicker: 'In-room production',
-    detail: 'Built for local stream control inside the venue.',
-    emphasis: 'Good for operators who want overlays, camera pairing, and broadcast tools without TDTV distribution.',
-    features: ['Broadcast overlays', 'USB + QR camera workflows', 'Tournament templates', 'Tournament history', 'TD profile tools'],
-    footnote: 'TDTV / TV Guide placement is not included on Pro.'
-  },
-  {
-    tier: 'PRO_PLUS' as const,
-    name: 'Pro+',
-    price: getTierPriceShortLabel('PRO_PLUS'),
-    kicker: 'TDTV-ready coverage',
-    detail: 'Built for public-facing streams and the stronger upsell path.',
-    emphasis: 'Use this tier when you want the tournament on TV, on the guide, and packaged with stronger broadcast controls.',
-    features: ['Everything in Pro', 'TDTV / TV Guide placement', 'TD channel access', 'Network / Wi-Fi camera support', 'Advanced branding + sponsor tools'],
-    footnote: 'Recommended when players expect a public-facing broadcast presence.'
-  }
-] as const;
 
 export default function AccountPage() {
   const navigate = useNavigate();
@@ -60,6 +32,9 @@ export default function AccountPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [billingBusy, setBillingBusy] = useState(false);
+  const [pricing, setPricing] = useState<BillingPricing | null>(null);
+  const [pricingError, setPricingError] = useState<string | null>(null);
   const [, setRefreshKey] = useState(0);
   const [profileNameDraft, setProfileNameDraft] = useState(user.name);
   const [profileEmailDraft, setProfileEmailDraft] = useState(user.email);
@@ -104,6 +79,46 @@ export default function AccountPage() {
     setProfileNameDraft(user.name);
     setProfileEmailDraft(user.email);
   }, [user.name, user.email]);
+
+  useEffect(() => {
+    if (currentSection !== 'billing' || isPlatformAdmin) return;
+    let active = true;
+    setPricing(null);
+    setPricingError(null);
+    void loadBillingPricing().then((result) => { if (active) setPricing(result); })
+      .catch((loadError: unknown) => {
+        if (active) setPricingError(loadError instanceof Error ? loadError.message : 'Verified pricing is unavailable.');
+      });
+    return () => { active = false; };
+  }, [currentSection, isPlatformAdmin]);
+
+  useEffect(() => {
+    if (searchParams.get('checkout') !== 'success') return;
+    let active = true;
+    setBillingBusy(true);
+    void reconcileBilling().then(() => getAuthenticatedAppUser()).then(() => {
+      if (active) {
+        setNotice('Billing status refreshed. Your plan reflects the verified subscription.');
+        setRefreshKey((value) => value + 1);
+      }
+    }).catch((billingError: unknown) => {
+      if (active) setError(billingError instanceof Error ? billingError.message : 'Unable to refresh billing status.');
+    }).finally(() => { if (active) setBillingBusy(false); });
+    return () => { active = false; };
+  }, [searchParams]);
+
+  const handleBilling = async (tier?: 'PRO_PLUS' | 'VENUE') => {
+    setBillingBusy(true);
+    setError(null);
+    try {
+      const offer = pricing?.offers.find((entry) => entry.tier === tier);
+      if (tier && (!pricing?.checkoutEnabled || !offer)) throw new Error('Verified checkout pricing is unavailable.');
+      await openBilling(tier ? 'create-checkout-session' : 'create-customer-portal-session', offer);
+    } catch (billingError) {
+      setError(billingError instanceof Error ? billingError.message : 'Billing is unavailable.');
+      setBillingBusy(false);
+    }
+  };
 
   const handleSignOut = async () => {
     setError(null);
@@ -286,97 +301,8 @@ export default function AccountPage() {
               </div>
             ) : (
               <>
-                {showBroadcastOffer ? (
-                  <>
-                    <div className="billing-offer-hero">
-                      <span className="billing-offer-kicker">Broadcast Upgrade</span>
-                      <h2>Choose the broadcast lane that matches the audience you want.</h2>
-                      <p>
-                        Pro is for in-room production. Pro+ is the tier for TDTV / TV Guide placement, wider exposure, and the fuller
-                        broadcast toolset.
-                      </p>
-                      <div className="billing-offer-current">
-                        Current plan: <strong>{SUBSCRIPTION_OPTIONS.find((option) => option.tier === effectiveTier)?.name ?? effectiveTier}</strong>
-                      </div>
-                    </div>
-
-                    <div className="billing-compare-grid">
-                      {BROADCAST_BILLING_OPTIONS.map((option) => {
-                        const isCurrent = effectiveTier === option.tier;
-                        return (
-                          <article
-                            key={option.tier}
-                            className={`billing-compare-card ${option.tier === 'PRO_PLUS' ? 'featured' : ''} ${isCurrent ? 'active' : ''}`}
-                          >
-                            <div className="billing-compare-head">
-                              <span className="billing-compare-kicker">{option.kicker}</span>
-                              <div className="billing-compare-title-row">
-                                <strong>{option.name}</strong>
-                                <span className="billing-compare-price">{option.price}</span>
-                              </div>
-                              <p>{option.detail}</p>
-                            </div>
-
-                            <div className="billing-compare-emphasis">{option.emphasis}</div>
-
-                            <div className="billing-compare-feature-list">
-                              {option.features.map((feature) => (
-                                <div key={`${option.tier}-${feature}`} className="billing-compare-feature">
-                                  <span className="billing-compare-bullet" aria-hidden="true" />
-                                  <span>{feature}</span>
-                                </div>
-                              ))}
-                            </div>
-
-                            <div className="billing-compare-footnote">{option.footnote}</div>
-
-                            <button
-                              type="button"
-                              className={isCurrent ? 'secondary-btn' : 'primary-btn'}
-                              disabled
-                            >
-                              {isCurrent ? 'Current Plan' : 'Checkout unavailable'}
-                            </button>
-                          </article>
-                        );
-                      })}
-                    </div>
-
-                    <p className="billing-offer-caption">
-                      Checkout is unavailable until payment verification is configured.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <div className="billing-section-head">
-                      <h2>Plan Management</h2>
-                      <p>Checkout is unavailable until payment verification is configured.</p>
-                    </div>
-                    <div className="billing-plan-grid">
-                      {SUBSCRIPTION_OPTIONS.map((option) => {
-                        const isCurrent = effectiveTier === option.tier;
-                        return (
-                          <article key={option.tier} className={`billing-plan-card ${isCurrent ? 'active' : ''}`}>
-                            <div className="billing-plan-copy">
-                              <div className="billing-plan-title-row">
-                                <strong>{option.name}</strong>
-                                <span className="billing-plan-price">{option.price}</span>
-                              </div>
-                              <span>{option.detail}</span>
-                            </div>
-                            <button
-                              type="button"
-                              className={isCurrent ? 'secondary-btn' : 'primary-btn'}
-                              disabled
-                            >
-                              {isCurrent ? 'Current Plan' : 'Checkout unavailable'}
-                            </button>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
+                <PlanComparison current={user.tier} busy={billingBusy} pricing={pricing} pricingError={pricingError}
+                  onCheckout={(tier) => void handleBilling(tier)} onManage={() => void handleBilling()} />
               </>
             )}
           </div>

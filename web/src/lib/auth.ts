@@ -523,6 +523,24 @@ export async function getAuthenticatedAppUser(): Promise<AppUser | null> {
   return persistCurrentUser(mapSupabaseUser(data.user));
 }
 
+export async function provisionDirector(onboarding: boolean): Promise<AppUser> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase authentication is not configured.');
+  }
+  const { error } = await supabase.rpc('provision_director', { p_onboarding: onboarding });
+  if (error) throw new Error(`Unable to set up director access: ${error.message}`);
+  const user = await getAuthenticatedAppUser();
+  if (!user || user.id === 'guest-user') throw new Error('Your session has expired. Please sign in again.');
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw new Error(`Unable to verify your session: ${sessionError.message}`);
+  const metadata = sessionData.session?.user.app_metadata;
+  if (metadata && (metadata.role !== user.role || metadata.tier !== user.tier || metadata.status !== user.status)) {
+    const { error: refreshError } = await supabase.auth.refreshSession();
+    if (refreshError) throw new Error(`Unable to refresh your session: ${refreshError.message}`);
+  }
+  return user;
+}
+
 export async function hasTrustedPlatformAdminSession(): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase authentication is not configured.');
@@ -551,7 +569,7 @@ export function subscribeToAuthChanges(onChange: (user: AppUser) => void): () =>
   };
 }
 
-export async function signInWithEmail(email: string, password: string): Promise<AppUser> {
+export async function signInWithEmail(email: string, password: string, directorOnboarding = false): Promise<AppUser> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase auth is not configured.');
   }
@@ -569,6 +587,7 @@ export async function signInWithEmail(email: string, password: string): Promise<
     throw new Error('No authenticated user was returned.');
   }
 
+  if (directorOnboarding) return provisionDirector(true);
   return persistCurrentUser(mapSupabaseUser(data.user));
 }
 

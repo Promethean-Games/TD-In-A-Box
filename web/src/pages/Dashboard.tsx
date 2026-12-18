@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getCurrentUser, getUserTierLabel } from '@/lib/auth';
 import { useTournamentStore } from '@/store/tournamentStore';
+import DirectorWelcomeModal from '@/components/DirectorWelcomeModal';
 import './Dashboard.css';
 
 const DASHBOARD_METRICS_KEY = 'tdiab_dashboard_metrics';
@@ -126,6 +127,7 @@ export default function Dashboard() {
 
   return (
     <div className="dashboard-shell">
+      <DirectorWelcomeModal user={currentUser} />
       <aside className="dashboard-sidebar">
         <div className="sidebar-brand">
           <div className="brand-mark">TD<span className="accent">IAB</span></div>
@@ -150,7 +152,7 @@ export default function Dashboard() {
         </nav>
 
         <div className="sidebar-card">
-          <span className="title">Your plan</span>
+          <span className="title">Current plan</span>
           <div className="plan-row">
             <div className="plan"><span>{getUserTierLabel(currentUser)}</span></div>
             <Link className="account-settings-link" to="/account" aria-label="Account settings">
@@ -161,10 +163,13 @@ export default function Dashboard() {
             <Link className="upgrade-btn upgrade-btn--link" to="/admin">
               Open Admin Console
             </Link>
+          ) : currentUser.tier === 'BASIC' ? (
+            <>
+              <p>Unlock more powerful tournament and broadcasting tools.</p>
+              <Link className="director-gold-button" to="/account?section=billing">Upgrade to Pro+</Link>
+            </>
           ) : (
-            <Link className="upgrade-btn upgrade-btn--link" to="/account?section=billing">
-              Manage Plan
-            </Link>
+            <Link className="upgrade-btn upgrade-btn--link" to="/account?section=billing">Manage Subscription</Link>
           )}
         </div>
       </aside>
