@@ -83,13 +83,17 @@ intended Supabase project:
   provisioning.
 - `20261217020000_trusted_admin_rls.sql` — active trusted admin checks and
   server-enforced RLS policies.
+- `20261217030000_provision_platform_admin.sql` — provisions the existing
+  `info@promethean-games.com` Supabase Auth account with the trusted
+  `PLATFORM_ADMIN` role, active status, verified profile, and active admin
+  configuration. Apply it only after confirming the intended Supabase project
+  and that this exact Auth account exists; it fails explicitly otherwise.
 
-Provision the authorized admin through the existing trusted administrative
-process. The profile must use `info@promethean-games.com`, role
-`PLATFORM_ADMIN`, status `ACTIVE`, and `verified = true`; trusted Supabase
-`app_metadata` must also carry the corresponding role/status/verified claims.
-The RLS helper additionally requires the active `platform_admin_config` row.
-The client route guard is not the security boundary: database RLS is.
+The migration updates trusted Supabase `app_metadata` and the matching profile;
+it never grants privileges through editable user metadata. The RLS helper
+also requires the active `platform_admin_config` row. The client route guard
+is not the security boundary: database RLS is. After applying it, sign out and
+back in as the admin to refresh the session claims before testing the portal.
 
 The portals call Supabase Auth, PostgREST, and Realtime directly using the
 public anon key. Continue enforcing table access with Supabase RLS and keep

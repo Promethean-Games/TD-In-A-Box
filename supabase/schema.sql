@@ -337,3 +337,45 @@ values (
   now()
 )
 on conflict (admin_email) do nothing;
+
+do $$
+declare
+  admin_user_id uuid;
+begin
+  select id
+  into admin_user_id
+  from auth.users
+  where lower(email) = 'info@promethean-games.com'
+  limit 1
+  for update;
+
+  if admin_user_id is not null then
+    update auth.users
+    set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || jsonb_build_object(
+          'role', 'PLATFORM_ADMIN',
+          'status', 'ACTIVE',
+          'verified', true
+        ),
+        updated_at = now()
+    where id = admin_user_id;
+
+    insert into public.profiles (id, name, email, role, tier, status, verified)
+    select
+      id,
+      coalesce(nullif(btrim(raw_user_meta_data ->> 'name'), ''), split_part(email, '@', 1)),
+      email,
+      'PLATFORM_ADMIN',
+      'BASIC',
+      'ACTIVE',
+      true
+    from auth.users
+    where id = admin_user_id
+    on conflict (id) do update
+    set email = excluded.email,
+        role = excluded.role,
+        status = excluded.status,
+        verified = excluded.verified,
+        updated_at = now();
+  end if;
+end;
+$$;

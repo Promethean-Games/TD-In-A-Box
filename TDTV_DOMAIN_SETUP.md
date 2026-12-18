@@ -142,11 +142,13 @@ Add `https://admin.watchtdtv.com/` to the Supabase Auth redirect URL allowlist
 as well.
 
 The admin portal has no self-signup. The existing `info@promethean-games.com`
-Supabase account must have a trusted `PLATFORM_ADMIN` app role and verified
-profile provisioned through Supabase's authorized admin process. Apply
-`supabase/migrations/20261217020000_trusted_admin_rls.sql` before deployment:
-it enforces active, verified administrator access through server-side RLS.
-The client route guard is not the authorization boundary.
+Supabase account must exist before applying
+`supabase/migrations/20261217030000_provision_platform_admin.sql`. This
+migration provisions its trusted `PLATFORM_ADMIN` app role and active,
+verified profile, and enables the matching admin configuration. Apply
+`supabase/migrations/20261217020000_trusted_admin_rls.sql` first; it enforces
+active, verified administrator access through server-side RLS. The client
+route guard is not the authorization boundary.
 
 ## Central broadcast directory status
 
