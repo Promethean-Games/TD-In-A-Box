@@ -235,6 +235,12 @@ export function isAuthorizedPlatformAdminEmail(email: string | null | undefined)
   return typeof email === 'string' && email.trim().toLowerCase() === PLATFORM_ADMIN_EMAIL;
 }
 
+export function canAccessDirectorPortal(user: AppUser | null): boolean {
+  if (!user || user.id === 'guest-user' || user.status !== 'ACTIVE') return false;
+  return user.role === 'TD' || user.role === 'VENUE_ADMIN' ||
+    (user.role === 'PLATFORM_ADMIN' && isAuthorizedPlatformAdminEmail(user.email));
+}
+
 export function isTrustedPlatformAdmin(
   email: string | null | undefined,
   metadata: Record<string, unknown> | null | undefined

@@ -103,6 +103,34 @@ requests. If the relay's CORS policy is tightened later, allow
 needed). CORS is not authorization and must not replace authentication or
 RLS.
 
+### Troubleshooting a director returned to sign-in
+
+A successful Supabase password sign-in does not by itself grant director
+portal access. The portal requires an active `TD`, `VENUE_ADMIN`, or
+authorized platform-admin role in the authenticated user's trusted
+`app_metadata`; self-editable user metadata is not sufficient.
+
+On 2026-12-17, the deployed director portal's Supabase Auth settings endpoint
+was reachable and reported email sign-in enabled, but its REST API returned
+`PGRST205` for `public.profiles`. This means that table was not available in
+the REST schema cache; it does not by itself establish whether the table is
+absent, unexposed, or inaccessible. An administrator must first confirm that
+the portal's public Supabase URL refers to the intended project, then inspect
+the database schema, exposed schemas, grants, RLS, and migration history in
+that project. Do not expose private profile rows merely to eliminate the
+error. Restore the required schema and apply the portal profile migration
+through the project's normal reviewed migration process, using an isolated
+environment first.
+
+The signup trigger only provisions accounts created after it is installed;
+applying the migration does not repair earlier accounts. Once the intended
+project and account identity are confirmed, an authorized administrator
+must provision the existing account's profile and trusted `app_metadata`
+with the intended active TD role and Basic tier, without granting paid or
+administrator privileges. Verify sign-in and database authorization with an
+isolated test account before retrying the affected account. Never place
+service-role credentials in the frontend.
+
 ## Cloudflare custom domains and Hostinger DNS
 
 For each project, first open **Workers & Pages > project > Custom domains >

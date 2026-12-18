@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import {
+  canAccessDirectorPortal,
+  getCurrentUser,
   isAuthorizedPlatformAdminEmail,
   hasTrustedPlatformAdminSession,
   signInWithEmail,
@@ -16,13 +18,17 @@ interface LoginProps {
 
 export default function Login({ portalTarget = 'app' }: LoginProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [mode, setMode] = useState<'sign-in' | 'create-account'>('sign-in');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    typeof location.state?.portalError === 'string' ? location.state.portalError : null
+  );
   const [message, setMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [signedIn, setSignedIn] = useState(() => getCurrentUser().id !== 'guest-user');
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -43,6 +49,12 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
     try {
       if (mode === 'sign-in') {
         const user = await signInWithEmail(email, password);
+        setSignedIn(true);
+        if (portalTarget === 'directors' && !canAccessDirectorPortal(user)) {
+          throw new Error(
+            'Your account signed in, but it does not have an active TD or venue administrator role. Contact an administrator to finish setting up your account.'
+          );
+        }
         if (
           portalTarget === 'admin' &&
           (
@@ -52,6 +64,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
           )
         ) {
           await signOutCurrentUser();
+          setSignedIn(false);
           throw new Error('This account is not authorized to access the Admin portal.');
         }
         navigate(portalTarget === 'admin' ? '/admin' : portalTarget === 'directors' ? '/' : '/account');
@@ -68,6 +81,21 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
       }
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Unable to complete authentication.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setError(null);
+    setMessage(null);
+    setSubmitting(true);
+    try {
+      await signOutCurrentUser();
+      setSignedIn(false);
+      setMessage('You have signed out.');
+    } catch (signOutError) {
+      setError(signOutError instanceof Error ? signOutError.message : 'Unable to sign out.');
     } finally {
       setSubmitting(false);
     }
@@ -96,7 +124,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
           </div>
         )}
 
-        {error && <div className="login-notice login-notice--error">{error}</div>}
+        {error && <div className="login-notice login-notice--error" role="alert">{error}</div>}
         {message && <div className="login-notice login-notice--success">{message}</div>}
 
         <form className="login-form" onSubmit={handleSubmit}>
@@ -151,6 +179,11 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
         </form>
 
         <div className="login-footer">
+          {signedIn && (
+            <button type="button" className="login-switch" onClick={handleSignOut} disabled={submitting}>
+              Sign Out
+            </button>
+          )}
           {portalTarget !== 'admin' && (
             <button
               type="button"

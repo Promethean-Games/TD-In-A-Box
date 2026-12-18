@@ -7,6 +7,7 @@ import {
   getBroadcastRuntimeConfig
 } from './broadcast';
 import {
+  canAccessDirectorPortal,
   canAccessEntitlement,
   getEffectiveTier,
   getUserTierLabel,
@@ -82,6 +83,16 @@ const basicTd: AppUser = {
 };
 
 describe('authorization model', () => {
+  it('only admits active authorized roles to the director portal', () => {
+    expect(canAccessDirectorPortal(basicTd)).toBe(true);
+    expect(canAccessDirectorPortal(venueAdmin)).toBe(true);
+    expect(canAccessDirectorPortal(platformAdmin)).toBe(true);
+    expect(canAccessDirectorPortal(basicUser)).toBe(false);
+    expect(canAccessDirectorPortal({ ...basicTd, status: 'SUSPENDED' })).toBe(false);
+    expect(canAccessDirectorPortal({ ...platformAdmin, email: 'other@example.com' })).toBe(false);
+    expect(canAccessDirectorPortal(null)).toBe(false);
+  });
+
   it('grants platform admin all platform powers', () => {
     expect(hasPermission(platformAdmin, 'platform.manage_users')).toBe(true);
     expect(hasPermission(platformAdmin, 'platform.manage_channels')).toBe(true);
