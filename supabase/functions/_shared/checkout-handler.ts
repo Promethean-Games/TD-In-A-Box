@@ -22,6 +22,16 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
       try { payload = await request.json(); } catch { throw new HttpError(400, 'Invalid request.'); }
       if (!payload || typeof payload !== 'object' || !('tier' in payload)
         || (payload.tier !== 'PRO_PLUS' && payload.tier !== 'VENUE')) throw new HttpError(400, 'Invalid subscription tier.');
+      const page = 'page' in payload && typeof payload.page === 'string'
+        && ['dashboard', 'tournament', 'account', 'navigation'].includes(payload.page) ? payload.page : 'account';
+      const feature = 'feature' in payload && typeof payload.feature === 'string'
+        && ['general', 'instant_replay', 'broadcast', 'branding', 'sponsors', 'multi_camera', 'templates', 'formats', 'pricing'].includes(payload.feature)
+        ? payload.feature : 'pricing';
+      const recordCheckout = async (sessionId: string) => {
+        await database<unknown>(env, fetcher, 'rpc/record_checkout_started', {
+          method: 'POST', body: JSON.stringify({ p_user_id: user.id, p_session_id: sessionId, p_page: page, p_feature: feature })
+        });
+      };
       if (!('offerFingerprint' in payload) || typeof payload.offerFingerprint !== 'string'
         || !/^[0-9a-f]{64}$/.test(payload.offerFingerprint)) throw new HttpError(400, 'A verified offer is required.');
       const { priceId: price, offer } = await verifiedOffer(env, fetcher, payload.tier);
@@ -76,6 +86,7 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
           if (items.has_more || items.data?.length !== 1 || items.data[0].price?.id !== price || items.data[0].quantity !== 1) {
             throw new HttpError(409, 'Existing checkout price changed. Contact support before continuing.');
           }
+          await recordCheckout(previous.id);
           return response(200, { url: previous.url });
         }
         if (previous.status === 'open' && attempt.tier !== payload.tier) {
@@ -123,6 +134,7 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
           body: JSON.stringify({ stripe_session_id: session.id })
         });
       if (updated.length !== 1) throw new HttpError(409, 'Checkout attempt changed; please retry.');
+      await recordCheckout(session.id);
       return response(200, { url: session.url });
     } catch (error) {
       return handleError(error);

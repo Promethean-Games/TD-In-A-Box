@@ -20,15 +20,16 @@ In an isolated Supabase project, first confirm the existing bootstrap and truste
 2. `20261218010000_tdtv_broadcast_moderation.sql` (`public.tdtv_moderation_audit`).
 3. `20261218040000_platform_admin_audit.sql`.
 
-The Stripe migration `20261218030000_stripe_subscriptions.sql` is an existing, separately maintained change in the worktree and was not edited as part of this admin refactor. Do not apply any migration to production without explicit authorization, backup, isolated verification, and review of the complete pending migration set.
+The current migration directory also contains `20261218050000_director_onboarding.sql`, `20261218060000_conversion_analytics.sql`, and `20261218070000_director_entitlement_enforcement.sql`; later migrations depend on objects established earlier in the ordered set. The Stripe migration `20261218030000_stripe_subscriptions.sql` is existing billing infrastructure. The complete current migration set was applied by the isolated PGlite compatibility harness, but not by Supabase CLI/local or staging. Before deployment, inspect the complete pending set and confirm which migrations are already applied in the target project. Do not apply any migration to production without explicit authorization, backup, isolated verification, and review.
 
 ## Rollback
 
-Revert the web deployment to the prior `dist-admin` artifact. For a database rollback, first confirm audit retention requirements and export the new audit table. In a reviewed migration, drop only the `append_tdtv_moderation_admin_audit` trigger and function, the trusted channel read policy/grant introduced here, and the `platform_admin_audit_events` table and indexes. Do not drop shared tables or remove any other admin policies. The new migration has not been applied.
+Revert the web deployment to the prior `dist-admin` artifact. For a database rollback, first stop dependent admin mutations, confirm audit retention requirements, and export the new audit table. In a separately reviewed rollback migration, drop only the `append_tdtv_moderation_admin_audit` trigger/function, the `reject_platform_admin_audit_update` trigger, `append_platform_admin_audit_event` and `reject_platform_admin_audit_mutation` functions, the `trusted_admin_reads_platform_admin_audit_events` and `trusted_admin_reads_platform_channels` policies plus the channel read grant, and finally the audit table/indexes if retention approval permits. Preserve the pre-existing moderation audit table and trusted-admin authorization function. Do not drop shared tables or remove unrelated admin policies. This migration has not been applied to production.
 
 ## Required pre-production steps
 
 - Apply migrations only in a staging Supabase project and verify RLS/function behavior.
+- Run the full migration set against a Supabase local stack or isolated project matching target extensions, roles, auth schema and existing migration history; the repository's PGlite check is compatibility coverage, not a substitute.
 - Configure the existing public Supabase URL and anon key; never put service-role, Stripe, TURN, or other private credentials in `VITE_*`.
 - Independently build and deploy only after staging checks; confirm redirect allowlists and current trusted admin provisioning.
 - Build and regression-check director and public viewer artifacts; the current admin-only build passing does not prove those apps.

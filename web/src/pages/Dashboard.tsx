@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { getCurrentUser, getUserTierLabel } from '@/lib/auth';
 import { useTournamentStore } from '@/store/tournamentStore';
 import DirectorWelcomeModal from '@/components/DirectorWelcomeModal';
+import { trackConversion } from '@/lib/conversionAnalytics';
 import './Dashboard.css';
 
 const DASHBOARD_METRICS_KEY = 'tdiab_dashboard_metrics';
@@ -166,7 +167,8 @@ export default function Dashboard() {
           ) : currentUser.tier === 'BASIC' ? (
             <>
               <p>Unlock more powerful tournament and broadcasting tools.</p>
-              <Link className="director-gold-button" to="/account?section=billing">Upgrade to Pro+</Link>
+              <Link className="director-gold-button" to="/account?section=billing&origin=dashboard&feature=general"
+                onClick={() => trackConversion('upgrade_button_clicked', 'dashboard', 'general')}>Upgrade to Pro+</Link>
             </>
           ) : (
             <Link className="upgrade-btn upgrade-btn--link" to="/account?section=billing">Manage Subscription</Link>

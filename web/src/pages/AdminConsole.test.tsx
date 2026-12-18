@@ -24,7 +24,7 @@ describe('platform administration navigation', () => {
       </StaticRouter>
     );
 
-    expect(markup).toContain(`<h1>${title}</h1>`);
+    expect(markup).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
     expect(markup).toContain('aria-current="page"');
   });
 

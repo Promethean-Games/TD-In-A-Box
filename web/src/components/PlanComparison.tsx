@@ -11,7 +11,8 @@ const plans: { tier: SubscriptionTier; name: string; features: string }[] = [
 
 function formatPrice(offer: VerifiedOffer): string {
   const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency: offer.currency.toUpperCase() });
-  const digits = formatter.resolvedOptions().maximumFractionDigits;
+  const digits = ['isk', 'ugx'].includes(offer.currency) ? 2 : formatter.resolvedOptions().maximumFractionDigits;
+  if (digits === undefined) throw new Error('Currency formatting is unavailable.');
   const interval = offer.intervalCount === 1 ? offer.interval : `${offer.intervalCount} ${offer.interval}s`;
   return `${formatter.format(offer.unitAmount / 10 ** digits)} / ${interval}`;
 }
@@ -33,7 +34,7 @@ export default function PlanComparison({ current, busy, pricing, pricingError, o
       {!pricing && !pricingError && <p role="status">Loading verified pricing…</p>}
       {pricing && !pricing.checkoutEnabled && <p>Checkout is currently unavailable.</p>}
       {pricing?.subscriptions.map((subscription, index) => (
-        <p key={`${subscription.tier}-${index}`}>Subscription: {subscription.tier.replace('_', '+')} · {subscription.status.replaceAll('_', ' ')}</p>
+        <p key={`${subscription.tier}-${index}`}>Subscription: {subscription.tier.replace('_', '+')} · {subscription.status.replace(/_/g, ' ')}</p>
       ))}
       <div className="billing-plan-grid">
         {plans.map((plan, index) => {

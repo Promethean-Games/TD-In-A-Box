@@ -27,6 +27,7 @@ import {
   type TdtvBroadcastDirectoryEntry
 } from '@/lib/broadcastDirectory';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import ConversionAnalytics from '@/components/ConversionAnalytics';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './AdminConsole.css';
 
@@ -515,7 +516,7 @@ export default function AdminConsole() {
         <header className="admin-header">
           <div>
             <span className="admin-eyebrow">{page === 'overview' ? 'Operations' : 'Platform administration'}</span>
-            <h1>{pageInfo.title}</h1>
+            <h1 className="admin-page-title">{pageInfo.title}</h1>
             <p>{pageInfo.subtitle}</p>
           </div>
           <div className="admin-header__right">
@@ -831,6 +832,7 @@ export default function AdminConsole() {
 
         {page === 'subscriptions' && (
           <div className="admin-page-content">
+            <ConversionAnalytics />
             <div className="admin-data-note"><ShieldCheck size={17} />Read-only Stripe records from the existing server synchronization table. No checkout, cancellation, refund, price change, or entitlement mutation is offered.</div>
             <div className="admin-stats-grid admin-stats-grid--compact">
               <Metric label="Subscriptions in current page" value={subscriptions.length ? String(subscriptions.length) : '—'} detail="Results are paginated below" icon={<CreditCard />} />

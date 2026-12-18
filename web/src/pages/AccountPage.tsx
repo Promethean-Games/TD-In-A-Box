@@ -23,6 +23,7 @@ import {
 } from '@/lib/channel';
 import { loadBillingPricing, openBilling, reconcileBilling, type BillingPricing } from '@/lib/billing';
 import PlanComparison from '@/components/PlanComparison';
+import { trackConversion, type ConversionFeature, type ConversionPage } from '@/lib/conversionAnalytics';
 import './AccountPage.css';
 
 export default function AccountPage() {
@@ -44,6 +45,12 @@ export default function AccountPage() {
   const billingOffer = searchParams.get('offer');
   const showBroadcastOffer = currentSection === 'billing' && billingOffer === 'broadcast' && !isPlatformAdmin;
   const effectiveTier = getEffectiveTier(user);
+  const originParam = searchParams.get('origin');
+  const featureParam = searchParams.get('feature');
+  const origin: ConversionPage = originParam === 'dashboard' || originParam === 'tournament' || originParam === 'navigation' ? originParam : 'account';
+  const feature: ConversionFeature = featureParam === 'instant_replay' || featureParam === 'broadcast'
+    || featureParam === 'branding' || featureParam === 'sponsors' || featureParam === 'multi_camera'
+    || featureParam === 'templates' || featureParam === 'formats' ? featureParam : 'pricing';
   const primaryVenueId = user.venueIds[0] ?? null;
   const venueChannelOptions = getAllowedBroadcastChannelsForUser(user).filter((channel) => channel.type === 'VENUE');
   const venueChannelSettings = isVenueAccount ? getVenueChannelSettingsForUser(user) : null;
@@ -82,6 +89,7 @@ export default function AccountPage() {
 
   useEffect(() => {
     if (currentSection !== 'billing' || isPlatformAdmin) return;
+    trackConversion('pricing_page_viewed', origin, feature);
     let active = true;
     setPricing(null);
     setPricingError(null);
@@ -90,7 +98,7 @@ export default function AccountPage() {
         if (active) setPricingError(loadError instanceof Error ? loadError.message : 'Verified pricing is unavailable.');
       });
     return () => { active = false; };
-  }, [currentSection, isPlatformAdmin]);
+  }, [currentSection, isPlatformAdmin, origin, feature]);
 
   useEffect(() => {
     if (searchParams.get('checkout') !== 'success') return;
@@ -113,7 +121,8 @@ export default function AccountPage() {
     try {
       const offer = pricing?.offers.find((entry) => entry.tier === tier);
       if (tier && (!pricing?.checkoutEnabled || !offer)) throw new Error('Verified checkout pricing is unavailable.');
-      await openBilling(tier ? 'create-checkout-session' : 'create-customer-portal-session', offer);
+      if (tier) trackConversion('upgrade_button_clicked', origin, feature);
+      await openBilling(tier ? 'create-checkout-session' : 'create-customer-portal-session', offer, { page: origin, feature });
     } catch (billingError) {
       setError(billingError instanceof Error ? billingError.message : 'Billing is unavailable.');
       setBillingBusy(false);

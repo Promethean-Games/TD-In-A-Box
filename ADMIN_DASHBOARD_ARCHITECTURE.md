@@ -16,7 +16,7 @@ The new shell is in `web/src/pages/AdminConsole.tsx` and `AdminConsole.css`. `we
 | Player directory | `public.tournament_players` joined to `public.tournaments` | Tournament-specific participant records, not verified unique player identities |
 | Subscriptions | `public.stripe_subscriptions` | Read-only, RLS-protected sync state; lacks invoice, price amount, and billing interval data |
 | Moderation | Existing `admin_list_tdtv_moderation`, `admin_moderate_tdtv_broadcast`, `tdtv_moderation_audit` | Trusted RPCs; peer-to-peer media already established may survive the directory/restriction update |
-| Audit | `public.platform_admin_audit_events` | New migration; trigger copies moderation audit records. Other admin actions are not wired yet |
+| Audit | `public.platform_admin_audit_events` | New migration; append-only trigger copies moderation events atomically and captures request correlation. Other admin actions are not wired yet |
 | Settings | Existing browser-local sponsor overlay defaults and Supabase client config | No shared settings store or service-health endpoint exists |
 | Advertisements | Existing permanent sponsor overlay defaults | No campaign delivery, targeting, or verified performance backend exists |
 | Revenue | Stripe webhook/subscription synchronization | No verified invoice/payment ledger exists; financial values are intentionally unavailable |
@@ -26,11 +26,14 @@ The new shell is in `web/src/pages/AdminConsole.tsx` and `AdminConsole.css`. `we
 `supabase/migrations/20261218040000_platform_admin_audit.sql`:
 
 - Adds an indexed audit event table with constrained categories/outcomes.
-- Enables RLS, permits only trusted admin reads, and grants no authenticated write/delete privileges.
-- Adds a `SECURITY DEFINER` trigger that copies moderation events to the audit table.
+- Enables RLS, permits only trusted admin reads, and revokes direct client writes.
+- Adds a trusted-admin append helper, captures `x-request-id` or `x-correlation-id` (otherwise a generated ID), and rejects row updates/deletes.
+- Adds a `SECURITY DEFINER` trigger that copies moderation events to the audit table in the moderation transaction. It includes actor, target, reason, before/after state and outcome; it does not store secrets.
 - Adds a trusted-admin `SELECT` policy to shared channels. Browser channel writes remain unavailable.
 
 Apply after the trusted-admin and TDTV moderation migrations in a reviewed, isolated Supabase environment. The trigger depends on `public.tdtv_moderation_audit` and `public.is_platform_admin_user()`. No production migration was applied.
+
+The repository's PGlite compatibility test applies the currently present migrations in order and exercises relevant RLS/function behavior. It is not a Supabase local-stack test and does not verify Supabase Auth, PostgREST, Realtime, or production schema equivalence.
 
 ## Compatibility and security
 

@@ -88,6 +88,10 @@ test('moderation authorization and audit append are trusted and atomic', async (
       ),
       /Trusted platform administrator required/
     );
+    assert.equal(
+      (await db.query('select count(*)::int as count from public.platform_admin_audit_events')).rows[0].count,
+      0
+    );
 
     await db.exec(`
       reset role;
@@ -125,6 +129,42 @@ test('moderation authorization and audit append are trusted and atomic', async (
       (await db.query('select status from public.tdtv_broadcasts where broadcast_id = $1', [broadcastId])).rows[0].status,
       'ENDED'
     );
+
+    await db.exec(`
+      reset role;
+      insert into public.tdtv_broadcasts (
+        broadcast_id, owner_id, tournament_id, channel_id, title, status
+      ) values (
+        'dddddddd-dddd-4ddd-8ddd-dddddddddddd', '${directorId}', 'tournament-2',
+        'channel-2', 'Atomic rollback test', 'LIVE'
+      );
+      insert into public.tdtv_broadcast_directory (broadcast_id, channel_id, status)
+        values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'channel-2', 'LIVE');
+      alter table public.platform_admin_audit_events
+        add constraint fixture_reject_interrupt check (action <> 'INTERRUPT');
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', '${adminId}', false);
+      select set_config('test.is_platform_admin', 'true', false);
+    `);
+    await assert.rejects(
+      db.query(
+        'select public.admin_moderate_tdtv_broadcast($1, $2, $3)',
+        ['dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'INTERRUPT', 'Atomic rollback fixture']
+      ),
+      /fixture_reject_interrupt/
+    );
+    await db.exec('reset role');
+    assert.equal(
+      (await db.query(
+        "select status from public.tdtv_broadcasts where broadcast_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'"
+      )).rows[0].status,
+      'LIVE'
+    );
+    assert.equal(
+      (await db.query("select count(*)::int as count from public.tdtv_moderation_audit where channel_id = 'channel-2'")).rows[0].count,
+      0
+    );
+    await db.exec('reset role; alter table public.platform_admin_audit_events drop constraint fixture_reject_interrupt');
 
     await assert.rejects(
       db.query(

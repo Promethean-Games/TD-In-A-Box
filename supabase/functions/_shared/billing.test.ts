@@ -1,9 +1,10 @@
-import { createHmac, webcrypto } from 'node:crypto';
+import { createHash, createHmac, webcrypto } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createCheckoutHandler } from './checkout-handler.ts';
 import { createPortalHandler } from './customer-portal.ts';
 import { createReconcileHandler } from './reconcile-handler.ts';
 import { createWebhookHandler } from './webhook-handler.ts';
+import { createPricingHandler } from './pricing.ts';
 
 vi.stubGlobal('crypto', webcrypto);
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -19,15 +20,23 @@ const envValues: Record<string, string> = {
 const env = { get: (name: string) => envValues[name] };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const customer = { user_id: userId, stripe_customer_id: 'cus_fixture', livemode: false };
+const fingerprint = (tier: 'PRO_PLUS' | 'VENUE', live = false) => createHash('sha256')
+  .update(JSON.stringify([tier, tier === 'VENUE' ? 'price_venue' : 'price_proplus', live, 'usd', 999, 'month', 1])).digest('hex');
 const authRequest = (body: unknown = {}) => new Request('https://fixture.local', {
   method: 'POST', headers: { authorization: 'Bearer fixture', 'content-type': 'application/json' },
-  body: JSON.stringify(body)
+  body: JSON.stringify(body && typeof body === 'object' && 'tier' in body && (body.tier === 'PRO_PLUS' || body.tier === 'VENUE')
+    ? { offerFingerprint: fingerprint(body.tier), ...body } : body)
 });
 
 function fakeFetch(status = 'active', paid = true) {
   return vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = String(input);
     if (url.endsWith('/auth/v1/user')) return json({ id: userId, email: 'fixture@example.com' });
+    if (url.includes('/v1/prices/')) return json({
+      id: url.split('/').pop(), active: true, livemode: false, type: 'recurring',
+      currency: 'usd', unit_amount: 999, billing_scheme: 'per_unit',
+      recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' }
+    });
     if (url.includes('/stripe_customers?')) return json([customer]);
     if (url.endsWith('/rpc/stripe_reserve_checkout')) {
       return json([{ attempt_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', tier: 'PRO_PLUS',
@@ -35,6 +44,7 @@ function fakeFetch(status = 'active', paid = true) {
     }
     if (url.endsWith('/rpc/stripe_reserve_sync')) return json([{ user_id: userId, livemode: false, generation: 1 }]);
     if (url.endsWith('/rpc/stripe_apply_sync')) return json('applied');
+    if (url.endsWith('/rpc/record_checkout_started')) return json(null);
     if (url.includes('/v1/subscriptions?')) return json({ data: status === 'none' ? [] : [{
       id: 'sub_fixture', customer: customer.stripe_customer_id, status, livemode: false,
       current_period_start: 1700000000, current_period_end: 4102444800,
@@ -51,6 +61,18 @@ function fakeFetch(status = 'active', paid = true) {
 }
 
 describe('checkout handler', () => {
+  it('rejects stale pricing before reserving a checkout', async () => {
+    const fetcher = fakeFetch('none');
+    const result = await createCheckoutHandler(env, fetcher)(authRequest({ tier: 'PRO_PLUS', offerFingerprint: 'a'.repeat(64) }));
+    expect(result.status).toBe(409);
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/rpc/stripe_reserve_checkout'))).toBe(false);
+  });
+  it('rejects missing offers before reserving a checkout', async () => {
+    const fetcher = fakeFetch('none');
+    const result = await createCheckoutHandler(env, fetcher)(authRequest({ tier: 'PRO_PLUS', offerFingerprint: null }));
+    expect(result.status).toBe(400);
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/rpc/stripe_reserve_checkout'))).toBe(false);
+  });
   it('fails closed without the feature flag and does not call external services', async () => {
     const fetcher = fakeFetch();
     const disabled = { get: (key: string) => key === 'STRIPE_CHECKOUT_ENABLED' ? undefined : env.get(key) };
@@ -75,6 +97,7 @@ describe('checkout handler', () => {
     const base = fakeFetch('none');
     const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const result = await base(input, init);
+      if (String(input).includes('/v1/prices/')) return json({ ...(await result.json()), livemode: true });
       if (String(input).includes('/stripe_customers?')) return json([{ ...customer, livemode: true }]);
       if (String(input).endsWith('/v1/checkout/sessions')) {
         return json({ id: 'cs_live_fixture', customer: 'cus_fixture', status: 'open',
@@ -82,7 +105,7 @@ describe('checkout handler', () => {
       }
       return result;
     });
-    expect((await createCheckoutHandler(liveEnv, fetcher)(authRequest({ tier: 'PRO_PLUS' }))).status).toBe(200);
+    expect((await createCheckoutHandler(liveEnv, fetcher)(authRequest({ tier: 'PRO_PLUS', offerFingerprint: fingerprint('PRO_PLUS', true) }))).status).toBe(200);
   });
   it('creates and associates a customer for a new account', async () => {
     const base = fakeFetch('none');
@@ -169,6 +192,30 @@ describe('checkout handler', () => {
       expect((await createCheckoutHandler(env, fetcher)(authRequest({ tier: 'VENUE' }))).status).toBe(409);
       expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/v1/checkout/sessions'))).toBe(false);
     });
+});
+
+describe('pricing handler', () => {
+  it('returns only configured verified prices and synchronized subscription status', async () => {
+    const base = fakeFetch();
+    const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) =>
+      String(input).includes('/stripe_subscriptions?') ? json([{ tier: 'PRO_PLUS', status: 'active', current_period_end: null }]) : base(input, init));
+    const result = await createPricingHandler(env, fetcher)(authRequest());
+    expect(result.status).toBe(200);
+    const body = await result.json();
+    expect(body.offers).toHaveLength(2);
+    expect(body.offers[0]).toMatchObject({ tier: 'PRO_PLUS', currency: 'usd', unitAmount: 999, interval: 'month', fingerprint: fingerprint('PRO_PLUS') });
+    expect(body.subscriptions[0].status).toBe('active');
+    expect(JSON.stringify(body)).not.toContain('price_proplus');
+  });
+  it('fails closed for inactive prices', async () => {
+    const base = fakeFetch();
+    const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('/stripe_subscriptions?')) return json([]);
+      if (String(input).includes('/v1/prices/')) return json({ id: 'price_proplus', active: false });
+      return base(input, init);
+    });
+    expect((await createPricingHandler(env, fetcher)(authRequest())).status).toBe(503);
+  });
 });
 
 describe('customer portal handler', () => {

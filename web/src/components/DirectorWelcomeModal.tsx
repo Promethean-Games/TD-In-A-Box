@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import type { AppUser } from '@/lib/auth';
+import { trackConversion } from '@/lib/conversionAnalytics';
 import './DirectorWelcomeModal.css';
 
 export default function DirectorWelcomeModal({ user }: { user: AppUser }) {
@@ -18,7 +19,10 @@ export default function DirectorWelcomeModal({ user }: { user: AppUser }) {
     void supabase.from('director_welcome').select('dismissed_at').eq('user_id', id).maybeSingle()
       .then(({ data, error: loadError }) => {
         if (loadError) console.error('Unable to load director welcome state.', loadError);
-        else if (active && data && !data.dismissed_at) setVisible(true);
+        else if (active && data && !data.dismissed_at) {
+          setVisible(true);
+          trackConversion('welcome_modal_viewed', 'dashboard', 'general');
+        }
       });
     return () => { active = false; };
   }, [id, role, tier]);
@@ -63,6 +67,7 @@ export default function DirectorWelcomeModal({ user }: { user: AppUser }) {
         <Link className="director-gold-button" to="/account?section=billing"
           onClick={(event) => {
             event.preventDefault();
+            trackConversion('upgrade_button_clicked', 'dashboard', 'general');
             void dismiss().then((saved) => { if (saved) navigate('/account?section=billing'); });
           }}>Upgrade to Pro+</Link>
         <button type="button" disabled={saving} onClick={() => void dismiss()}>Continue with Basic</button>

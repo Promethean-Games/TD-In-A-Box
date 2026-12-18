@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import type { ConversionPage, ConversionFeature } from '@/lib/conversionAnalytics';
 
 type BillingFunction = 'create-checkout-session' | 'create-customer-portal-session' | 'reconcile-stripe-subscription' | 'subscription-pricing';
 
@@ -66,9 +67,10 @@ export async function loadBillingPricing(): Promise<BillingPricing> {
   return { offers, checkoutEnabled: data.checkoutEnabled, subscriptions };
 }
 
-export async function openBilling(name: 'create-checkout-session' | 'create-customer-portal-session', offer?: VerifiedOffer): Promise<void> {
+export async function openBilling(name: 'create-checkout-session' | 'create-customer-portal-session', offer?: VerifiedOffer,
+  origin: { page: ConversionPage; feature: ConversionFeature } = { page: 'account', feature: 'pricing' }): Promise<void> {
   if (name === 'create-checkout-session' && !offer) throw new Error('Verified pricing is required before checkout.');
-  const data = await callBilling(name, offer ? { tier: offer.tier, offerFingerprint: offer.fingerprint } : {});
+  const data = await callBilling(name, offer ? { tier: offer.tier, offerFingerprint: offer.fingerprint, page: origin.page, feature: origin.feature } : {});
   if (!data || typeof data !== 'object' || !('url' in data) || typeof data.url !== 'string') {
     throw new Error('Billing did not return a valid destination.');
   }

@@ -50,6 +50,8 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       create table public.tournaments (
         id text primary key,
         owner_id uuid not null references auth.users(id),
+        format text not null default 'SINGLE_ELIMINATION',
+        is_template boolean not null default false,
         payout_positions integer not null default 1
       );
       create table public.tournament_players (
@@ -153,6 +155,66 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     assert.deepEqual((await db.query("select role, tier from public.profiles where id = '11111111-1111-4111-8111-111111111111'")).rows[0],
       { role: 'TD', tier: 'BASIC' });
     assert.equal((await db.query("select count(*)::int as count from public.director_welcome where user_id = '11111111-1111-4111-8111-111111111111'")).rows[0].count, 1);
+    await db.exec(`
+      grant select, insert, update, delete on public.tournaments, public.broadcast_configs to authenticated;
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);
+      insert into public.tournaments(id, owner_id) values ('basic-fixture', auth.uid());
+    `);
+    await assert.rejects(db.exec("insert into public.tournaments(id, owner_id, format) values ('premium-fixture', auth.uid(), 'MODIFIED_ELIMINATION')"), /requires Pro/);
+    await assert.rejects(db.exec("insert into public.tournaments(id, owner_id, is_template) values ('template-fixture', auth.uid(), true)"), /require Pro/);
+    await assert.rejects(db.exec("insert into public.broadcast_configs(tournament_id) values ('basic-fixture')"), /row-level security/);
+    await assert.rejects(db.exec("select public.director_conversion_report(30)"), /administrator required/);
+    await assert.rejects(db.exec("select * from public.director_conversion_events"), /permission denied/);
+    await db.exec(`
+      select public.record_director_conversion('premium_feature_clicked','tournament','instant_replay','12345678-1234-4234-8234-123456789abc');
+      select public.record_director_conversion('premium_feature_clicked','tournament','instant_replay','12345678-1234-4234-8234-123456789abc');
+    `);
+    await assert.rejects(db.exec("select public.record_director_conversion('subscription_activated','account','general','12345678-1234-4234-8234-123456789abc')"), /Invalid conversion/);
+    await db.exec(`
+      reset role;
+      update public.profiles set tier = 'PRO_PLUS' where id = '11111111-1111-4111-8111-111111111111';
+      set role authenticated;
+      insert into public.broadcast_configs(tournament_id) values ('basic-fixture');
+      insert into public.tournaments(id, owner_id, format) values ('premium-fixture', auth.uid(), 'MODIFIED_ELIMINATION');
+      reset role;
+      update public.profiles set tier = 'BASIC' where id = '11111111-1111-4111-8111-111111111111';
+      set role authenticated;
+      update public.tournaments set payout_positions = 2 where id = 'premium-fixture';
+      reset role;
+      update public.profiles set status = 'SUSPENDED' where id = '11111111-1111-4111-8111-111111111111';
+      set role authenticated;
+    `);
+    assert.equal((await db.query("select count(*)::int as count from public.tournaments where id='basic-fixture'")).rows[0].count, 0);
+    assert.equal((await db.query("select count(*)::int as count from public.broadcast_configs")).rows[0].count, 0);
+    await db.exec(`
+      reset role;
+      update public.profiles set status = 'ACTIVE' where id = '11111111-1111-4111-8111-111111111111';
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);
+    `);
+    const report = (await db.query("select public.director_conversion_report(30) as data")).rows[0].data;
+    assert.equal(report.features.find((feature) => feature.feature === 'instant_replay').selections, 1);
+    assert.equal(report.basic_directors >= 1, true);
+    await db.exec('reset role');
+    const paidUser = '11111111-1111-4111-8111-111111111111';
+    await db.query("insert into public.stripe_customers(user_id, stripe_customer_id, livemode) values ($1, 'cus_analytics', false)", [paidUser]);
+    const snapshot = [{
+      id: 'sub_analytics', customer: 'cus_analytics', price_id: 'price_fixture', tier: 'PRO_PLUS', status: 'trialing',
+      current_period_start: 1700000000, current_period_end: 4102444800, cancel_at_period_end: false,
+      cancel_at: null, canceled_at: null, livemode: false, entitled: true
+    }];
+    const applyWebhook = async (id, entries) => {
+      const generation = (await db.query("select * from public.stripe_reserve_sync('cus_analytics',false)")).rows[0].generation;
+      const event = { id, type: 'invoice.paid', created: 1700000000, livemode: false, customer: 'cus_analytics' };
+      return db.query("select public.stripe_apply_sync($1,'cus_analytics',$2,false,$3::jsonb,$4::jsonb,'webhook')",
+        [paidUser, generation, JSON.stringify(entries), JSON.stringify(event)]);
+    };
+    await applyWebhook('evt_trial', snapshot);
+    assert.equal((await db.query("select count(*)::int as count from public.director_conversion_events where event_name='subscription_activated'")).rows[0].count, 0);
+    await applyWebhook('evt_paid', [{ ...snapshot[0], status: 'active' }]);
+    await applyWebhook('evt_renewed', [{ ...snapshot[0], status: 'active' }]);
+    assert.equal((await db.query("select count(*)::int as count from public.director_conversion_events where event_name='subscription_activated'")).rows[0].count, 1);
     assert.equal(
       (await db.query("select count(*)::int as count from pg_policies where schemaname = 'public'")).rows[0].count > 0,
       true

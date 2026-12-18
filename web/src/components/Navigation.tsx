@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { getCurrentUser, getUserTierLabel, hasPermission } from '@/lib/auth';
 import './Navigation.css';
+import { trackConversion } from '@/lib/conversionAnalytics';
 
 export default function Navigation() {
   const location = useLocation();
@@ -64,7 +65,8 @@ export default function Navigation() {
             <Link className={isActive(['/admin'])} aria-current={isActive(['/admin']) ? 'page' : undefined} to="/admin">Admin Console</Link>
           )}
           {isSignedIn && currentUser.role !== 'PLATFORM_ADMIN' && currentUser.tier === 'BASIC' && (
-            <Link className="global-nav__upgrade" to="/account?section=billing">Upgrade to Pro+</Link>
+            <Link className="global-nav__upgrade" to="/account?section=billing&origin=navigation&feature=general"
+              onClick={() => trackConversion('upgrade_button_clicked', 'navigation', 'general')}>Upgrade to Pro+</Link>
           )}
           <Link
             className={isActive([isSignedIn ? '/account' : '/login'])}

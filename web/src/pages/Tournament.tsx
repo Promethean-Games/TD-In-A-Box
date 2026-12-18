@@ -4521,9 +4521,11 @@ export default function Tournament() {
                         />
                       </label>
                       {!canUseTdChannelHub && (
-                        <p className="broadcast-copy">
-                          Publishing to the public TDTV directory requires the existing Pro+ or Venue broadcast entitlement.
-                        </p>
+                        <div>
+                          <p className="broadcast-copy">Publishing to the public TDTV directory requires Pro+ or Venue.</p>
+                          <PremiumFeatureOffer title="TDTV Publishing" feature="broadcast"
+                            description="Share your live tournament and schedule with viewers on the public TDTV guide." />
+                        </div>
                       )}
                       <div className="camera-route-row">
                         <button
@@ -4551,9 +4553,11 @@ export default function Tournament() {
                       </div>
                     </div>
                     {!canManageSponsorSlots && (
-                      <p className="broadcast-copy">
-                        Sponsor slot creation is available for Pro+, Venue, and Platform Admin tiers.
-                      </p>
+                      <div>
+                        <p className="broadcast-copy">Sponsor slot creation is available for Pro+ and Venue.</p>
+                        <PremiumFeatureOffer title="Sponsor Placements" feature="sponsors"
+                          description="Recognize tournament sponsors with rotating broadcast placements." />
+                      </div>
                     )}
                     <div className="broadcast-timing-slot-editor">
                       <div className="broadcast-timing-slot-editor-head">

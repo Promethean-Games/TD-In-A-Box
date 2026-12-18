@@ -12,6 +12,7 @@ import {
   getTournamentPayoutPositionLimit
 } from '@/lib/subscription';
 import { getChannelRegistry } from '@/lib/channel';
+import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import './TournamentSetup.css';
 
 const FORMATS: { value: TournamentFormat; label: string; description: string; accent: string }[] = [
@@ -377,6 +378,13 @@ export default function TournamentSetup() {
                     const isLocked =
                       (option.value === 'MODIFIED_ELIMINATION' && !canSelectModifiedElimination) ||
                       (option.value === 'CHIP_TOURNAMENT' && !canSelectChipTournament);
+                    if (isLocked) {
+                      return <PremiumFeatureOffer key={option.value} title={option.label} description={option.description}
+                        feature="formats" minimum="Pro" option triggerClassName="format-tile locked" triggerStyle={{ background: option.accent }}
+                        triggerContent={<><span className="format-label">{option.label}</span>
+                          <span className="format-description">{option.description}</span>
+                          <span className="format-lock-note">🔒 Pro</span></>} />;
+                    }
                     return (
                       <button
                         key={option.value}
@@ -390,7 +398,6 @@ export default function TournamentSetup() {
                         }}
                         role="option"
                         aria-selected={active}
-                        disabled={isLocked}
                         title={
                           isLocked
                             ? option.value === 'CHIP_TOURNAMENT'
@@ -657,6 +664,12 @@ export default function TournamentSetup() {
                     </small>
                   </span>
                 </label>
+              </div>
+            )}
+            {!canSaveTemplate && (
+              <div className="template-toggle-row">
+                <PremiumFeatureOffer title="Tournament Templates" feature="templates" minimum="Pro"
+                  description="Save a tournament setup and reuse it for future events." />
               </div>
             )}
 
