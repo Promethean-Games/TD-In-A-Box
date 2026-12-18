@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowDownToLine, Building2, CheckCircle2,
+  Activity, AlertTriangle, ArrowDownToLine, CheckCircle2,
   ChevronDown, ChevronLeft, ChevronRight, HelpCircle, CreditCard, Database,
   Eye, LayoutDashboard, LogOut, Megaphone, Menu, Radio, RefreshCw, Search,
   Settings, ShieldAlert, ShieldCheck, ScrollText, Trophy, Users, X
@@ -15,10 +15,6 @@ import {
   type AdminTournament, type AdminTournamentParticipant
 } from '@/lib/adminDashboard';
 import {
-  getSystemBroadcastSponsorDefaults, saveSystemBroadcastSponsorDefaults,
-  type BroadcastSponsorCard
-} from '@/lib/broadcast';
-import {
   listModeratedBroadcasts, listModerationAudit, moderateBroadcast,
   type ModeratedBroadcast, type ModerationAction, type ModerationAuditEntry
 } from '@/lib/broadcastModeration';
@@ -28,6 +24,7 @@ import {
 } from '@/lib/broadcastDirectory';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
+import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './AdminConsole.css';
 
@@ -58,7 +55,7 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
     pages: [
       { id: 'revenue', label: 'Revenue', icon: Activity },
       { id: 'subscriptions', label: 'Subscriptions', icon: CreditCard },
-      { id: 'advertisements', label: 'Advertisements', icon: Megaphone }
+      { id: 'advertisements', label: 'Broadcast Overlays', icon: Megaphone }
     ]
   },
   {
@@ -78,7 +75,7 @@ const pageTitles: Record<AdminPage, { title: string; subtitle: string }> = {
   players: { title: 'Player Directory', subtitle: 'Tournament participant records; these are not verified global identities.' },
   revenue: { title: 'Revenue', subtitle: 'Verified collections and recurring revenue reporting.' },
   subscriptions: { title: 'Subscriptions', subtitle: 'Stripe subscription state and entitlement synchronization.' },
-  advertisements: { title: 'Advertisements', subtitle: 'Campaign operations and current sponsor support.' },
+  advertisements: { title: 'Broadcast Overlays', subtitle: 'Manage the transparent logos displayed across every broadcast.' },
   moderation: { title: 'Moderation', subtitle: 'Broadcast restrictions and server-recorded moderation history.' },
   'audit-logs': { title: 'Audit Logs', subtitle: 'Append-only administrative events recorded by trusted backend operations.' },
   settings: { title: 'Platform Settings', subtitle: 'Current service configuration and settings that have an implemented effect.' }
@@ -220,8 +217,6 @@ export default function AdminConsole() {
   const [moderationNotes, setModerationNotes] = useState('');
   const [moderationBusy, setModerationBusy] = useState(false);
   const [selectedAudit, setSelectedAudit] = useState<AdminAuditEvent | null>(null);
-  const [sponsorDefaults, setSponsorDefaults] = useState<BroadcastSponsorCard[]>(getSystemBroadcastSponsorDefaults);
-  const [settingsStatus, setSettingsStatus] = useState('');
   const [signOutError, setSignOutError] = useState('');
 
   useEffect(() => {
@@ -280,7 +275,6 @@ export default function AdminConsole() {
     setPartialErrors([]);
     if (page === 'advertisements' || page === 'settings') {
       setLoading(false);
-      if (page === 'settings') setSponsorDefaults(getSystemBroadcastSponsorDefaults());
       return () => { active = false; };
     }
     setLoading(true);
@@ -424,15 +418,6 @@ export default function AdminConsole() {
       navigate('/login', { replace: true });
     } catch (signOutFailure) {
       setSignOutError(signOutFailure instanceof Error ? signOutFailure.message : 'Unable to sign out.');
-    }
-  };
-
-  const saveSponsorDefaults = () => {
-    try {
-      saveSystemBroadcastSponsorDefaults(sponsorDefaults);
-      setSettingsStatus('Saved in this browser. These defaults are not synchronized to other administrators.');
-    } catch (saveError) {
-      setSettingsStatus(saveError instanceof Error ? saveError.message : 'Unable to save these local defaults.');
     }
   };
 
@@ -891,18 +876,7 @@ export default function AdminConsole() {
 
         {page === 'advertisements' && (
           <div className="admin-page-content">
-            <div className="admin-stats-grid">
-              <Metric label="Campaigns" value="Unavailable" detail="No campaign data model" icon={<Megaphone />} />
-              <Metric label="Impressions / clicks" value="Unavailable" detail="No verified analytics events" icon={<Eye />} />
-              <Metric label="Advertising revenue" value="Unavailable" detail="No campaign payment records" icon={<CreditCard />} />
-              <Metric label="Placements" value="Limited" detail="Existing broadcast sponsor overlays only" icon={<Building2 />} />
-            </div>
-            <section className="admin-card admin-unavailable">
-              <Megaphone size={25} />
-              <h2>Campaign management is not configured</h2>
-              <p>The existing application supports permanent broadcast sponsor overlay defaults, but has no advertiser, campaign, creative-storage, targeting, impression, click, or advertising-payment backend. The viewer does not receive campaign creatives from a delivery service, so campaign creation and analytics are withheld.</p>
-              <button type="button" className="admin-button admin-button--outline" onClick={() => changePage('settings')}>View existing sponsor defaults</button>
-            </section>
+            <PlatformBroadcastOverlays actorId={currentUser.id} />
           </div>
         )}
 
@@ -1011,7 +985,7 @@ export default function AdminConsole() {
 
         {page === 'settings' && (
           <div className="admin-page-content">
-            <div className="admin-alert admin-alert--warning"><AlertTriangle size={18} />No shared platform settings service exists. The editable sponsor defaults below are browser-local and must not be used to configure production-wide behavior.</div>
+            <div className="admin-alert admin-alert--warning"><AlertTriangle size={18} />No shared platform settings service exists. Broadcast logo management is centralized in Broadcast Overlays.</div>
             <section className="admin-card admin-settings-card">
               <div className="admin-card__heading"><div><h2>Service and integration status</h2><p>Only status observable by this application is shown.</p></div></div>
               <dl className="admin-settings-list">
@@ -1021,26 +995,6 @@ export default function AdminConsole() {
                 <div><dt>Stripe secrets</dt><dd>Server-side only; not exposed to this page.</dd></div>
                 <div><dt>Maintenance mode</dt><dd>Not implemented. No production setting was changed.</dd></div>
               </dl>
-            </section>
-            <section className="admin-card admin-settings-card">
-              <div className="admin-card__heading"><div><h2>Broadcast sponsor defaults</h2><p>Current browser-local defaults consumed by the broadcast overlay.</p></div><span className="admin-status admin-status--warning">This browser only</span></div>
-              {sponsorDefaults.map((sponsor) => (
-                <label className="admin-setting-field" key={sponsor.id}>
-                  <span><strong>{sponsor.name}</strong><small>Overlay copy for this browser&apos;s broadcast setup.</small></span>
-                  <textarea
-                    rows={2}
-                    maxLength={240}
-                    value={sponsor.marketingBlip ?? ''}
-                    onChange={(event) => setSponsorDefaults((current) => current.map((item) =>
-                      item.id === sponsor.id ? { ...item, marketingBlip: event.target.value } : item
-                    ))}
-                  />
-                </label>
-              ))}
-              <div className="admin-settings-save">
-                <button type="button" className="admin-button admin-button--primary" onClick={saveSponsorDefaults}>Save in this browser</button>
-                {settingsStatus && <span role="status">{settingsStatus}</span>}
-              </div>
             </section>
           </div>
         )}

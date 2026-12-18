@@ -36,6 +36,171 @@
   font: inherit;
 }
 
+.admin-alert--success {
+  border-color: rgba(7, 148, 85, 0.28);
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.admin-overlays {
+  display: grid;
+  gap: 20px;
+}
+
+.admin-overlay-placements {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.admin-overlay-placement {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--admin-border);
+  border-radius: 12px;
+  background: #fbfcfe;
+}
+
+.admin-overlay-placement__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-overlay-placement__heading h3 {
+  margin: 4px 0 0;
+  font-size: 1.05rem;
+}
+
+.admin-overlay-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--admin-muted);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.admin-overlay-logo {
+  min-height: 126px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px dashed #cbd5e1;
+  border-radius: 9px;
+  background-color: #fff;
+  background-image: linear-gradient(45deg, #f1f4f8 25%, transparent 25%),
+    linear-gradient(-45deg, #f1f4f8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #f1f4f8 75%),
+    linear-gradient(-45deg, transparent 75%, #f1f4f8 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}
+
+.admin-overlay-logo img {
+  display: block;
+  max-width: min(80%, 320px);
+  max-height: 92px;
+  object-fit: contain;
+}
+
+.admin-overlay-logo span {
+  color: var(--admin-muted);
+  font-size: 0.9rem;
+}
+
+.admin-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-overlay-actions input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.admin-overlay-actions label:focus-within {
+  outline: 3px solid rgba(7, 95, 255, 0.35);
+  outline-offset: 2px;
+}
+
+.admin-overlay-broadcast-preview {
+  position: relative;
+  width: min(100%, 900px);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 50% 80%, rgba(12, 113, 74, 0.75), transparent 60%),
+    linear-gradient(145deg, #101c2c, #050b12);
+}
+
+.admin-overlay-broadcast-preview__logo {
+  position: absolute;
+  top: 4%;
+  width: 15%;
+  max-height: 10%;
+  object-fit: contain;
+}
+
+.admin-overlay-broadcast-preview__logo--top-left {
+  left: 3%;
+}
+
+.admin-overlay-broadcast-preview__logo--top-right {
+  right: 3%;
+}
+
+.admin-overlay-broadcast-preview__scoreboard {
+  position: absolute;
+  bottom: 9%;
+  left: 50%;
+  display: grid;
+  gap: 3px;
+  min-width: min(52%, 420px);
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border-radius: 5px;
+  background: rgba(0, 18, 50, 0.9);
+  color: #fff;
+  text-align: center;
+}
+
+.admin-overlay-broadcast-preview__scoreboard strong {
+  color: #c4d2e5;
+  font-size: clamp(0.55rem, 1.4vw, 0.82rem);
+  text-transform: uppercase;
+}
+
+.admin-overlay-broadcast-preview__scoreboard span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: clamp(0.65rem, 1.8vw, 1rem);
+}
+
+.admin-overlay-broadcast-preview__label {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.68rem;
+}
+
 .admin-sidebar {
   position: sticky;
   top: 0;
@@ -1266,6 +1431,9 @@ button.admin-stat:hover {
   .admin-header__right {
     justify-content: flex-start;
   }
+  .admin-overlay-placements {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 560px) {
@@ -1298,6 +1466,19 @@ button.admin-stat:hover {
   }
   .admin-card__heading {
     align-items: flex-start;
+  }
+  .admin-overlay-placement {
+    padding: 14px;
+  }
+  .admin-overlay-actions {
+    display: grid;
+  }
+  .admin-overlay-actions > * {
+    justify-content: center;
+  }
+  .admin-overlay-broadcast-preview__scoreboard {
+    min-width: 66%;
+    padding: 6px 8px;
   }
   .admin-card__heading h2 {
     font-size: 1.08rem;

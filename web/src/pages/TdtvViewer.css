@@ -48,13 +48,12 @@
 
 .viewer-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px 250px;
+  grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr);
   gap: 14px;
 }
 
 .viewer-main,
-.viewer-rail,
-.viewer-ad {
+.viewer-rail {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
   background: rgba(10, 14, 20, 0.9);
@@ -323,32 +322,6 @@
   color: rgba(255, 255, 255, 0.72);
 }
 
-.viewer-ad {
-  padding: 16px;
-  display: grid;
-  align-content: end;
-  gap: 8px;
-  background: linear-gradient(180deg, rgba(12, 17, 24, 0.95), rgba(30, 7, 10, 0.9));
-}
-
-.ad-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.viewer-ad h3 {
-  margin: 0;
-  font-size: 1.45rem;
-  color: #ff5c6b;
-}
-
-.viewer-ad p {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.8);
-}
-
 .viewer-player:fullscreen,
 .viewer-player:-webkit-full-screen {
   border-radius: 0;
@@ -361,12 +334,6 @@
     grid-template-columns: minmax(0, 1fr) 280px;
   }
 
-  .viewer-ad {
-    grid-column: 1 / -1;
-    min-height: 0;
-    justify-self: center;
-    width: min(100%, 280px);
-  }
 }
 
 @media (max-width: 900px) {
@@ -438,36 +405,16 @@
 }
 
 .viewer-layout {
-  grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr) minmax(190px, 250px);
+  grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr);
   align-items: stretch;
   gap: 16px;
 }
 
 .viewer-main,
-.viewer-rail,
-.viewer-ad {
+.viewer-rail {
   border-color: rgba(37, 205, 119, 0.3);
   border-radius: 18px;
   background: rgba(1, 13, 8, 0.9);
-}
-
-.viewer-ad {
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-  background: #05080c;
-}
-
-.viewer-ad img {
-  display: block;
-  width: 100%;
-  height: auto;
-  object-fit: contain;
-  object-position: center;
 }
 
 .viewer-main {
@@ -492,6 +439,30 @@
 
 .viewer-live-video {
   border-radius: 18px;
+}
+
+.viewer-platform-overlays {
+  position: absolute;
+  inset: 3%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.viewer-platform-overlay {
+  position: absolute;
+  top: 0;
+  width: clamp(44px, 13%, 180px);
+  max-height: 10%;
+  object-fit: contain;
+  object-position: top;
+}
+
+.viewer-platform-overlay--top-left {
+  left: 0;
+}
+
+.viewer-platform-overlay--top-right {
+  right: 0;
 }
 
 .player-head {
@@ -885,12 +856,6 @@
     grid-template-columns: minmax(0, 1fr) 280px;
   }
 
-  .viewer-ad {
-    grid-column: 1 / -1;
-    min-height: 0;
-    justify-self: center;
-    width: min(100%, 280px);
-  }
 }
 
 @media (max-width: 900px) {

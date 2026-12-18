@@ -30,8 +30,6 @@ import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/au
 import {
   type BroadcastStatus,
   type BroadcastPlayerScore,
-  PROMETHEAN_SPONSOR_ID,
-  TDTV_NETWORK_SPONSOR_ID,
   type BroadcastCameraSource,
   type BroadcastRuntimeConfig,
   type BroadcastTimingSlot,
@@ -232,7 +230,6 @@ export default function Tournament() {
   const [isPayoutOverrideOpen, setIsPayoutOverrideOpen] = useState(false);
   const [isBracketExpanded, setIsBracketExpanded] = useState(false);
   const [broadcastConfig, setBroadcastConfig] = useState<BroadcastRuntimeConfig>(() => getBroadcastRuntimeConfig());
-  const [editingSponsorId, setEditingSponsorId] = useState<string | null>(null);
   const [cameraSourceId, setCameraSourceId] = useState('');
   const [cameraInputMode, setCameraInputMode] = useState<CameraInputMode>('QR');
   const [cameraConnectionState, setCameraConnectionState] = useState<'DISCONNECTED' | 'CONNECTED'>('DISCONNECTED');
@@ -280,7 +277,6 @@ export default function Tournament() {
   });
   const [isBroadcastSaving, setIsBroadcastSaving] = useState(false);
   const [, setDirectoryVersion] = useState(0);
-  const [sponsorConfirmChecked, setSponsorConfirmChecked] = useState(false);
   const [tosConfirmChecked, setTosConfirmChecked] = useState(false);
   const [identityPromptOpenByPlayerId, setIdentityPromptOpenByPlayerId] = useState<Record<string, boolean>>({});
   const [activeBracketMatchId, setActiveBracketMatchId] = useState<string | null>(null);
@@ -470,7 +466,6 @@ export default function Tournament() {
     [broadcastChannelAccessKey]
   );
   const isPayingMember = canAccessEntitlement(currentUser, 'broadcast.local');
-  const canManageSponsorSlots = canAccessEntitlement(currentUser, 'broadcast.sponsors');
   const canUseTdChannelHub = canAccessEntitlement(currentUser, 'broadcast.tdtv');
   const canUseQrCamera = isPayingMember;
   const canUseUsbCamera = isPayingMember;
@@ -1403,8 +1398,6 @@ export default function Tournament() {
     void previewSelectedSource();
   }, [broadcastConfig.streamStatus, cameraConnectionState, cameraInputMode, previewSelectedSource, selectedCameraSource]);
 
-  const editingSponsor = broadcastConfig.sponsorCards.find((sponsor) => sponsor.id === editingSponsorId) ?? null;
-  const marketingWordCount = (editingSponsor?.marketingBlip || '').trim().split(/\s+/).filter(Boolean).length;
   const hasEligibleBroadcastChannel = Boolean(
     selectedBroadcastChannel &&
       allowedBroadcastChannels.some((channel) => channel.id === selectedBroadcastChannel.id)
@@ -1415,14 +1408,10 @@ export default function Tournament() {
     Boolean(selectedCameraSource?.id) &&
     Boolean(selectedCameraSource?.id && (broadcastConfig.cameraTableMap?.[selectedCameraSource.id] ?? 0) > 0);
   const hasMappedCameraTable = Boolean(selectedCameraSource?.id && (broadcastConfig.cameraTableMap?.[selectedCameraSource.id] ?? 0) > 0);
-  const allSponsorCardsReady = broadcastConfig.sponsorCards.every(
-    (sponsor) => sponsor.name.trim().length > 0 && (sponsor.marketingBlip?.trim().length ?? 0) > 0
-  );
   const broadcastReadinessChecklist = [
     { id: 'camera', label: 'Camera feed connected', ready: hasConnectedCameraFeed },
     { id: 'table', label: 'Camera mapped to a table', ready: hasMappedCameraTable },
-    { id: 'channel', label: 'Eligible TDTV channel assigned', ready: hasEligibleBroadcastChannel },
-    { id: 'sponsors', label: 'All sponsor cards include title and blurb', ready: allSponsorCardsReady }
+    { id: 'channel', label: 'Eligible TDTV channel assigned', ready: hasEligibleBroadcastChannel }
   ];
   const canGoLive = broadcastReadinessChecklist.every((item) => item.ready);
   const connectedCameraSources = connectedCameraIds
@@ -1737,39 +1726,19 @@ export default function Tournament() {
     });
   }, []);
 
-  const getSponsorTimingSlotId = (sponsorId: string) => `slot-${sponsorId}`;
-
-  const isSystemSponsorTimingSlot = (slot: Pick<BroadcastTimingSlot, 'id'>) =>
-    slot.id === getSponsorTimingSlotId(TDTV_NETWORK_SPONSOR_ID) ||
-    slot.id === getSponsorTimingSlotId(PROMETHEAN_SPONSOR_ID);
-
   const isProtectedTimingSlot = (slot: Pick<BroadcastTimingSlot, 'id' | 'kind' | 'permanent'>) =>
-    isSystemSponsorTimingSlot(slot) ||
     slot.permanent === true ||
     slot.kind === 'LEADERBOARD' ||
     slot.kind === 'RACE';
 
   const handleToggleTimingSlotVisibility = (slot: BroadcastTimingSlot) => {
-    if (isSystemSponsorTimingSlot(slot)) return;
     const nextEnabled = !slot.enabled;
 
     updateBroadcastConfig((current) => {
       const nextTimingSlots = current.timingSlots.map((entry) =>
         entry.id === slot.id ? { ...entry, enabled: nextEnabled } : entry
       );
-      const sponsor = current.sponsorCards.find((entry) => getSponsorTimingSlotId(entry.id) === slot.id);
-
-      if (!sponsor) {
-        return { ...current, timingSlots: nextTimingSlots };
-      }
-
-      return {
-        ...current,
-        timingSlots: nextTimingSlots,
-        sponsorCards: current.sponsorCards.map((entry) =>
-          entry.id === sponsor.id ? { ...entry, enabled: nextEnabled } : entry
-        )
-      };
+      return { ...current, timingSlots: nextTimingSlots };
     });
   };
 
@@ -1778,20 +1747,8 @@ export default function Tournament() {
 
     updateBroadcastConfig((current) => {
       const nextTimingSlots = current.timingSlots.filter((entry) => entry.id !== slot.id);
-      const sponsor = current.sponsorCards.find((entry) => getSponsorTimingSlotId(entry.id) === slot.id);
-
-      if (!sponsor) {
-        return { ...current, timingSlots: nextTimingSlots };
-      }
-
-      return {
-        ...current,
-        timingSlots: nextTimingSlots,
-        sponsorCards: current.sponsorCards.filter((entry) => entry.id !== sponsor.id)
-      };
+      return { ...current, timingSlots: nextTimingSlots };
     });
-
-    if (editingSponsorId === slot.id) setEditingSponsorId(null);
   };
 
   const assignCameraToTable = (cameraId: string, tableNumber: number) => {
@@ -2959,11 +2916,6 @@ export default function Tournament() {
       setCameraError('Assign this camera to a table before going live.');
       return;
     }
-    if (!allSponsorCardsReady) {
-      setCameraError('Each sponsor card must include a title and marketing blurb before going live.');
-      return;
-    }
-    setSponsorConfirmChecked(false);
     setTosConfirmChecked(false);
     setIsGoLiveConfirmOpen(true);
   };
@@ -3014,10 +2966,6 @@ export default function Tournament() {
   const handleConfirmGoLive = async () => {
     if (!tosConfirmChecked) {
       setCameraError('You must agree to the broadcast ToS to go live.');
-      return;
-    }
-    if (canManageSponsorSlots && !sponsorConfirmChecked) {
-      setCameraError('Confirm sponsorship settings before going live.');
       return;
     }
     if (!selectedBroadcastChannel) return;
@@ -3124,97 +3072,6 @@ export default function Tournament() {
     } finally {
       setIsBroadcastSaving(false);
     }
-  };
-
-  const handleAddSponsorSlot = () => {
-    if (!canManageSponsorSlots) return;
-    const sponsorId = `sponsor-${Date.now()}`;
-    const slotId = getSponsorTimingSlotId(sponsorId);
-
-    updateBroadcastConfig((current) => ({
-      ...current,
-      sponsorCards: [
-        ...current.sponsorCards,
-        {
-          id: sponsorId,
-          name: 'New sponsor',
-          durationSeconds: 10,
-          marketingBlip: '',
-          logoDataUrl: '',
-          permanent: false,
-          enabled: true
-        }
-      ],
-      timingSlots: [
-        ...current.timingSlots,
-        {
-          id: slotId,
-          label: 'New sponsor Sponsor Slot',
-          kind: 'SPONSOR' as const,
-          durationSeconds: 10,
-          enabled: true,
-          permanent: false
-        }
-      ]
-    }));
-  };
-
-  const handleSponsorFieldChange = (
-    sponsorId: string,
-    field: 'name' | 'durationSeconds' | 'marketingBlip',
-    value: string
-  ) => {
-    updateBroadcastConfig((current) => {
-      const nextSponsorCards = current.sponsorCards.map((sponsor) => {
-        if (sponsor.id !== sponsorId) return sponsor;
-        if (sponsor.permanent && field !== 'durationSeconds') return sponsor;
-        if (field === 'durationSeconds') {
-          const minimumDuration = sponsor.permanent ? 5 : 10;
-          const fallbackDuration = sponsor.permanent ? 15 : 10;
-          const nextDuration = Math.max(minimumDuration, Math.floor(Number(value) || fallbackDuration));
-          return { ...sponsor, durationSeconds: nextDuration };
-        }
-        if (field === 'marketingBlip') {
-          const words = value.trim().split(/\s+/).filter(Boolean);
-          const nextBlip = words.slice(0, 25).join(' ');
-          return { ...sponsor, marketingBlip: nextBlip };
-        }
-        return { ...sponsor, name: value };
-      });
-
-      const nextTimingSlots = current.timingSlots.map((slot) => {
-        if (slot.id !== getSponsorTimingSlotId(sponsorId)) return slot;
-
-        const sponsor = nextSponsorCards.find((entry) => entry.id === sponsorId);
-        if (!sponsor) return slot;
-
-        if (field === 'durationSeconds') {
-          return { ...slot, durationSeconds: sponsor.durationSeconds };
-        }
-        if (field === 'name') {
-          return { ...slot, label: `${sponsor.name} Sponsor Slot` };
-        }
-        return slot;
-      });
-
-      return { ...current, sponsorCards: nextSponsorCards, timingSlots: nextTimingSlots };
-    });
-  };
-
-  const handleSponsorLogoUpload = (sponsorId: string, file: File | null) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : null;
-      if (!result) return;
-      updateBroadcastConfig((current) => ({
-        ...current,
-        sponsorCards: current.sponsorCards.map((sponsor) =>
-          sponsor.id === sponsorId && !sponsor.permanent ? { ...sponsor, logoDataUrl: result } : sponsor
-        )
-      }));
-    };
-    reader.readAsDataURL(file);
   };
 
   const canCreateBracket = !currentTournament.bracketGenerated;
@@ -4552,31 +4409,14 @@ export default function Tournament() {
                         )}
                       </div>
                     </div>
-                    {!canManageSponsorSlots && (
-                      <div>
-                        <p className="broadcast-copy">Sponsor slot creation is available for Pro+ and Venue.</p>
-                        <PremiumFeatureOffer title="Sponsor Placements" feature="sponsors"
-                          description="Recognize tournament sponsors with rotating broadcast placements." />
-                      </div>
-                    )}
                     <div className="broadcast-timing-slot-editor">
                       <div className="broadcast-timing-slot-editor-head">
                         <strong>Timing Slots</strong>
-                        <div className="broadcast-timing-slot-editor-head-actions">
-                          <span>{broadcastConfig.timingSlots.filter((slot) => slot.enabled).length} active</span>
-                          {canManageSponsorSlots && (
-                            <button type="button" className="secondary-action" onClick={handleAddSponsorSlot}>
-                              Add sponsor slot
-                            </button>
-                          )}
-                        </div>
+                        <span>{broadcastConfig.timingSlots.filter((slot) => slot.kind !== 'SPONSOR' && slot.enabled).length} active</span>
                       </div>
                       <div className="broadcast-timing-slot-editor-list">
-                        {broadcastConfig.timingSlots.map((slot) => {
-                          const isSponsorSlot = slot.kind === 'SPONSOR';
-                          const sponsor = broadcastConfig.sponsorCards.find((entry) => getSponsorTimingSlotId(entry.id) === slot.id);
+                        {broadcastConfig.timingSlots.filter((slot) => slot.kind !== 'SPONSOR').map((slot) => {
                           const eyeButtonLabel = slot.enabled ? 'Hide overlay' : 'Show overlay';
-                          const isSystemSponsor = isSystemSponsorTimingSlot(slot);
                           const canDelete = !isProtectedTimingSlot(slot);
 
                           return (
@@ -4585,9 +4425,8 @@ export default function Tournament() {
                                 type="button"
                                 className="slot-visibility-toggle"
                                 onClick={() => handleToggleTimingSlotVisibility(slot)}
-                                disabled={isSystemSponsor}
                                 aria-label={eyeButtonLabel}
-                                title={isSystemSponsor ? 'This required TDTV Network or Promethean Games slot cannot be hidden.' : eyeButtonLabel}
+                                title={eyeButtonLabel}
                               >
                                 {slot.enabled ? <Eye size={16} /> : <EyeOff size={16} />}
                               </button>
@@ -4596,16 +4435,6 @@ export default function Tournament() {
                                 <span>{slot.kind}</span>
                               </div>
                               <div className="broadcast-timing-slot-editor-actions">
-                                {isSponsorSlot && canManageSponsorSlots && (
-                                  <button
-                                    type="button"
-                                    className="small-action-btn"
-                                    onClick={() => setEditingSponsorId(sponsor?.id ?? slot.id.replace(/^slot-/, ''))}
-                                    aria-label={`Edit ${slot.label}`}
-                                  >
-                                    ✎
-                                  </button>
-                                )}
                                 {canDelete && (
                                   <button
                                     type="button"
@@ -4623,11 +4452,6 @@ export default function Tournament() {
                                   value={slot.durationSeconds}
                                   onChange={(event) => {
                                     const nextDuration = Math.max(5, Number(event.target.value) || 5);
-                                    if (isSponsorSlot && sponsor) {
-                                      handleSponsorFieldChange(sponsor.id, 'durationSeconds', String(nextDuration));
-                                      return;
-                                    }
-
                                     updateBroadcastConfig((current) => ({
                                       ...current,
                                       timingSlots: current.timingSlots.map((entry) =>
@@ -4644,74 +4468,6 @@ export default function Tournament() {
                         })}
                       </div>
                     </div>
-
-                    {editingSponsor && (
-                      <div className="sponsor-editor">
-                        <div className="sponsor-editor-head">
-                          <h4>Edit Sponsor Slot</h4>
-                          <button type="button" className="small-action-btn" onClick={() => setEditingSponsorId(null)}>
-                            Done
-                          </button>
-                        </div>
-                        {editingSponsor.logoDataUrl && (
-                          <div className="sponsor-editor-preview">
-                            <img src={editingSponsor.logoDataUrl} alt={`${editingSponsor.name} logo`} />
-                          </div>
-                        )}
-                        {editingSponsor.permanent && (
-                          <p className="broadcast-copy">
-                            This permanent sponsorship card is baked in. Only the duration can be adjusted.
-                          </p>
-                        )}
-                        <label className="control-group">
-                          <span>Sponsor name</span>
-                          <input
-                            type="text"
-                            value={editingSponsor.name}
-                            onChange={(event) =>
-                              handleSponsorFieldChange(editingSponsor.id, 'name', event.target.value)
-                            }
-                            disabled={editingSponsor.permanent}
-                          />
-                        </label>
-                        <label className="control-group">
-                          <span title={editingSponsor.permanent ? 'Permanent sponsor minimum is 5 seconds.' : 'Minimum slot duration is 10 seconds.'}>
-                            Slot duration (seconds)
-                          </span>
-                          <input
-                            type="number"
-                            min={editingSponsor.permanent ? 5 : 10}
-                            value={editingSponsor.durationSeconds}
-                            onChange={(event) =>
-                              handleSponsorFieldChange(editingSponsor.id, 'durationSeconds', event.target.value)
-                            }
-                          />
-                        </label>
-                        <label className="control-group">
-                          <span>Marketing blip (25 words max)</span>
-                          <textarea
-                            value={editingSponsor.marketingBlip}
-                            onChange={(event) =>
-                              handleSponsorFieldChange(editingSponsor.id, 'marketingBlip', event.target.value)
-                            }
-                            rows={3}
-                            disabled={editingSponsor.permanent}
-                          />
-                          <small>{marketingWordCount}/25 words</small>
-                        </label>
-                        <label className="control-group">
-                          <span>Logo upload</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={editingSponsor.permanent}
-                            onChange={(event) =>
-                              handleSponsorLogoUpload(editingSponsor.id, event.target.files?.[0] ?? null)
-                            }
-                          />
-                        </label>
-                      </div>
-                    )}
                   </article>
 
                   <article className="broadcast-panel">
@@ -4773,17 +4529,7 @@ export default function Tournament() {
             <div className="broadcast-modal-backdrop" role="dialog" aria-modal="true" aria-label="Confirm go live">
               <div className="broadcast-modal">
                 <h3>Confirm broadcast launch</h3>
-                <p>Before going live, confirm sponsorship settings and agree to TD in a Box broadcast terms.</p>
-                {canManageSponsorSlots && (
-                  <label className="broadcast-check-row">
-                    <input
-                      type="checkbox"
-                      checked={sponsorConfirmChecked}
-                      onChange={(event) => setSponsorConfirmChecked(event.target.checked)}
-                    />
-                    <span>I reviewed sponsorship logos, durations, and marketing blips for this broadcast.</span>
-                  </label>
-                )}
+                <p>Before going live, agree to TD in a Box broadcast terms.</p>
                 <label className="broadcast-check-row">
                   <input
                     type="checkbox"

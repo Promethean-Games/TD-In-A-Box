@@ -545,36 +545,13 @@ export function getBroadcastOverlayFrames(
 
   const canShowBasicOverlays = hasEntitlement(overlayConfig.accessTier, 'broadcast.overlays');
   const canShowAdvancedOverlays = hasEntitlement(overlayConfig.accessTier, 'broadcast.overlays_advanced');
-  const canRotateSponsors =
-    overlayConfig.autoRotateSponsors && hasEntitlement(overlayConfig.accessTier, 'broadcast.sponsors');
   if (!canShowBasicOverlays) {
     return [defaultFrame];
   }
 
-  const sponsorBySlotId = new Map<string, BroadcastSponsorCard>(
-    overlayConfig.sponsorCards.map((sponsor) => [`slot-${sponsor.id}`, sponsor] as const)
-  );
   const frames = overlayConfig.timingSlots
-    .filter((slot) => slot.enabled)
+    .filter((slot) => slot.enabled && slot.kind !== 'SPONSOR')
     .flatMap((slot): BroadcastOverlayFrame[] => {
-      if (slot.kind === 'SPONSOR') {
-        if (!canRotateSponsors) return [];
-        const sponsor = sponsorBySlotId.get(slot.id);
-        if (!sponsor || !sponsor.enabled) return [];
-        return [
-          {
-            id: slot.id,
-            kind: slot.kind,
-            label: slot.label,
-            durationSeconds: slot.durationSeconds,
-            title: sponsor.name,
-            subtitle: sponsor.marketingBlip?.trim() || 'Thanks for supporting live pool coverage on TDTV.',
-            caption: `${publication.venue} • ${publication.location}`,
-            logoDataUrl: sponsor.logoDataUrl
-          }
-        ];
-      }
-
       if (slot.kind === 'CUSTOM') {
         if (!canShowAdvancedOverlays) return [];
         return [
@@ -825,18 +802,11 @@ export function getTdtvLobbySlides(tournaments: Tournament[]): TdtvLoopSlide[] {
     highlights.length > 0
       ? `Now featuring: ${highlights.join(' • ')}`
       : 'New venues are joining TDTV weekly. Apply to get your room featured.';
-  const sponsorSlides = getSystemBroadcastSponsorDefaults().map((sponsor) => ({
-    id: `sponsor-${sponsor.id}`,
-    title: sponsor.name,
-    body: sponsor.marketingBlip ?? 'Featured TDTV network sponsor.',
-    logoDataUrl: sponsor.logoDataUrl
-  }));
-
   return [
     {
       id: 'welcome',
       title: 'Welcome to TDTV Channel 00',
-      body: 'This is the always-on lobby loop for tutorials, network announcements, and partner highlights.'
+      body: 'This is the always-on lobby loop for tutorials and network announcements.'
     },
     {
       id: 'tutorial',
@@ -847,8 +817,7 @@ export function getTdtvLobbySlides(tournaments: Tournament[]): TdtvLoopSlide[] {
       id: 'venues',
       title: 'Venue spotlight',
       body: highlightLine
-    },
-    ...sponsorSlides
+    }
   ];
 }
 

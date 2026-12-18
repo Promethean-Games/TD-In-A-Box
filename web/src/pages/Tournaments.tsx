@@ -48,7 +48,6 @@ export default function Tournaments() {
     featuredTable: '',
     cameraPreset: '',
     overlayDuration: 8,
-    sponsorRotation: true,
     streamMode: 'standby'
   });
 
@@ -387,14 +386,6 @@ export default function Tournaments() {
                     <small>{broadcastConfig.overlayDuration}s</small>
                   </label>
 
-                  <label className="field-toggle">
-                    <input
-                      type="checkbox"
-                      checked={broadcastConfig.sponsorRotation}
-                      onChange={(event) => setBroadcastConfig((current) => ({ ...current, sponsorRotation: event.target.checked }))}
-                    />
-                    <span>Auto-rotate sponsor cards</span>
-                  </label>
                 </div>
               </div>
 
@@ -426,26 +417,11 @@ export default function Tournaments() {
               <div className="broadcast-panel">
                 <div className="broadcast-panel__header">
                   <div>
-                    <span className="eyebrow">Overlay</span>
-                    <h3>Brand and sponsorship</h3>
+                    <span className="eyebrow">Global broadcast overlays</span>
+                    <h3>Platform logo placements</h3>
                   </div>
                 </div>
-
-                <div className="overlay-list">
-                  {broadcastConfig.sponsorRotation && broadcastConfig.featuredTable ? (
-                    ['Promethean Games', 'Parlor Room', 'TDTV Network'].map((brand, index) => (
-                      <div key={brand} className="overlay-item">
-                        <div>
-                          <strong>{brand}</strong>
-                          <small>{index === 0 ? 'Primary sponsor' : `${Math.max(6, 10 - index)}s rotation`}</small>
-                        </div>
-                        <span>{index === 0 ? 'On' : 'Queued'}</span>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="empty-state-inline">No sponsor overlays are configured for this broadcast.</div>
-                  )}
-                </div>
+                <p className="broadcast-copy">Logo overlays are centrally managed by TDTV administrators and are consistent across broadcasts.</p>
               </div>
             </section>
           )}

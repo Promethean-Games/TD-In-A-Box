@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const directorId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const adminId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const viewerId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const broadcastId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const requestId = 'request-tdiab-test-001';
 
@@ -45,7 +46,7 @@ test('moderation authorization and audit append are trusted and atomic', async (
         updated_at timestamptz not null default now()
       );
       insert into auth.users values
-        ('${directorId}'), ('${adminId}');
+        ('${directorId}'), ('${adminId}'), ('${viewerId}');
       insert into public.tdtv_broadcasts (
         broadcast_id, owner_id, tournament_id, channel_id, title, status
       ) values (
@@ -85,6 +86,26 @@ test('moderation authorization and audit append are trusted and atomic', async (
       db.query(
         'select public.admin_moderate_tdtv_broadcast($1, $2, $3)',
         [broadcastId, 'TERMINATE', 'Unauthorized director attempt']
+      ),
+      /Trusted platform administrator required/
+    );
+    assert.equal(
+      (await db.query('select count(*)::int as count from public.platform_admin_audit_events')).rows[0].count,
+      0
+    );
+
+    await db.exec(`
+      select set_config('request.jwt.claim.sub', '${viewerId}', false);
+      select set_config('test.is_platform_admin', 'false', false);
+    `);
+    await assert.rejects(
+      db.query('select * from public.admin_list_tdtv_moderation()'),
+      /Trusted platform administrator required/
+    );
+    await assert.rejects(
+      db.query(
+        'select public.admin_moderate_tdtv_broadcast($1, $2, $3)',
+        [broadcastId, 'TERMINATE', 'Unauthorized viewer attempt']
       ),
       /Trusted platform administrator required/
     );

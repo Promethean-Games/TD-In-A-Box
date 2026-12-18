@@ -22,6 +22,22 @@ In an isolated Supabase project, first confirm the existing bootstrap and truste
 
 The current migration directory also contains `20261218050000_director_onboarding.sql`, `20261218060000_conversion_analytics.sql`, and `20261218070000_director_entitlement_enforcement.sql`; later migrations depend on objects established earlier in the ordered set. The Stripe migration `20261218030000_stripe_subscriptions.sql` is existing billing infrastructure. The complete current migration set was applied by the isolated PGlite compatibility harness, but not by Supabase CLI/local or staging. Before deployment, inspect the complete pending set and confirm which migrations are already applied in the target project. Do not apply any migration to production without explicit authorization, backup, isolated verification, and review.
 
+### Current migration dependency notes
+
+The checked-in sequence starts with persistent comments/broadcasts (`20261216000000`, `20261216010000`), then profiles and trusted administrator helpers (`20261217010000`, `20261217020000`, `20261217030000`). The operations below depend on those base objects; preserve timestamp order:
+
+| Migration | Direct prerequisites or objects it extends |
+|---|---|
+| `20261218010000_tdtv_broadcast_moderation.sql` | Broadcast directory/tables, `auth.users`, profiles, and `public.is_platform_admin_user()`. |
+| `20261218020000_venue_capacity_limits.sql` | Existing tournament and venue-capacity schema plus `public.is_platform_admin_user()`. |
+| `20261218030000_stripe_subscriptions.sql` | `auth.users`, profiles, trusted administrator predicate, and Stripe Edge Function/service-role callers. |
+| `20261218040000_platform_admin_audit.sql` | `public.tdtv_moderation_audit`, `public.is_platform_admin_user()`, `public.channels`, and `gen_random_uuid()`. |
+| `20261218050000_director_onboarding.sql` | Profiles, `auth.users` app metadata, and the subscription tier/role schema. |
+| `20261218060000_conversion_analytics.sql` | Profiles, `director_welcome`, Stripe checkout attempts and `stripe_apply_sync`, plus the trusted administrator predicate. |
+| `20261218070000_director_entitlement_enforcement.sql` | Auth/profile entitlement data, tournaments including `format` and `is_template`, broadcast configs, and `public.is_platform_admin_user()`. |
+
+This dependency summary is based on the migration files and the isolated compatibility run; it is not a report of what is pending in any remote project's migration history. No down-migration scripts are supplied for the full sequence. Rollback of the audit extension is described below; rollback of other migrations needs a separate reviewed procedure that accounts for their downstream callers/data and must not be inferred from this ordering.
+
 ## Rollback
 
 Revert the web deployment to the prior `dist-admin` artifact. For a database rollback, first stop dependent admin mutations, confirm audit retention requirements, and export the new audit table. In a separately reviewed rollback migration, drop only the `append_tdtv_moderation_admin_audit` trigger/function, the `reject_platform_admin_audit_update` trigger, `append_platform_admin_audit_event` and `reject_platform_admin_audit_mutation` functions, the `trusted_admin_reads_platform_admin_audit_events` and `trusted_admin_reads_platform_channels` policies plus the channel read grant, and finally the audit table/indexes if retention approval permits. Preserve the pre-existing moderation audit table and trusted-admin authorization function. Do not drop shared tables or remove unrelated admin policies. This migration has not been applied to production.
