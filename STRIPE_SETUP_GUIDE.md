@@ -22,7 +22,7 @@ Based on the implemented Stripe API calls, configure the restricted key with:
 
 - Customers: **Write** (`customer_write`) for customer creation.
 - Checkout Sessions: **Write** (`checkout_session_write`) for creation and
-  retrieval.
+  retrieval and expiration of superseded sessions.
 - Subscriptions: **Read** (`subscription_read`) for listing subscriptions.
 - Invoices: **Read** (`invoice_read`) for the expanded latest invoice.
 - Customer Portal: **Write** (`customer_portal_write`) for portal sessions.
@@ -58,7 +58,9 @@ and resumption in Stripe Customer Portal settings. There is no scheduled sweep
 for missed events or elapsed subscription periods; use authenticated
 reconciliation and monitor webhook failures until an appropriate recovery job
 has been designed and tested. An unresolved checkout attempt older than
-20 hours requires operator investigation.
+20 hours requires operator investigation. A change of plan expires an existing
+open session before reserving a new one. An unresolved in-flight or completed
+session is not replaced automatically.
 
 To run the local database fixture, install its declared development dependency
 with `npm install --prefix .\supabase\tests` and run

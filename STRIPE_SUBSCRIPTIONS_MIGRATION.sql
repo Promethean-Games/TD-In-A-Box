@@ -84,28 +84,45 @@ create policy "users_and_trusted_admin_read_billing_subscriptions"
   using (auth.uid() = user_id or public.is_platform_admin_user());
 
 create function public.stripe_reserve_checkout(p_user_id uuid, p_tier public.subscription_tier)
-returns public.stripe_checkout_attempts
+returns table(user_id uuid, attempt_id uuid, tier public.subscription_tier,
+  stripe_session_id text, created_at timestamptz, selection_matches boolean)
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare attempt public.stripe_checkout_attempts;
 begin
-  if p_tier not in ('PRO_PLUS', 'VENUE') then raise exception 'Invalid checkout tier'; end if;
+  if p_tier is null or p_tier not in ('PRO_PLUS', 'VENUE') then raise exception 'Invalid checkout tier'; end if;
   insert into public.stripe_checkout_attempts (user_id, attempt_id, tier)
-    values (p_user_id, gen_random_uuid(), p_tier) on conflict (user_id) do nothing;
-  select * into strict attempt from public.stripe_checkout_attempts where user_id = p_user_id;
-  return attempt;
+    values (p_user_id, gen_random_uuid(), p_tier) on conflict on constraint stripe_checkout_attempts_pkey do nothing;
+  return query select a.user_id, a.attempt_id, a.tier, a.stripe_session_id, a.created_at, a.tier = p_tier
+    from public.stripe_checkout_attempts a where a.user_id = p_user_id;
 end;
 $$;
 
-create function public.stripe_reserve_sync(p_customer_id text)
+-- Only call after Stripe confirms that the identified session is expired.
+create function public.stripe_replace_checkout(
+  p_user_id uuid, p_attempt_id uuid, p_session_id text, p_tier public.subscription_tier
+)
+returns setof public.stripe_checkout_attempts
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_tier is null or p_tier not in ('PRO_PLUS', 'VENUE') or p_session_id is null then
+    raise exception 'Invalid checkout replacement';
+  end if;
+  return query update public.stripe_checkout_attempts a
+    set attempt_id = gen_random_uuid(), tier = p_tier, stripe_session_id = null, created_at = now()
+    where a.user_id = p_user_id and a.attempt_id = p_attempt_id and a.stripe_session_id = p_session_id
+    returning a.*;
+end;
+$$;
+
+create function public.stripe_reserve_sync(p_customer_id text, p_livemode boolean)
 returns table(user_id uuid, livemode boolean, generation bigint)
 language sql security definer set search_path = public, pg_temp as $$
   update public.stripe_customers c set sync_generation = c.sync_generation + 1
-  where c.stripe_customer_id = p_customer_id
+  where c.stripe_customer_id = p_customer_id and p_livemode is not null and c.livemode = p_livemode
   returning c.user_id, c.livemode, c.sync_generation;
 $$;
 
 create function public.stripe_apply_sync(
-  p_user_id uuid, p_customer_id text, p_generation bigint, p_subscriptions jsonb,
+  p_user_id uuid, p_customer_id text, p_generation bigint, p_livemode boolean, p_subscriptions jsonb,
   p_event jsonb, p_source text
 )
 returns text language plpgsql security definer set search_path = public, auth, pg_temp as $$
@@ -120,9 +137,41 @@ declare
   inserted integer;
 begin
   select * into strict c from public.stripe_customers where user_id = p_user_id for update;
-  if c.stripe_customer_id <> p_customer_id or c.sync_generation <> p_generation then
+  if c.stripe_customer_id is distinct from p_customer_id or c.sync_generation is distinct from p_generation then
     raise exception 'Stale or invalid billing synchronization';
   end if;
+  if p_livemode is null or c.livemode is distinct from p_livemode then
+    raise exception 'Stripe mode mismatch';
+  end if;
+  if p_source is null or p_source not in ('webhook', 'customer', 'test')
+    or (p_source = 'webhook' and p_event is null) then
+    raise exception 'Invalid synchronization source';
+  end if;
+  if jsonb_typeof(p_subscriptions) is distinct from 'array' then raise exception 'Invalid subscriptions'; end if;
+  if p_event is not null and (
+    jsonb_typeof(p_event) is distinct from 'object'
+    or jsonb_typeof(p_event->'livemode') is distinct from 'boolean'
+    or (p_event->>'livemode')::boolean is distinct from p_livemode
+    or p_event->>'customer' is distinct from p_customer_id
+    or coalesce(p_event->>'id', '') !~ '^evt_[A-Za-z0-9]+$'
+    or coalesce(p_event->>'type', '') = ''
+    or jsonb_typeof(p_event->'created') is distinct from 'number'
+  ) then raise exception 'Invalid webhook event mode or customer'; end if;
+  for entry in select value from jsonb_array_elements(p_subscriptions) loop
+    if jsonb_typeof(entry) is distinct from 'object'
+      or jsonb_typeof(entry->'livemode') is distinct from 'boolean'
+      or (entry->>'livemode')::boolean is distinct from p_livemode
+      or entry->>'customer' is distinct from p_customer_id
+      or coalesce(entry->>'id', '') !~ '^sub_[A-Za-z0-9]+$'
+      or coalesce(entry->>'price_id', '') = ''
+      or coalesce(entry->>'tier', '') not in ('PRO_PLUS', 'VENUE')
+      or coalesce(entry->>'status', '') = ''
+      or jsonb_typeof(entry->'entitled') is distinct from 'boolean'
+      or jsonb_typeof(entry->'cancel_at_period_end') is distinct from 'boolean'
+      or jsonb_typeof(entry->'current_period_start') is distinct from 'number'
+      or jsonb_typeof(entry->'current_period_end') is distinct from 'number'
+    then raise exception 'Invalid subscription mode, customer, or data'; end if;
+  end loop;
   if p_event is not null then
     event_id := p_event->>'id';
     insert into public.stripe_webhook_events (stripe_event_id, event_type, stripe_created_at, livemode, processed_at)
@@ -131,9 +180,7 @@ begin
     get diagnostics inserted = row_count;
     if inserted = 0 then return 'duplicate'; end if;
   end if;
-  if jsonb_typeof(p_subscriptions) <> 'array' then raise exception 'Invalid subscriptions'; end if;
   for entry in select value from jsonb_array_elements(p_subscriptions) loop
-    if (entry->>'livemode')::boolean <> c.livemode then raise exception 'Stripe mode mismatch'; end if;
     insert into public.stripe_subscriptions (
       stripe_subscription_id, user_id, stripe_customer_id, stripe_price_id, tier, status,
       current_period_start, current_period_end, cancel_at_period_end, cancel_at, canceled_at, livemode
@@ -184,10 +231,12 @@ end;
 $$;
 
 revoke all on function public.stripe_reserve_checkout(uuid, public.subscription_tier),
-  public.stripe_reserve_sync(text), public.stripe_apply_sync(uuid, text, bigint, jsonb, jsonb, text)
+  public.stripe_replace_checkout(uuid, uuid, text, public.subscription_tier),
+  public.stripe_reserve_sync(text, boolean), public.stripe_apply_sync(uuid, text, bigint, boolean, jsonb, jsonb, text)
   from public, anon, authenticated;
 grant execute on function public.stripe_reserve_checkout(uuid, public.subscription_tier),
-  public.stripe_reserve_sync(text), public.stripe_apply_sync(uuid, text, bigint, jsonb, jsonb, text)
+  public.stripe_replace_checkout(uuid, uuid, text, public.subscription_tier),
+  public.stripe_reserve_sync(text, boolean), public.stripe_apply_sync(uuid, text, bigint, boolean, jsonb, jsonb, text)
   to service_role;
 
 commit;

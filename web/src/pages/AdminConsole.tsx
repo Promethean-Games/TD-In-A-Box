@@ -1,1284 +1,1118 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-
-interface AdminEntityRecord {
-  id: string;
-  name: string;
-  type: 'USER' | 'TD' | 'VENUE' | 'PLAYER' | 'CHANNEL' | 'TOURNAMENT' | 'BROADCAST';
-  group: 'people' | 'tdtv' | 'events';
-  status: string;
-  identifier: string;
-  detail: string;
-  actions: string[];
-}
-import { getCurrentUser, hasPermission, listEffectivePermissions } from '@/lib/auth';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  getSystemBroadcastSponsorDefaults,
-  saveSystemBroadcastSponsorDefaults,
+  Activity, AlertTriangle, ArrowDownToLine, Building2, CheckCircle2,
+  ChevronDown, ChevronLeft, ChevronRight, HelpCircle, CreditCard, Database,
+  Eye, LayoutDashboard, LogOut, Megaphone, Menu, Radio, RefreshCw, Search,
+  Settings, ShieldAlert, ShieldCheck, ScrollText, Trophy, Users, X
+} from 'lucide-react';
+import { getCurrentUser, signOutCurrentUser } from '@/lib/auth';
+import {
+  ADMIN_PAGE_SIZE, exportAuditEventsCsv, listAdminAuditEvents, listAdminChannels,
+  countAdminSubscriptionsByStatus, countAdminTournamentsByStatus,
+  listAdminParticipants, listAdminSubscriptions, listAdminTournaments,
+  type AdminAuditEvent, type AdminChannel, type AdminSubscription,
+  type AdminTournament, type AdminTournamentParticipant
+} from '@/lib/adminDashboard';
+import {
+  getSystemBroadcastSponsorDefaults, saveSystemBroadcastSponsorDefaults,
   type BroadcastSponsorCard
 } from '@/lib/broadcast';
-import {
-  getChannelRegistry,
-  getVenueChannelChangeRequests,
-  resolveVenueChannelChangeRequest
-} from '@/lib/channel';
-import { useTournamentStore } from '@/store/tournamentStore';
-import { getAuditLogEntries, recordAuditAction } from '@/lib/audit';
 import {
   listModeratedBroadcasts, listModerationAudit, moderateBroadcast,
   type ModeratedBroadcast, type ModerationAction, type ModerationAuditEntry
 } from '@/lib/broadcastModeration';
 import {
-  formatApplicationReportTimestamp,
-  getApplicationReportInstanceKey,
-  getApplicationReportInstanceLabel,
-  readCachedApplicationReports,
-  listApplicationReports,
-  type ApplicationReport
-} from '@/lib/applicationReports';
+  getTdtvBroadcastDirectory, refreshTdtvBroadcastDirectory,
+  type TdtvBroadcastDirectoryEntry
+} from '@/lib/broadcastDirectory';
+import { isSupabaseConfigured } from '@/lib/supabase';
+import { useTournamentStore } from '@/store/tournamentStore';
 import './AdminConsole.css';
 
-type AdminSectionId = 'overview' | 'people' | 'venues' | 'tdtv' | 'events' | 'application' | 'billing' | 'system';
-type ApplicationReportCategory = 'crash' | 'connection';
+type AdminPage =
+  | 'overview' | 'channels' | 'tournaments' | 'players'
+  | 'revenue' | 'subscriptions' | 'advertisements'
+  | 'moderation' | 'audit-logs' | 'settings';
+type ModerationReason =
+  | 'Terms of Service violation'
+  | 'Inappropriate content'
+  | 'Copyright complaint'
+  | 'Unauthorized broadcast'
+  | 'Technical malfunction'
+  | 'Other';
 
-const overviewMetrics = [
+const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: string; icon: typeof LayoutDashboard }> }> = [
   {
-    id: 'active-tds',
-    label: 'Active TDs',
-    value: '47',
-    tone: 'amber',
-    delta: '+12%',
-    detail: 'network-wide',
-    sparkline: '0,35 24,29 52,26 84,22 110,20 140,18 180,10',
-    href: '/admin?filter=tds'
+    label: 'Operations',
+    pages: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'channels', label: 'Channels', icon: Radio },
+      { id: 'tournaments', label: 'Tournaments', icon: Trophy },
+      { id: 'players', label: 'Player Directory', icon: Users }
+    ]
   },
   {
-    id: 'active-venues',
-    label: 'Active Venues',
-    value: '23',
-    tone: 'green',
-    delta: '+8%',
-    detail: 'approved venues',
-    sparkline: '0,30 20,28 44,24 68,20 96,22 124,18 150,14',
-    href: '/admin?filter=venues'
+    label: 'Business',
+    pages: [
+      { id: 'revenue', label: 'Revenue', icon: Activity },
+      { id: 'subscriptions', label: 'Subscriptions', icon: CreditCard },
+      { id: 'advertisements', label: 'Advertisements', icon: Megaphone }
+    ]
   },
   {
-    id: 'total-players',
-    label: 'Total Players',
-    value: '2,841',
-    tone: 'violet',
-    delta: '+18%',
-    detail: 'network IDs',
-    sparkline: '0,38 26,34 52,27 85,24 115,21 146,18 180,15',
-    href: '/admin?filter=players'
-  },
-  {
-    id: 'live-broadcasts',
-    label: 'Live Broadcasts',
-    value: '8',
-    tone: 'red',
-    delta: '+50%',
-    detail: 'active streams',
-    sparkline: '0,32 24,27 56,18 80,22 118,12 170,16 220,9',
-    href: '/admin?filter=broadcasts'
-  },
-  {
-    id: 'live-viewers',
-    label: 'Current Viewers',
-    value: '412',
-    tone: 'blue',
-    delta: '+28%',
-    detail: 'networkwide',
-    sparkline: '0,34 20,30 45,25 68,19 92,23 120,20 150,18 180,15',
-    href: '/admin?filter=tdtv'
-  },
-  {
-    id: 'active-channels',
-    label: 'Active Channels',
-    value: '19',
-    tone: 'cyan',
-    delta: '+4%',
-    detail: 'network channels',
-    sparkline: '0,35 28,33 58,29 88,23 120,20 150,16 180,12',
-    href: '/admin?filter=channels'
-  },
-  {
-    id: 'pending-approvals',
-    label: 'Pending Approvals',
-    value: '3',
-    tone: 'amber',
-    delta: 'Action needed',
-    detail: 'TDs / venues',
-    sparkline: '0,20 40,12 80,24 120,18 160,10 180,14',
-    href: '/admin?filter=approvals'
-  },
-  {
-    id: 'subscription-issues',
-    label: 'Subscription Issues',
-    value: '2',
-    tone: 'purple',
-    delta: 'Needs review',
-    detail: 'billing exceptions',
-    sparkline: '0,18 40,20 80,32 120,26 160,16 180,20',
-    href: '/admin?filter=billing-issues'
+    label: 'Administration',
+    pages: [
+      { id: 'moderation', label: 'Moderation', icon: ShieldAlert },
+      { id: 'audit-logs', label: 'Audit Logs', icon: ScrollText },
+      { id: 'settings', label: 'Platform Settings', icon: Settings }
+    ]
   }
-] as const;
+];
 
-const adminSections = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'people', label: 'People' },
-  { id: 'tdtv', label: 'TDTV' },
-  { id: 'events', label: 'Tournaments' },
-  { id: 'application', label: 'Application' },
-  { id: 'billing', label: 'Billing' },
-  { id: 'system', label: 'System' }
-] as const;
+const pageTitles: Record<AdminPage, { title: string; subtitle: string }> = {
+  overview: { title: 'Platform overview', subtitle: 'TD In A Box billiards livestream network' },
+  channels: { title: 'Channels', subtitle: 'Inspect the channels currently stored by the platform.' },
+  tournaments: { title: 'Tournaments', subtitle: 'Global tournament records and progression status.' },
+  players: { title: 'Player Directory', subtitle: 'Tournament participant records; these are not verified global identities.' },
+  revenue: { title: 'Revenue', subtitle: 'Verified collections and recurring revenue reporting.' },
+  subscriptions: { title: 'Subscriptions', subtitle: 'Stripe subscription state and entitlement synchronization.' },
+  advertisements: { title: 'Advertisements', subtitle: 'Campaign operations and current sponsor support.' },
+  moderation: { title: 'Moderation', subtitle: 'Broadcast restrictions and server-recorded moderation history.' },
+  'audit-logs': { title: 'Audit Logs', subtitle: 'Append-only administrative events recorded by trusted backend operations.' },
+  settings: { title: 'Platform Settings', subtitle: 'Current service configuration and settings that have an implemented effect.' }
+};
 
-const nestedAdminNavigation: Partial<Record<AdminSectionId, readonly string[]>> = {
-  people: ['Users', 'TDs', 'Venues', 'Players'],
-  events: ['All Tournaments', 'My Tournaments', 'Live Now', 'Recent'],
-  application: ['Reports'],
-  tdtv: ['Network', 'Channels', 'Live Broadcasts'],
-  billing: ['Subscriptions', 'Entitlements'],
-  system: ['Activity / Audit Log', 'System Health', 'Settings']
-} as const;
+const moderationReasons: ModerationReason[] = [
+  'Terms of Service violation',
+  'Inappropriate content',
+  'Copyright complaint',
+  'Unauthorized broadcast',
+  'Technical malfunction',
+  'Other'
+];
 
-const submenuRouteMap: Partial<Record<AdminSectionId, Partial<Record<string, string>>>> = {
-  events: {
-    'All Tournaments': '/tournaments',
-    'My Tournaments': '/tournaments',
-    'Live Now': '/tournaments',
-    'Recent': '/tournaments'
-  },
-  tdtv: {
-    Channels: '/tv-guide',
-    'Live Broadcasts': '/tv-guide'
-  },
-  billing: {
-    Subscriptions: '/account?section=billing',
-    Entitlements: '/account?section=billing'
-  }
-} as const;
-
-const defaultOverviewMetrics = overviewMetrics.map((metric) => metric.id);
-
-function formatAdminTournamentStage(
-  status: 'DRAFT' | 'READY' | 'ACTIVE' | 'COMPLETED',
-  bracketGenerated: boolean,
-  matches: { round: number; state: string }[]
-): string {
-  if (!bracketGenerated) return status === 'DRAFT' ? 'Setup' : 'Bracket Pending';
-  if (status === 'COMPLETED') return 'Final Results';
-  const nextRound =
-    matches
-      .filter((match) => match.state !== 'COMPLETE')
-      .sort((a, b) => a.round - b.round)[0]?.round ?? matches[matches.length - 1]?.round ?? 0;
-  const roundMatchCount = matches.filter((match) => match.round === nextRound).length;
-  if (roundMatchCount <= 1) return 'Final';
-  if (roundMatchCount === 2) return 'Semifinal';
-  if (roundMatchCount === 4) return 'Quarterfinal';
-  return roundMatchCount > 0 ? `Round of ${roundMatchCount * 2}` : 'Opening Round';
+function isAdminPage(value: string): value is AdminPage {
+  return pageGroups.some((group) => group.pages.some((page) => page.id === value));
 }
 
-function getAdminEventTone(status: 'DRAFT' | 'READY' | 'ACTIVE' | 'COMPLETED'): 'red' | 'amber' | 'blue' | 'green' {
-  if (status === 'ACTIVE') return 'red';
-  if (status === 'READY') return 'amber';
-  if (status === 'COMPLETED') return 'green';
-  return 'blue';
+function getPage(pathname: string): AdminPage {
+  const section = pathname.split('/').filter(Boolean)[1] ?? 'overview';
+  return isAdminPage(section) ? section : 'overview';
+}
+
+function displayDate(value: string | null | undefined): string {
+  if (!value) return 'Unavailable';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Unavailable'
+    : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function prettyStatus(value: string): string {
+  return value.replace(/_/g, ' ');
+}
+
+function relativeTime(value: string): string {
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return 'Time unavailable';
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hr ago`;
+  return `${Math.floor(hours / 24)} day ago`;
+}
+
+async function attempt<T>(request: Promise<T>): Promise<{ value: T } | { error: unknown }> {
+  try {
+    return { value: await request };
+  } catch (error) {
+    return { error };
+  }
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const value = status.toLowerCase();
+  const tone = ['live', 'active', 'completed', 'success', 'ended'].includes(value)
+    ? 'success'
+    : ['scheduled', 'ready', 'standby', 'trialing', 'past_due'].includes(value)
+      ? 'warning'
+      : ['suspended', 'terminated', 'canceled', 'cancelled', 'failure', 'failed'].includes(value)
+        ? 'danger'
+        : 'neutral';
+  return <span className={`admin-status admin-status--${tone}`}>{prettyStatus(status)}</span>;
+}
+
+function EmptyState({ title, children }: { title: string; children: string }) {
+  return (
+    <div className="admin-empty" role="status">
+      <HelpCircle size={22} aria-hidden="true" />
+      <strong>{title}</strong>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+function Pagination({
+  page, total, onChange
+}: { page: number; total: number; onChange: (page: number) => void }) {
+  const pageCount = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
+  return (
+    <div className="admin-pagination">
+      <span>{total ? `${page * ADMIN_PAGE_SIZE + 1}–${Math.min((page + 1) * ADMIN_PAGE_SIZE, total)} of ${total}` : 'No records'}</span>
+      <div>
+        <button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => onChange(page - 1)}>
+          <ChevronLeft size={17} />
+        </button>
+        <span>Page {page + 1} of {pageCount}</span>
+        <button type="button" aria-label="Next page" disabled={page + 1 >= pageCount} onClick={() => onChange(page + 1)}>
+          <ChevronRight size={17} />
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export default function AdminConsole() {
-  const currentUser = getCurrentUser();
+  const location = useLocation();
   const navigate = useNavigate();
-  const { tournaments } = useTournamentStore();
-  const [activeSection, setActiveSection] = useState<AdminSectionId>('overview');
-  const [expandedNavSection, setExpandedNavSection] = useState<AdminSectionId | null>(null);
-  const [activeSubnavItem, setActiveSubnavItem] = useState<string | null>(null);
-  const [showMetricMenu, setShowMetricMenu] = useState(false);
-  const [visibleOverviewMetrics, setVisibleOverviewMetrics] = useState<string[]>(defaultOverviewMetrics);
-  const [allChannels, setAllChannels] = useState(() => getChannelRegistry());
-  const [venueChannelRequests, setVenueChannelRequests] = useState(() => getVenueChannelChangeRequests());
-  const [systemSponsorDefaults, setSystemSponsorDefaults] = useState<BroadcastSponsorCard[]>(() => getSystemBroadcastSponsorDefaults());
-  const [sponsorshipStatus, setSponsorshipStatus] = useState<string>('');
-  const [applicationReports, setApplicationReports] = useState<ApplicationReport[]>([]);
-  const [applicationReportsStatus, setApplicationReportsStatus] = useState<string>('');
-  const [applicationReportFilter, setApplicationReportFilter] = useState<'all' | ApplicationReportCategory>('all');
-  const [applicationReportRunFilter, setApplicationReportRunFilter] = useState<string>('all');
+  const currentUser = getCurrentUser();
+  const tournamentsInBrowser = useTournamentStore((state) => state.tournaments);
+  const page = getPage(location.pathname);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [tablePage, setTablePage] = useState(0);
   const [search, setSearch] = useState('');
-  const [selectedEntity, setSelectedEntity] = useState<AdminEntityRecord | null>(null);
-  const [selectedEntityTab, setSelectedEntityTab] = useState<'overview' | 'activity' | 'history' | 'related'>('overview');
-  const [auditEntries, setAuditEntries] = useState(() => getAuditLogEntries());
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [tierFilter, setTierFilter] = useState('');
+  const [auditCategoryFilter, setAuditCategoryFilter] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [partialErrors, setPartialErrors] = useState<string[]>([]);
+  const [channels, setChannels] = useState<AdminChannel[]>([]);
+  const [channelTotal, setChannelTotal] = useState(0);
+  const [tournaments, setTournaments] = useState<AdminTournament[]>([]);
+  const [tournamentTotal, setTournamentTotal] = useState(0);
+  const [participants, setParticipants] = useState<AdminTournamentParticipant[]>([]);
+  const [participantTotal, setParticipantTotal] = useState(0);
+  const [participantTournaments, setParticipantTournaments] = useState<AdminTournament[]>([]);
+  const [participantTournamentFilter, setParticipantTournamentFilter] = useState('');
+  const [participantMode, setParticipantMode] = useState<'all' | 'tournament'>('all');
+  const [subscriptions, setSubscriptions] = useState<AdminSubscription[]>([]);
+  const [subscriptionTotal, setSubscriptionTotal] = useState(0);
+  const [auditEvents, setAuditEvents] = useState<AdminAuditEvent[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [broadcasts, setBroadcasts] = useState<TdtvBroadcastDirectoryEntry[]>(getTdtvBroadcastDirectory);
+  const [broadcastDirectoryLoaded, setBroadcastDirectoryLoaded] = useState(false);
+  const [activeTournamentCount, setActiveTournamentCount] = useState<number | null>(null);
+  const [activeSubscriptionCount, setActiveSubscriptionCount] = useState<number | null>(null);
   const [moderatedBroadcasts, setModeratedBroadcasts] = useState<ModeratedBroadcast[]>([]);
-  const [moderationAudit, setModerationAudit] = useState<ModerationAuditEntry[]>([]);
-  const [moderationReason, setModerationReason] = useState('');
-  const [moderationStatus, setModerationStatus] = useState('');
+  const [moderationHistory, setModerationHistory] = useState<ModerationAuditEntry[]>([]);
+  const [moderationDialog, setModerationDialog] = useState<{
+    broadcast: ModeratedBroadcast;
+    action: ModerationAction;
+  } | null>(null);
+  const [moderationReason, setModerationReason] = useState<ModerationReason>(moderationReasons[0]);
+  const [moderationNotes, setModerationNotes] = useState('');
   const [moderationBusy, setModerationBusy] = useState(false);
-
-  const refreshModeration = async () => {
-    try {
-      const [broadcasts, audit] = await Promise.all([listModeratedBroadcasts(), listModerationAudit()]);
-      setModeratedBroadcasts(broadcasts);
-      setModerationAudit(audit);
-      setModerationStatus(`Loaded ${broadcasts.length} server publication(s).`);
-    } catch (error) {
-      setModerationStatus(error instanceof Error ? error.message : 'Unable to load moderation.');
-    }
-  };
+  const [selectedAudit, setSelectedAudit] = useState<AdminAuditEvent | null>(null);
+  const [sponsorDefaults, setSponsorDefaults] = useState<BroadcastSponsorCard[]>(getSystemBroadcastSponsorDefaults);
+  const [settingsStatus, setSettingsStatus] = useState('');
+  const [signOutError, setSignOutError] = useState('');
 
   useEffect(() => {
-    if (activeSection === 'tdtv') void refreshModeration();
-  }, [activeSection]);
+    setTablePage(0);
+    setSearch('');
+    setDebouncedSearch('');
+    setStatusFilter('');
+    setTierFilter('');
+    setAuditCategoryFilter('');
+    setError('');
+  }, [page]);
 
-  const handleModeration = async (broadcast: ModeratedBroadcast, action: ModerationAction) => {
-    const reason = moderationReason.trim();
-    if (reason.length < 3 || reason.length > 1000) {
-      setModerationStatus('Enter a reason of 3–1000 characters.');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    setTablePage(0);
+  }, [debouncedSearch, statusFilter, tierFilter, auditCategoryFilter]);
+
+  useEffect(() => {
+    if (location.pathname === '/admin' || location.pathname === '/admin/') {
+      navigate('/admin/overview', { replace: true });
+    } else if (location.pathname.startsWith('/admin/') && !isAdminPage(location.pathname.split('/')[2] ?? '')) {
+      navigate('/admin/overview', { replace: true });
+    }
+  }, [location.pathname, navigate]);
+
+  useEffect(() => {
+    let active = true;
+    const syncBroadcasts = () => setBroadcasts(getTdtvBroadcastDirectory());
+    window.addEventListener('tdiab:tdtv-directory-changed', syncBroadcasts);
+    void refreshTdtvBroadcastDirectory()
+      .then(() => {
+        syncBroadcasts();
+        if (active) setBroadcastDirectoryLoaded(isSupabaseConfigured);
+      })
+      .catch((loadError: unknown) => {
+        if (active && page === 'overview') {
+          setPartialErrors((current) => [
+            ...current.filter((item) => !item.startsWith('Broadcast directory:')),
+            `Broadcast directory: ${loadError instanceof Error ? loadError.message : 'unavailable'}`
+          ]);
+        }
+      });
+    return () => {
+      active = false;
+      window.removeEventListener('tdiab:tdtv-directory-changed', syncBroadcasts);
+    };
+  }, [page]);
+
+  useEffect(() => {
+    let active = true;
+    setError('');
+    setPartialErrors([]);
+    if (page === 'advertisements' || page === 'settings') {
+      setLoading(false);
+      if (page === 'settings') setSponsorDefaults(getSystemBroadcastSponsorDefaults());
+      return () => { active = false; };
+    }
+    setLoading(true);
+
+    const load = async () => {
+      try {
+        if (page === 'overview') {
+          const [channelResult, tournamentResult, auditResult, activeTournamentResult, activeSubscriptionResult, moderationResult] = await Promise.all([
+            attempt(listAdminChannels(0)),
+            attempt(listAdminTournaments(0)),
+            attempt(listAdminAuditEvents(0)),
+            attempt(countAdminTournamentsByStatus('ACTIVE')),
+            attempt(countAdminSubscriptionsByStatus(['active', 'trialing'])),
+            attempt(listModeratedBroadcasts())
+          ]);
+          if (!active) return;
+          const errors: string[] = [];
+          if ('value' in channelResult) setChannelTotal(channelResult.value.total);
+          else errors.push(`Channel records: ${channelResult.error instanceof Error ? channelResult.error.message : 'unavailable'}`);
+          if ('value' in tournamentResult) {
+            setTournaments(tournamentResult.value.rows);
+            setTournamentTotal(tournamentResult.value.total);
+          } else errors.push(`Tournament records: ${tournamentResult.error instanceof Error ? tournamentResult.error.message : 'unavailable'}`);
+          if ('value' in auditResult) {
+            setAuditEvents(auditResult.value.rows);
+            setAuditTotal(auditResult.value.total);
+          } else errors.push(`Recent activity: ${auditResult.error instanceof Error ? auditResult.error.message : 'unavailable'}`);
+          if ('value' in activeTournamentResult) setActiveTournamentCount(activeTournamentResult.value);
+          else errors.push(`Active tournament count: ${activeTournamentResult.error instanceof Error ? activeTournamentResult.error.message : 'unavailable'}`);
+          if ('value' in activeSubscriptionResult) setActiveSubscriptionCount(activeSubscriptionResult.value);
+          else errors.push(`Active subscription count: ${activeSubscriptionResult.error instanceof Error ? activeSubscriptionResult.error.message : 'unavailable'}`);
+          if ('value' in moderationResult) setModeratedBroadcasts(moderationResult.value);
+          else errors.push(`Moderation controls: ${moderationResult.error instanceof Error ? moderationResult.error.message : 'unavailable'}`);
+          setPartialErrors(errors);
+          setBroadcasts(getTdtvBroadcastDirectory());
+        } else if (page === 'channels') {
+          const result = await listAdminChannels(tablePage, debouncedSearch, statusFilter);
+          if (active) {
+            setChannels(result.rows);
+            setChannelTotal(result.total);
+          }
+        } else if (page === 'tournaments') {
+          const result = await listAdminTournaments(tablePage, debouncedSearch, statusFilter);
+          if (active) {
+            setTournaments(result.rows);
+            setTournamentTotal(result.total);
+          }
+        } else if (page === 'players') {
+          const [playerResult, tournamentResult] = await Promise.all([
+            listAdminParticipants(tablePage, debouncedSearch, participantMode === 'tournament' ? participantTournamentFilter : ''),
+            listAdminTournaments(0)
+          ]);
+          if (active) {
+            setParticipants(playerResult.rows);
+            setParticipantTotal(playerResult.total);
+            setParticipantTournaments(tournamentResult.rows);
+          }
+        } else if (page === 'subscriptions' || page === 'revenue') {
+          const [result, activeCount] = await Promise.all([
+            listAdminSubscriptions(tablePage, statusFilter, tierFilter, debouncedSearch),
+            countAdminSubscriptionsByStatus(['active', 'trialing'])
+          ]);
+          if (active) {
+            setSubscriptions(result.rows);
+            setSubscriptionTotal(result.total);
+            setActiveSubscriptionCount(activeCount);
+          }
+        } else if (page === 'audit-logs') {
+          const result = await listAdminAuditEvents(tablePage, auditCategoryFilter, debouncedSearch);
+          if (active) {
+            setAuditEvents(result.rows);
+            setAuditTotal(result.total);
+          }
+        } else if (page === 'moderation') {
+          const [activeBroadcasts, history] = await Promise.all([
+            listModeratedBroadcasts(),
+            listModerationAudit()
+          ]);
+          if (active) {
+            setModeratedBroadcasts(activeBroadcasts);
+            setModerationHistory(history);
+          }
+        }
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load platform data.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [page, tablePage, debouncedSearch, statusFilter, tierFilter, auditCategoryFilter, participantMode, participantTournamentFilter, refreshKey]);
+
+  const liveBroadcasts = useMemo(
+    () => broadcasts.filter((broadcast) => broadcast.status === 'LIVE'),
+    [broadcasts]
+  );
+  const pastDueSubscriptionCount = subscriptions.filter((subscription) =>
+    subscription.status.toLowerCase() === 'past_due'
+  ).length;
+  const pageInfo = pageTitles[page];
+
+  const changePage = (nextPage: AdminPage) => {
+    navigate(`/admin/${nextPage}`);
+    setSidebarOpen(false);
+    setAccountMenuOpen(false);
+  };
+
+  const refresh = () => setRefreshKey((value) => value + 1);
+
+  const submitModeration = async () => {
+    if (!moderationDialog) return;
+    const notes = moderationNotes.trim();
+    const reasonText = `${moderationReason}: ${notes}`;
+    if (notes.length < 3 || reasonText.length > 1000) {
+      setError('Enter moderation notes that keep the complete reason between 3 and 1000 characters.');
       return;
     }
-    if (!window.confirm(`${action.replace(/_/g, ' ')}: ${broadcast.title} (${broadcast.channel_id})?`)) return;
     setModerationBusy(true);
+    setError('');
     try {
-      await moderateBroadcast(broadcast.broadcast_id, action, reason);
-      setModerationReason('');
-      await refreshModeration();
-    } catch (error) {
-      setModerationStatus(error instanceof Error ? error.message : 'Moderation action failed.');
+      await moderateBroadcast(
+        moderationDialog.broadcast.broadcast_id,
+        moderationDialog.action,
+        reasonText
+      );
+      setModerationDialog(null);
+      setModerationNotes('');
+      refresh();
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'The moderation request failed.');
     } finally {
       setModerationBusy(false);
     }
   };
 
-  const permissions = useMemo(() => listEffectivePermissions(currentUser), [currentUser]);
-  const overviewCardSet = overviewMetrics.filter((metric) => visibleOverviewMetrics.includes(metric.id));
-  const pendingVenueChannelRequests = venueChannelRequests.filter((request) => request.status === 'PENDING');
-  const eventGuideItems = useMemo(
-    () =>
-      tournaments.map((tournament) => ({
-        id: tournament.id,
-        name: tournament.name,
-        format: tournament.format.replaceAll('_', ' '),
-        players: tournament.players.length,
-        tables: tournament.tableCount,
-        status: tournament.status,
-        tone: getAdminEventTone(tournament.status),
-        stage: formatAdminTournamentStage(tournament.status, tournament.bracketGenerated, tournament.matches),
-        activeMatches: tournament.matches.filter((match) => match.state === 'READY' || match.state === 'IN_PROGRESS').length
-      })),
-    [tournaments]
-  );
-
-  const refreshApplicationReports = async () => {
-    setApplicationReportsStatus('Loading crash reports…');
+  const submitSignOut = async () => {
+    setSignOutError('');
     try {
-      const reports = await listApplicationReports();
-      setApplicationReports(reports);
-      setApplicationReportsStatus(reports.length > 0 ? `Loaded ${reports.length} report${reports.length === 1 ? '' : 's'}.` : 'No crash reports yet.');
-    } catch (error) {
-      const cachedReports = readCachedApplicationReports();
-      if (cachedReports.length > 0) {
-        setApplicationReports(cachedReports);
-        setApplicationReportsStatus(
-          `${error instanceof Error ? error.message : 'Unable to load crash reports.'} Showing ${cachedReports.length} cached report${cachedReports.length === 1 ? '' : 's'} instead.`
-        );
-        return;
-      }
-
-      setApplicationReports([]);
-      setApplicationReportsStatus(error instanceof Error ? error.message : 'Unable to load crash reports.');
+      await signOutCurrentUser();
+      navigate('/login', { replace: true });
+    } catch (signOutFailure) {
+      setSignOutError(signOutFailure instanceof Error ? signOutFailure.message : 'Unable to sign out.');
     }
   };
 
-  useEffect(() => {
-    void refreshApplicationReports();
-  }, []);
-
-  const categorizeApplicationReport = (report: ApplicationReport): ApplicationReportCategory => {
-    const source = report.source.toLowerCase();
-    if (source.includes('connection') || report.exception_class === 'ConnectionEvent') {
-      return 'connection';
-    }
-    return 'crash';
-  };
-
-  const crashReports = useMemo(
-    () => applicationReports.filter((report) => categorizeApplicationReport(report) === 'crash'),
-    [applicationReports]
-  );
-  const connectionReports = useMemo(
-    () => applicationReports.filter((report) => categorizeApplicationReport(report) === 'connection'),
-    [applicationReports]
-  );
-  const applicationReportRunOptions = useMemo(() => {
-    const counts = new Map<string, { label: string; count: number }>();
-    applicationReports.forEach((report) => {
-      const key = getApplicationReportInstanceKey(report);
-      const label = getApplicationReportInstanceLabel(report);
-      const current = counts.get(key);
-      counts.set(key, { label: current?.label ?? label, count: (current?.count ?? 0) + 1 });
-    });
-    return Array.from(counts.entries())
-      .map(([key, value]) => ({ key, label: value.label, count: value.count }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [applicationReports]);
-  const filteredApplicationReports = useMemo(() => {
-    let reports = applicationReports;
-    if (applicationReportFilter !== 'all') {
-      reports = reports.filter((report) => categorizeApplicationReport(report) === applicationReportFilter);
-    }
-    if (applicationReportRunFilter !== 'all') {
-      reports = reports.filter((report) => getApplicationReportInstanceKey(report) === applicationReportRunFilter);
-    }
-    return reports;
-  }, [applicationReportFilter, applicationReportRunFilter, applicationReports]);
-
-  const sectionData = useMemo(() => {
-    const baseCards = [
-      { title: 'Verified account', value: currentUser.email || 'No email on file', detail: currentUser.role },
-      { title: 'Tier', value: currentUser.tier, detail: 'Subscription access' },
-      { title: 'Status', value: currentUser.status, detail: currentUser.verified ? 'Verified' : 'Unverified' },
-      { title: 'Permissions', value: String(permissions.length), detail: 'Effective permissions' }
-    ];
-
-    switch (activeSection) {
-      case 'overview':
-        return [
-          ...baseCards,
-          { title: 'Channels', value: String(allChannels.length), detail: 'Channel registry entries' },
-          { title: 'Tournaments', value: String(tournaments.length), detail: tournaments.length ? 'Stored records' : 'No tournaments yet' }
-        ];
-      case 'people':
-        return [
-          { title: 'User identity', value: currentUser.name, detail: currentUser.email },
-          { title: 'Role', value: currentUser.role, detail: 'Administrative responsibility' },
-          { title: 'Venue access', value: String(currentUser.venueIds.length), detail: 'Associated venue records' },
-          { title: 'TD profile', value: currentUser.tdProfileId ?? 'Not assigned', detail: currentUser.tdProfileId ? 'Linked TD record' : 'No TD profile attached' }
-        ];
-      case 'tdtv': {
-        const tdChannels = allChannels.filter((channel) => channel.type === 'TD');
-        return tdChannels.length > 0
-          ? tdChannels.map((channel) => ({
-              title: channel.entityName,
-              value: `Channel ${channel.number}`,
-              detail: channel.status
-            }))
-          : [{ title: 'No TD channel records', value: 'Awaiting assignment', detail: 'TD channel data appears here when available.' }];
-      }
-      case 'billing':
-        return [
-          { title: 'Subscription tier', value: currentUser.tier, detail: 'Current plan' },
-          { title: 'Billing state', value: 'Not configured', detail: 'Source of truth remains external billing' },
-          { title: 'Account status', value: currentUser.status, detail: currentUser.verified ? 'Verified admin' : 'Needs verification' }
-        ];
-      case 'system':
-        return [
-          { title: 'Permission model', value: String(permissions.length), detail: 'Effective access checks' },
-          { title: 'Channel registry', value: String(allChannels.length), detail: 'Stored channel allocations' },
-          { title: 'Audit trail', value: 'Ready', detail: 'Administrative actions can be recorded here' }
-        ];
-      case 'application': {
-        const latestReport = applicationReports[0];
-        return [
-          { title: 'Crash reports', value: String(crashReports.length), detail: 'Unhandled exception reports' },
-          { title: 'Connection reports', value: String(connectionReports.length), detail: 'Linking and signal diagnostics' },
-          { title: 'Latest report', value: latestReport ? latestReport.app_name : 'None', detail: latestReport ? latestReport.summary : 'Waiting for the first crash report' }
-        ];
-      }
-      default:
-        return [];
-    }
-  }, [activeSection, allChannels, applicationReports, crashReports.length, connectionReports.length, currentUser, permissions, tournaments]);
-
-  const networkEntityDirectory = useMemo(() => {
-    const people = [
-      { name: 'Platform Admin', type: 'USER', status: 'ACTIVE', identifier: 'PA-0001', detail: 'Verified network admin identity', actions: ['Edit profile', 'Audit log', 'View activity'] },
-      ...allChannels.filter((channel) => channel.type === 'VENUE').slice(0, 3).map((channel) => ({
-        name: channel.entityName,
-        type: 'VENUE',
-        status: channel.status,
-        identifier: `Venue ${channel.number}`,
-        detail: 'Venue profile • channel assignment',
-        actions: ['Approve', 'Edit venue', 'Manage admins']
-      })),
-      ...allChannels.filter((channel) => channel.type === 'TD').slice(0, 3).map((channel) => ({
-        name: channel.entityName,
-        type: 'TD',
-        status: channel.status,
-        identifier: `TD ${channel.number}`,
-        detail: 'TD profile • broadcast access',
-        actions: ['Approve', 'Assign channel', 'View broadcasts']
-      }))
-    ];
-
-    const tdtv = allChannels.map((channel) => ({
-      name: channel.entityName,
-      type: channel.type,
-      status: channel.status,
-      identifier: `Channel ${channel.number}`,
-      detail: channel.entityType === 'TDTV' ? 'Network feed' : `${channel.entityType} ownership`,
-      actions: ['Manage assignment', 'Edit metadata', 'View activity']
-    }));
-
-    const billing = [
-      { name: 'All Subscriptions', type: 'SUBSCRIPTION', status: 'MONITORING', identifier: 'Overview', detail: 'Customer billing summary', actions: ['Review issues', 'View entitlements', 'Manage plans'] },
-      { name: 'Pro+ Subscribers', type: 'ENTITLEMENT', status: 'ACTIVE', identifier: '8 Accounts', detail: 'Broadcast + TDTV', actions: ['Adjust tier', 'Grant promo', 'Revoke grants'] },
-      { name: 'Venue Billing', type: 'SUBSCRIPTION', status: 'ACTIVE', identifier: '5 Accounts', detail: 'Venue / network operations', actions: ['Review plans', 'Check invoices', 'Approve renewals'] }
-    ];
-
-    return { people, tdtv, billing };
-  }, [allChannels]);
-
-  const toggleOverviewMetric = (metricId: string) => {
-    setVisibleOverviewMetrics((current) => {
-      if (current.includes(metricId)) {
-        return current.filter((id) => id !== metricId);
-      }
-      return [...current, metricId];
-    });
-  };
-
-  const refreshAdminData = () => {
-    setAllChannels(getChannelRegistry());
-    setVenueChannelRequests(getVenueChannelChangeRequests());
-    setSystemSponsorDefaults(getSystemBroadcastSponsorDefaults());
-  };
-
-  const handleSystemSponsorFieldChange = (
-    sponsorId: string,
-    field: 'name' | 'durationSeconds' | 'marketingBlip',
-    value: string
-  ) => {
-    setSystemSponsorDefaults((current) =>
-      current.map((sponsor) => {
-        if (sponsor.id !== sponsorId) return sponsor;
-        if (field === 'durationSeconds') {
-          return { ...sponsor, durationSeconds: Math.max(5, Math.floor(Number(value) || sponsor.durationSeconds || 15)) };
-        }
-        if (field === 'marketingBlip') {
-          return { ...sponsor, marketingBlip: value };
-        }
-        return { ...sponsor, name: value };
-      })
-    );
-    setSponsorshipStatus('');
-  };
-
-  const handleSystemSponsorLogoUpload = (sponsorId: string, file: File | null) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      setSystemSponsorDefaults((current) =>
-        current.map((sponsor) => (sponsor.id === sponsorId ? { ...sponsor, logoDataUrl: result } : sponsor))
-      );
-      setSponsorshipStatus('');
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleSaveSystemSponsorDefaults = () => {
-    setSystemSponsorDefaults(saveSystemBroadcastSponsorDefaults(systemSponsorDefaults));
-    const logEntry = recordAuditAction({
-      administrator: currentUser.name || currentUser.email || 'Platform Admin',
-      action: 'System-wide sponsorship defaults updated',
-      entity: 'Broadcast Sponsorship Defaults',
-      previousValue: 'Existing defaults',
-      newValue: 'Updated system sponsor defaults'
-    });
-    setAuditEntries((current) => [logEntry, ...current].slice(0, 12));
-    setSponsorshipStatus('System-wide sponsorship defaults updated.');
-  };
-
-  const handleVenueChannelDecision = (requestId: string, decision: 'APPROVED' | 'DENIED') => {
+  const saveSponsorDefaults = () => {
     try {
-      const matchingRequest = venueChannelRequests.find((request) => request.id === requestId);
-      const previousValue = matchingRequest?.status ?? 'PENDING';
-      resolveVenueChannelChangeRequest(requestId, decision, currentUser.name || currentUser.email || 'Platform Admin');
-      const logEntry = recordAuditAction({
-        administrator: currentUser.name || currentUser.email || 'Platform Admin',
-        action: `Venue channel request ${decision.toLowerCase()}`,
-        entity: matchingRequest?.venueName ?? 'Venue Request',
-        previousValue,
-        newValue: decision
-      });
-      setAuditEntries((current) => [logEntry, ...current].slice(0, 12));
-      refreshAdminData();
-    } catch (decisionError) {
-      window.alert(decisionError instanceof Error ? decisionError.message : 'Unable to process venue channel request.');
+      saveSystemBroadcastSponsorDefaults(sponsorDefaults);
+      setSettingsStatus('Saved in this browser. These defaults are not synchronized to other administrators.');
+    } catch (saveError) {
+      setSettingsStatus(saveError instanceof Error ? saveError.message : 'Unable to save these local defaults.');
     }
   };
 
-  const adminEntityCatalog = useMemo<AdminEntityRecord[]>(() => {
-    const channelEntities: AdminEntityRecord[] = allChannels.map((channel) => ({
-      id: channel.id,
-      name: channel.entityName,
-      type: 'CHANNEL',
-      group: 'tdtv',
-      status: channel.status,
-      identifier: `Channel ${channel.number}`,
-      detail: `${channel.type} • ${channel.entityType}`,
-      actions: ['Manage Assignment', 'Edit Metadata', 'View Activity']
-    }));
-
-    const tournamentEntities: AdminEntityRecord[] = tournaments.map((tournament) => ({
-      id: tournament.id,
-      name: tournament.name,
-      type: 'TOURNAMENT',
-      group: 'events',
-      status: tournament.status,
-      identifier: tournament.format,
-      detail: `${tournament.players.length} players • ${tournament.tableCount} tables`,
-      actions: ['Open Tournament', 'View Bracket', 'Broadcasts']
-    }));
-
-    return [
-      ...channelEntities,
-      ...tournamentEntities,
-      {
-        id: 'entity-network-overview',
-        name: 'TDIAB Network',
-        type: 'CHANNEL',
-        group: 'tdtv',
-        status: 'ACTIVE',
-        identifier: 'Network 0',
-        detail: 'Network operations and system overview',
-        actions: ['Overview', 'Activity', 'Health']
-      },
-      {
-        id: 'entity-td-ops',
-        name: "Ace's Tournaments",
-        type: 'TD',
-        group: 'people',
-        status: 'ACTIVE',
-        identifier: 'TD-1247',
-        detail: 'TD profile • Pro+ • Channel 1247',
-        actions: ['Approve', 'Assign Channel', 'View Broadcasts']
-      },
-      {
-        id: 'entity-venue-parlor',
-        name: 'Parlor Room',
-        type: 'VENUE',
-        group: 'people',
-        status: 'ACTIVE',
-        identifier: 'Venue 17',
-        detail: 'Venue profile • Active • Channel 17',
-        actions: ['Approve', 'Manage Admins', 'View Tournaments']
-      },
-      {
-        id: 'entity-player-18427',
-        name: 'John Smith',
-        type: 'PLAYER',
-        group: 'people',
-        status: 'ACTIVE',
-        identifier: 'Universal ID #18427',
-        detail: 'Player profile • Tournament history',
-        actions: ['View Profile', 'History', 'Merge Records']
-      }
-    ];
-  }, [allChannels, tournaments]);
-
-  const filteredSearchResults = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return [];
-
-    return adminEntityCatalog.filter((entity) => {
-      const haystack = [entity.name, entity.identifier, entity.detail, entity.type, entity.status].join(' ').toLowerCase();
-      return haystack.includes(query);
-    });
-  }, [adminEntityCatalog, search]);
-
-  const handleEntitySelect = (entity: AdminEntityRecord) => {
-    setSelectedEntity(entity);
-    setSearch("");
-    if (entity.group === 'tdtv') setActiveSection('tdtv');
-    else if (entity.group === 'events') setActiveSection('events');
-    else setActiveSection('people');
-    setExpandedNavSection(entity.group === 'tdtv' ? 'tdtv' : entity.group === 'events' ? 'events' : 'people');
-    setActiveSubnavItem(null);
+  const downloadAuditCsv = () => {
+    const csv = exportAuditEventsCsv(auditEvents);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'tdtv-admin-audit-events.csv';
+    anchor.click();
+    URL.revokeObjectURL(url);
   };
-
-  const handleSectionSelect = (sectionId: AdminSectionId) => {
-    const hasSubnav = (nestedAdminNavigation[sectionId]?.length ?? 0) > 0;
-    setActiveSection(sectionId);
-    setActiveSubnavItem(null);
-    if (!hasSubnav) {
-      setExpandedNavSection(null);
-      return;
-    }
-    setExpandedNavSection((current) => (current === sectionId ? null : sectionId));
-  };
-
-  const handleSubnavSelect = (sectionId: AdminSectionId, item: string) => {
-    const routeTarget = submenuRouteMap[sectionId]?.[item];
-    const targetSection: AdminSectionId = sectionId === 'people' && item === 'Venues' ? 'venues' : sectionId;
-
-    setActiveSection(targetSection);
-    setExpandedNavSection(sectionId);
-    setActiveSubnavItem(`${sectionId}:${item}`);
-
-    if (routeTarget) {
-      navigate(routeTarget);
-    }
-  };
-
-  if (!hasPermission(currentUser, 'platform.manage_users')) {
-    return (
-      <div className="admin-console admin-console--denied">
-        <div className="denied-card">
-          <span className="denied-lock">🔒</span>
-          <h1>Verification required</h1>
-          <p>This platform admin account has not been verified. Access is restricted to the authorized administrator.</p>
-          <Link className="primary-btn" to="/">Return to dashboard</Link>
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="admin-console">
-      <aside className="admin-console__sidebar">
-        <div className="brand-block">
-          <div className="brand-mark">TD<span>IAB</span></div>
-          <span className="mini-label">NETWORK COMMAND</span>
-        </div>
-
-        <div className="admin-console__sidebar-meta">
-          <span className="sidebar-security-pill">Platform Admin</span>
-          <p>Verified administrative authority across the TDIAB network, venue operations, and channel system.</p>
-        </div>
-
-        <nav className="admin-console__nav" aria-label="Admin navigation">
-          {adminSections.map((section) => {
-            const sectionSubnavItems = nestedAdminNavigation[section.id] ?? [];
-            const isSubnavOpen = expandedNavSection === section.id;
-
-            return (
-              <div key={section.id} className="admin-nav-group">
-                <button
-                  type="button"
-                  className={`admin-nav-item ${activeSection === section.id ? 'is-active' : ''}`}
-                  onClick={() => handleSectionSelect(section.id)}
-                  aria-expanded={sectionSubnavItems.length > 0 ? isSubnavOpen : undefined}
-                >
-                  <span className="admin-nav-item__label">{section.label}</span>
-                  {sectionSubnavItems.length > 0 ? (
-                    <span className={`admin-nav-item__chevron ${isSubnavOpen ? 'is-open' : ''}`} aria-hidden="true">▾</span>
-                  ) : null}
-                </button>
-                {sectionSubnavItems.length > 0 && isSubnavOpen ? (
-                  <div className="admin-subnav">
-                    {sectionSubnavItems.map((item) => (
-                      <button
-                        key={`${section.id}-${item}`}
-                        type="button"
-                        className={`admin-subnav-item ${activeSubnavItem === `${section.id}:${item}` ? 'is-active' : ''}`}
-                        onClick={() => handleSubnavSelect(section.id, item)}
-                      >
-                        {item}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+    <div className="admin-app">
+      <button
+        type="button"
+        className="admin-mobile-menu"
+        aria-label={sidebarOpen ? 'Close navigation' : 'Open navigation'}
+        aria-expanded={sidebarOpen}
+        onClick={() => setSidebarOpen((open) => !open)}
+      >
+        {sidebarOpen ? <X size={21} /> : <Menu size={21} />}
+      </button>
+      {sidebarOpen && <button className="admin-mobile-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+      <aside className={`admin-sidebar ${sidebarOpen ? 'admin-sidebar--open' : ''}`}>
+        <Link to="/admin/overview" className="admin-brand" aria-label="TDTV Admin overview">
+          <span className="admin-brand__word">TDTV<span>▶</span></span>
+          <span className="admin-brand__label">ADMIN</span>
+        </Link>
+        <nav className="admin-nav" aria-label="Platform administration">
+          {pageGroups.map((group) => (
+            <section className="admin-nav-group" key={group.label} aria-label={group.label}>
+              <h2>{group.label}</h2>
+              {group.pages.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`admin-nav-link ${page === item.id ? 'is-active' : ''}`}
+                    aria-current={page === item.id ? 'page' : undefined}
+                    onClick={() => changePage(item.id)}
+                  >
+                    <Icon size={19} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </section>
+          ))}
         </nav>
-
-        <div className="sidebar-stats">
-          <div>
-            <span>Channels</span>
-            <strong>{allChannels.length}</strong>
-          </div>
-          <div>
-            <span>Events</span>
-            <strong>{tournaments.length}</strong>
-          </div>
-          <div>
-            <span>Role</span>
-            <strong>PA</strong>
-          </div>
+        <div className="admin-account">
+          <button
+            type="button"
+            className="admin-account__trigger"
+            aria-expanded={accountMenuOpen}
+            aria-haspopup="menu"
+            onClick={() => setAccountMenuOpen((open) => !open)}
+          >
+            <span className="admin-avatar">{(currentUser.name || currentUser.email || 'A').slice(0, 2).toUpperCase()}</span>
+            <span className="admin-account__identity">
+              <strong>{currentUser.name || currentUser.email || 'Administrator'}</strong>
+              <small>Platform Admin</small>
+            </span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
+          {accountMenuOpen && (
+            <div className="admin-account__menu" role="menu">
+              <span>{currentUser.email}</span>
+              {signOutError && <p role="alert">{signOutError}</p>}
+              <button type="button" role="menuitem" onClick={() => void submitSignOut()}>
+                <LogOut size={16} /> Sign out
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
-      <main className="admin-console__content">
-        <header className="admin-console__topbar">
-          <div className="admin-console__topbar-meta">
-            <span className="eyebrow">Network operations</span>
-            <h1>Platform Admin</h1>
+      <main className="admin-main">
+        <header className="admin-header">
+          <div>
+            <span className="admin-eyebrow">{page === 'overview' ? 'Operations' : 'Platform administration'}</span>
+            <h1>{pageInfo.title}</h1>
+            <p>{pageInfo.subtitle}</p>
           </div>
-          <div className="admin-console__topbar-actions">
-            <span className="topbar-date">{new Date().toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
-            <button type="button" className="topbar-icon" aria-label="notifications">{pendingVenueChannelRequests.length}</button>
-            <div className="topbar-user" title="Platform Administrator — Full access to TDIAB network management.">
-              <span className="topbar-user__avatar">🔒</span>
-              <span>{currentUser.name || 'Admin'}</span>
-            </div>
+          <div className="admin-header__right">
+            {page === 'overview' && (
+              <span className="admin-health">
+                <span className="admin-health__dot" />
+                <strong>Service status unknown</strong>
+                <span title="No verified platform health endpoint is configured.">ⓘ</span>
+              </span>
+            )}
+            <button type="button" className="admin-button admin-button--secondary" onClick={refresh} disabled={loading}>
+              <RefreshCw size={16} aria-hidden="true" /> Refresh
+            </button>
           </div>
         </header>
 
-        <div className="admin-console__toolbar">
-          <div className="admin-console__search">
-            <span aria-hidden="true">⌕</span>
-            <input
-              type="text"
-              placeholder="Search network entities..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+        {error && <div className="admin-alert admin-alert--error" role="alert"><AlertTriangle size={18} />{error}</div>}
+        {partialErrors.map((message) => (
+          <div className="admin-alert admin-alert--warning" role="status" key={message}>
+            <AlertTriangle size={18} />{message}
           </div>
-          <button type="button" className="ghost-btn ghost-btn--compact" onClick={refreshAdminData}>Refresh</button>
-        </div>
+        ))}
+        {loading && <div className="admin-loading" role="status"><span /> Loading verified platform data…</div>}
 
-        {search.trim() && filteredSearchResults.length > 0 && (
-          <div className="admin-console__search-results">
-            {filteredSearchResults.map((result) => (
-              <button key={`${result.type}-${result.id}`} type="button" className="admin-search-result" onClick={() => handleEntitySelect(result)}>
-                <div>
-                  <strong>{result.name}</strong>
-                  <small>{result.identifier} • {result.detail}</small>
-                </div>
-                <span>{result.type}</span>
+        {page === 'overview' && (
+          <div className="admin-page-content">
+            <section className="admin-stats-grid" aria-label="Platform statistics">
+              <button className="admin-stat" type="button" onClick={() => changePage('moderation')}>
+                <Radio size={30} />
+                <span>Live broadcasts</span>
+                <strong>{broadcastDirectoryLoaded ? liveBroadcasts.length : 'Unavailable'}</strong>
+                <small>From the public broadcast directory</small>
               </button>
-            ))}
-          </div>
-        )}
+              <button className="admin-stat" type="button" onClick={() => changePage('tournaments')}>
+                <Trophy size={30} />
+                <span>Active tournaments</span>
+                <strong>{activeTournamentCount === null ? 'Unavailable' : activeTournamentCount}</strong>
+                <small>Verified backend tournament records</small>
+              </button>
+              <button className="admin-stat" type="button" onClick={() => changePage('players')}>
+                <Users size={30} />
+                <span>Registered players</span>
+                <strong>Unavailable</strong>
+                <small>No shared verified player identity directory</small>
+              </button>
+              <button className="admin-stat" type="button" onClick={() => changePage('revenue')}>
+                <CreditCard size={30} />
+                <span>Monthly recurring revenue</span>
+                <strong>Unavailable</strong>
+                <small>Verified recurring price data is not stored</small>
+              </button>
+            </section>
 
-        {selectedEntity && (
-          <div className="admin-console__entity-detail">
-            <div className="admin-console__entity-header">
-              <div>
-                <span className="eyebrow">{selectedEntity.type}</span>
-                <h3>{selectedEntity.name}</h3>
+            <section className="admin-card admin-broadcasts">
+              <div className="admin-card__heading">
+                <div><h2>Live broadcasts</h2><p>Active TDTV publications</p></div>
+                <button type="button" className="admin-link-button" onClick={() => changePage('channels')}>Manage channels <ChevronRight size={17} /></button>
               </div>
-              <span className="admin-entity-status">{selectedEntity.status}</span>
-            </div>
-            <div className="admin-console__entity-meta">
-              <span>{selectedEntity.identifier}</span>
-              <span>{selectedEntity.detail}</span>
-            </div>
-            <div className="admin-console__entity-actions">
-              {selectedEntity.actions.map((action) => (
-                <button key={`${selectedEntity.id}-${action}`} type="button" className="ghost-btn ghost-btn--small">
-                  {action}
-                </button>
-              ))}
-            </div>
-            <div className="admin-console__entity-tabs" role="tablist" aria-label={`${selectedEntity.name} detail tabs`}>
-              {(['overview', 'activity', 'history', 'related'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={selectedEntityTab === tab}
-                  className={`admin-entity-tab ${selectedEntityTab === tab ? 'is-active' : ''}`}
-                  onClick={() => setSelectedEntityTab(tab)}
-                >
-                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                </button>
-              ))}
-            </div>
-
-            {selectedEntityTab === 'overview' && (
-              <div className="admin-console__entity-panels">
-                <article className="admin-panel-card">
-                  <span className="admin-panel-card__label">Overview</span>
-                  <strong>{selectedEntity.name}</strong>
-                  <small>{selectedEntity.identifier}</small>
-                </article>
-                <article className="admin-panel-card">
-                  <span className="admin-panel-card__label">Status</span>
-                  <strong>{selectedEntity.status}</strong>
-                  <small>Current administrative state</small>
-                </article>
-                <article className="admin-panel-card">
-                  <span className="admin-panel-card__label">Context</span>
-                  <strong>{selectedEntity.type}</strong>
-                  <small>{selectedEntity.detail}</small>
-                </article>
-              </div>
-            )}
-
-            {selectedEntityTab === 'activity' && (
-              <div className="admin-entity-panel-body">
-                <div className="admin-entity-activity-list">
-                  <div><strong>Live</strong><span>{selectedEntity.status}</span></div>
-                  <div><strong>Recent activity</strong><span>{selectedEntity.detail}</span></div>
-                  <div><strong>Network health</strong><span>Monitoring active</span></div>
-                </div>
-              </div>
-            )}
-
-            {selectedEntityTab === 'history' && (
-              <div className="admin-entity-panel-body">
-                <div className="admin-entity-activity-list">
-                  <div><strong>Lifecycle</strong><span>{selectedEntity.status}</span></div>
-                  <div><strong>Last update</strong><span>{new Date().toLocaleString()}</span></div>
-                  <div><strong>Related log</strong><span>Audit entries available in System</span></div>
-                </div>
-              </div>
-            )}
-
-            {selectedEntityTab === 'related' && (
-              <div className="admin-entity-panel-body">
-                <div className="admin-entity-activity-list">
-                  <div><strong>Related records</strong><span>{selectedEntity.actions.join(', ')}</span></div>
-                  <div><strong>Contextual actions</strong><span>{selectedEntity.identifier}</span></div>
-                  <div><strong>Next step</strong><span>{selectedEntity.group === 'people' ? 'People management' : selectedEntity.group === 'tdtv' ? 'TDTV management' : 'Tournament operations'}</span></div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeSection === 'system' && (
-          <section className="admin-audit-panel">
-            <div className="admin-audit-panel__head">
-              <div>
-                <span className="eyebrow">System activity</span>
-                <h3>Audit Log</h3>
-              </div>
-              <button type="button" className="ghost-btn ghost-btn--compact" onClick={() => setAuditEntries(getAuditLogEntries())}>Refresh</button>
-            </div>
-            <div className="admin-audit-list">
-              {auditEntries.length === 0 ? (
-                <div className="admin-empty-state">
-                  <h3>No admin actions recorded yet</h3>
-                  <p>Network changes will appear here with administrator, entity, and timestamp metadata.</p>
-                </div>
+              {liveBroadcasts.length === 0 ? (
+                <EmptyState title={broadcastDirectoryLoaded ? 'No active broadcasts reported' : 'Broadcast directory unavailable'}>
+                  {broadcastDirectoryLoaded ? 'The shared broadcast directory currently contains no live sessions.' : 'A verified broadcast directory response is required before reporting a zero count.'}
+                </EmptyState>
               ) : (
-                auditEntries.map((entry) => (
-                  <article key={entry.id} className="admin-audit-entry">
-                    <div className="admin-audit-entry__meta">
-                      <strong>{entry.action}</strong>
-                      <small>{new Date(entry.timestamp).toLocaleString()}</small>
+                <div className="admin-broadcast-grid">
+                  {liveBroadcasts.slice(0, 3).map((broadcast) => {
+                    const target = moderatedBroadcasts.find((item) => item.broadcast_id === broadcast.broadcastId);
+                    return (
+                      <article className="admin-broadcast-card" key={broadcast.broadcastId}>
+                        <div className="admin-broadcast-preview">
+                          <span className="admin-live-pill"><span /> LIVE</span>
+                          <span className="admin-viewer-count"><Eye size={16} /> Unavailable</span>
+                          <div><Radio size={35} /><span>Preview unavailable</span><small>Media is not exposed by the public directory</small></div>
+                        </div>
+                        <h3>Channel {broadcast.channelNumber}</h3>
+                        <p>{broadcast.tournamentName}</p>
+                        <div className="admin-broadcast-actions">
+                          <button type="button" className="admin-button admin-button--outline" onClick={() => changePage('moderation')}>
+                            <Settings size={16} /> Manage
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-button admin-button--danger-outline"
+                            disabled={!target}
+                            title={!target ? 'Refresh Moderation to load the administrative broadcast record.' : 'End this exact broadcast session.'}
+                            onClick={() => target && setModerationDialog({ broadcast: target, action: 'TERMINATE' })}
+                          >
+                            Cut feed
+                          </button>
+                        </div>
+                        <small className="admin-muted">{broadcast.venueName || 'Venue unavailable'} · viewers unavailable</small>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <div className="admin-overview-bottom">
+              <section className="admin-card">
+                <div className="admin-card__heading">
+                  <div><h2>Tournaments</h2><p>Active and recently updated backend records</p></div>
+                  <button type="button" className="admin-link-button" onClick={() => changePage('tournaments')}>View all <ChevronRight size={17} /></button>
+                </div>
+                {tournaments.length === 0 ? (
+                  <EmptyState title={partialErrors.some((item) => item.startsWith('Tournament records:')) ? 'Tournament records unavailable' : 'No tournament records loaded'}>
+                    {partialErrors.some((item) => item.startsWith('Tournament records:'))
+                      ? 'The tournament query failed; no zero count is being reported.'
+                      : 'The shared database table currently contains no records.'}
+                  </EmptyState>
+                ) : (
+                  <div className="admin-table-scroll">
+                    <table className="admin-table">
+                      <thead><tr><th>Tournament</th><th>Format</th><th>Players</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {[...tournaments].sort((a, b) => Number(b.status === 'ACTIVE') - Number(a.status === 'ACTIVE')).slice(0, 5).map((tournament) => (
+                          <tr key={tournament.id}>
+                            <td><strong>{tournament.name}</strong><small>{tournament.id}</small></td>
+                            <td>{prettyStatus(tournament.format)}</td>
+                            <td>{tournament.player_count}</td>
+                            <td><StatusBadge status={tournament.status} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+              <section className="admin-card">
+                <div className="admin-card__heading">
+                  <div><h2>Recent activity</h2><p>Trusted server-side audit events</p></div>
+                  <button type="button" className="admin-link-button" onClick={() => changePage('audit-logs')}>Audit logs <ChevronRight size={17} /></button>
+                </div>
+                {auditEvents.length === 0 ? (
+                  <EmptyState title="No server audit events available">
+                    The audit migration records moderation actions; other administrative event sources are not yet wired.
+                  </EmptyState>
+                ) : (
+                  <div className="admin-activity-list">
+                    {auditEvents.slice(0, 5).map((event) => (
+                      <button key={event.id} type="button" onClick={() => { setSelectedAudit(event); changePage('audit-logs'); }}>
+                        <span className="admin-activity-icon"><Activity size={18} /></span>
+                        <span><strong>{prettyStatus(event.action)}</strong><small>{event.entity_type} · {event.entity_id ?? 'No entity ID'}</small></span>
+                        <time>{relativeTime(event.occurred_at)}</time>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+            {partialErrors.length > 0 && (
+              <p className="admin-data-note"><Database size={16} />Some overview sources could not be read. Values are not inferred from local demo data.</p>
+            )}
+          </div>
+        )}
+
+        {page === 'channels' && (
+          <div className="admin-page-content">
+            <div className="admin-data-note">
+              <AlertTriangle size={17} />Channel inventory is read-only: the shared schema has no safe administrator mutation API or complete TD/venue ownership model. Local demo channel assignments are intentionally excluded.
+            </div>
+            <Toolbar search={search} onSearch={setSearch} placeholder="Search channels by name">
+              <label className="admin-select-label">
+                <span>Status</span>
+                <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                  <option value="">All statuses</option>
+                  <option value="LIVE">Live</option>
+                  <option value="STANDBY">Standby</option>
+                  <option value="UP_NEXT">Up next</option>
+                </select>
+              </label>
+            </Toolbar>
+            {channels.length === 0 && !loading && !error ? (
+              <EmptyState title="No shared channel records found">No channel rows are available in the server channels table.</EmptyState>
+            ) : channels.length > 0 && !error ? (
+              <section className="admin-card">
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead><tr><th>Channel</th><th>Channel ID</th><th>Owner type</th><th>Owner ID</th><th>Status</th><th>Updated</th></tr></thead>
+                    <tbody>
+                      {channels.map((channel) => (
+                        <tr key={channel.id}>
+                          <td><strong>{channel.name}</strong><small>Channel {channel.number}</small></td>
+                          <td>{channel.id}</td>
+                          <td>{channel.owner_type}</td>
+                          <td>{channel.owner_id ?? 'Unassigned'}</td>
+                          <td><StatusBadge status={channel.status} /></td>
+                          <td>{displayDate(channel.updated_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination page={tablePage} total={channelTotal} onChange={setTablePage} />
+              </section>
+            ) : null}
+          </div>
+        )}
+
+        {page === 'tournaments' && (
+          <div className="admin-page-content">
+            <div className="admin-data-note">
+              <AlertTriangle size={17} />These records are stored in the shared database, but the live director tournament engine currently uses browser-local records. Administrative edits and cancellation are withheld to protect bracket integrity.
+            </div>
+            <Toolbar search={search} onSearch={setSearch} placeholder="Search tournament names">
+              <label className="admin-select-label">
+                <span>Status</span>
+                <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                  <option value="">All statuses</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="READY">Ready</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="COMPLETED">Completed</option>
+                </select>
+              </label>
+            </Toolbar>
+            {tournaments.length === 0 && !loading && !error ? (
+              <EmptyState title="No shared tournaments found">This page does not substitute browser-local tournament samples for server records.</EmptyState>
+            ) : tournaments.length > 0 && !error ? (
+              <section className="admin-card">
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead><tr><th>Tournament</th><th>Director ID</th><th>Venue ID</th><th>Format</th><th>Players</th><th>Status</th><th>Updated</th></tr></thead>
+                    <tbody>
+                      {tournaments.map((tournament) => (
+                        <tr key={tournament.id}>
+                          <td><strong>{tournament.name}</strong><small>{tournament.id}</small></td>
+                          <td>{tournament.owner_id ?? 'Unavailable'}</td>
+                          <td>{tournament.venue_id ?? 'Unassigned'}</td>
+                          <td>{prettyStatus(tournament.format)}</td>
+                          <td>{tournament.player_count}</td>
+                          <td><StatusBadge status={tournament.status} /></td>
+                          <td>{displayDate(tournament.updated_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination page={tablePage} total={tournamentTotal} onChange={setTablePage} />
+              </section>
+            ) : null}
+          </div>
+        )}
+
+        {page === 'players' && (
+          <div className="admin-page-content">
+            <div className="admin-data-note">
+              <AlertTriangle size={17} />The database stores tournament participant rows, not durable player identities. Each row remains scoped to its tournament; no cross-tournament deduplication, merge, or profile edits are offered.
+            </div>
+            <div className="admin-player-mode" role="tablist" aria-label="Player directory mode">
+              <button type="button" role="tab" aria-selected={participantMode === 'all'} className={participantMode === 'all' ? 'is-selected' : ''} onClick={() => { setParticipantMode('all'); setParticipantTournamentFilter(''); }}>All Players</button>
+              <button type="button" role="tab" aria-selected={participantMode === 'tournament'} className={participantMode === 'tournament' ? 'is-selected' : ''} onClick={() => setParticipantMode('tournament')}>By Tournament</button>
+            </div>
+            <div className="admin-toolbar">
+              <label className="admin-search"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search participant names" /></label>
+              {participantMode === 'tournament' && (
+                <label className="admin-select-label">
+                  <span>Tournament</span>
+                  <select value={participantTournamentFilter} onChange={(event) => setParticipantTournamentFilter(event.target.value)}>
+                    <option value="">All tournament participants</option>
+                    {participantTournaments.map((tournament) => <option key={tournament.id} value={tournament.id}>{tournament.name}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+            {participants.length === 0 && !loading && !error ? (
+              <EmptyState title="No participant records found">Players only appear after their tournament participant records exist in the shared database.</EmptyState>
+            ) : participants.length > 0 && !error ? (
+              <section className="admin-card">
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead><tr><th>Participant</th><th>Tournament</th><th>Record ID</th><th>Wins</th><th>Losses</th><th>Status</th><th>Last updated</th></tr></thead>
+                    <tbody>
+                      {participants.map((participant) => (
+                        <tr key={participant.id}>
+                          <td><strong>{participant.display_name}</strong><small>Participant record · seed {participant.seed}</small></td>
+                          <td>{participant.tournament_name}</td>
+                          <td>{participant.id}</td>
+                          <td>{participant.wins}</td>
+                          <td>{participant.losses}</td>
+                          <td><StatusBadge status={participant.eliminated ? 'ELIMINATED' : 'ACTIVE'} /></td>
+                          <td>{displayDate(participant.created_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination page={tablePage} total={participantTotal} onChange={setTablePage} />
+              </section>
+            ) : null}
+          </div>
+        )}
+
+        {page === 'revenue' && (
+          <div className="admin-page-content">
+            <div className="admin-alert admin-alert--warning">
+              <AlertTriangle size={19} />
+              Stripe subscription state is available, but the current schema has no invoice/payment ledger, amounts, price intervals, refunds, or processing fees. Financial totals and MRR are therefore unavailable, not zero.
+            </div>
+            <div className="admin-stats-grid admin-stats-grid--revenue">
+              <Metric label="Monthly recurring revenue" value="Unavailable" detail="Price amount and interval are not synchronized" icon={<CreditCard />} />
+              <Metric label="Gross collections" value="Unavailable" detail="No verified paid-invoice ledger" icon={<ArrowDownToLine />} />
+              <Metric label="Refunds / net" value="Unavailable" detail="Refund and fee records are not synchronized" icon={<Activity />} />
+              <Metric label="Active / trialing subscriptions" value={activeSubscriptionCount === null ? 'Unavailable' : String(activeSubscriptionCount)} detail="Stripe-synchronized subscription states; not collected revenue" icon={<Users />} />
+            </div>
+            <section className="admin-card admin-unavailable">
+              <Database size={24} />
+              <h2>Financial reporting is not yet enabled</h2>
+              <p>Do not use subscription counts as collected revenue. A verified Stripe invoice/payment ingestion path with currency, amount, discounts, refunds, tax, and fee semantics is required before this page can calculate or export financial figures.</p>
+              <button type="button" className="admin-button admin-button--outline" onClick={() => changePage('subscriptions')}>Review subscription records</button>
+            </section>
+          </div>
+        )}
+
+        {page === 'subscriptions' && (
+          <div className="admin-page-content">
+            <div className="admin-data-note"><ShieldCheck size={17} />Read-only Stripe records from the existing server synchronization table. No checkout, cancellation, refund, price change, or entitlement mutation is offered.</div>
+            <div className="admin-stats-grid admin-stats-grid--compact">
+              <Metric label="Subscriptions in current page" value={subscriptions.length ? String(subscriptions.length) : '—'} detail="Results are paginated below" icon={<CreditCard />} />
+              <Metric label="Active / trialing total" value={activeSubscriptionCount === null ? 'Unavailable' : String(activeSubscriptionCount)} detail="Counted from all Stripe-synchronized rows" icon={<CheckCircle2 />} />
+              <Metric label="Past due" value={subscriptions.length ? String(pastDueSubscriptionCount) : '—'} detail="Current loaded page" icon={<AlertTriangle />} />
+            </div>
+            {subscriptions.length === 0 && !loading && !error ? (
+              <EmptyState title="No Stripe subscription rows available">Confirm that the billing migration is applied and that the trusted administrator RLS policy is active.</EmptyState>
+            ) : subscriptions.length > 0 && !error ? (
+              <section className="admin-card">
+                <Toolbar search={search} onSearch={setSearch} placeholder="Search Stripe subscription ID">
+                  <label className="admin-select-label">
+                    <span>Status</span>
+                    <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                      <option value="">All statuses</option>
+                      <option value="active">Active</option>
+                      <option value="trialing">Trialing</option>
+                      <option value="past_due">Past due</option>
+                      <option value="canceled">Canceled</option>
+                      <option value="unpaid">Unpaid</option>
+                    </select>
+                  </label>
+                  <label className="admin-select-label">
+                    <span>Tier</span>
+                    <select value={tierFilter} onChange={(event) => setTierFilter(event.target.value)}>
+                      <option value="">All tiers</option>
+                      <option value="PRO_PLUS">Pro+</option>
+                      <option value="VENUE">Venue</option>
+                    </select>
+                  </label>
+                </Toolbar>
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead><tr><th>Subscription</th><th>Account ID</th><th>Tier</th><th>Status</th><th>Period end</th><th>Cancel at period end</th><th>Mode</th></tr></thead>
+                    <tbody>
+                      {subscriptions.map((subscription) => (
+                        <tr key={subscription.stripe_subscription_id}>
+                          <td><strong>{subscription.stripe_subscription_id}</strong><small>Customer {subscription.stripe_customer_id}</small></td>
+                          <td>{subscription.user_id}</td>
+                          <td>{subscription.tier}</td>
+                          <td><StatusBadge status={subscription.status} /></td>
+                          <td>{displayDate(subscription.current_period_end)}</td>
+                          <td>{subscription.cancel_at_period_end ? 'Yes' : 'No'}</td>
+                          <td>{subscription.livemode ? 'Live' : 'Test'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination page={tablePage} total={subscriptionTotal} onChange={setTablePage} />
+              </section>
+            ) : null}
+            <p className="admin-muted">Amounts, billing intervals, customer names, and invoices are not present in the synchronized subscription schema. Entitlement state remains controlled by the verified Stripe webhook reconciliation.</p>
+          </div>
+        )}
+
+        {page === 'advertisements' && (
+          <div className="admin-page-content">
+            <div className="admin-stats-grid">
+              <Metric label="Campaigns" value="Unavailable" detail="No campaign data model" icon={<Megaphone />} />
+              <Metric label="Impressions / clicks" value="Unavailable" detail="No verified analytics events" icon={<Eye />} />
+              <Metric label="Advertising revenue" value="Unavailable" detail="No campaign payment records" icon={<CreditCard />} />
+              <Metric label="Placements" value="Limited" detail="Existing broadcast sponsor overlays only" icon={<Building2 />} />
+            </div>
+            <section className="admin-card admin-unavailable">
+              <Megaphone size={25} />
+              <h2>Campaign management is not configured</h2>
+              <p>The existing application supports permanent broadcast sponsor overlay defaults, but has no advertiser, campaign, creative-storage, targeting, impression, click, or advertising-payment backend. The viewer does not receive campaign creatives from a delivery service, so campaign creation and analytics are withheld.</p>
+              <button type="button" className="admin-button admin-button--outline" onClick={() => changePage('settings')}>View existing sponsor defaults</button>
+            </section>
+          </div>
+        )}
+
+        {page === 'moderation' && (
+          <div className="admin-page-content">
+            <div className="admin-data-note">
+              <ShieldCheck size={17} />All moderation mutations call the trusted administrator RPC. Termination removes a publication and blocks future authorized relays; an already-established peer-to-peer stream may not be forcibly disconnected by this architecture.
+            </div>
+            {moderatedBroadcasts.length === 0 && !loading && !error ? (
+              <EmptyState title="No moderation records loaded">The moderation migration must be applied and the administrator RPC must be reachable to monitor broadcasts.</EmptyState>
+            ) : moderatedBroadcasts.length > 0 && !error ? (
+              <div className="admin-moderation-list">
+                {moderatedBroadcasts.map((broadcast) => (
+                  <article className="admin-card admin-moderation-card" key={broadcast.broadcast_id}>
+                    <div className="admin-moderation-card__head">
+                      <div><span className="admin-eyebrow">Channel {broadcast.channel_id}</span><h2>{broadcast.title}</h2><p>Session {broadcast.broadcast_id}</p></div>
+                      <StatusBadge status={broadcast.status} />
                     </div>
-                    <div className="admin-audit-entry__body">
-                      <span>{entry.administrator}</span>
-                      <span>{entry.entity}</span>
-                    </div>
-                    <div className="admin-audit-entry__diff">
-                      <span>Previous: {entry.previousValue ?? '—'}</span>
-                      <span>New: {entry.newValue ?? '—'}</span>
+                    <dl>
+                      <div><dt>Director account</dt><dd>{broadcast.owner_id}</dd></div>
+                      <div><dt>Channel restriction</dt><dd>{broadcast.channel_restriction ?? 'None'}</dd></div>
+                      <div><dt>Director access</dt><dd>{broadcast.director_revoked ? 'Revoked' : 'Allowed'}</dd></div>
+                      <div><dt>Last updated</dt><dd>{displayDate(broadcast.updated_at)}</dd></div>
+                    </dl>
+                    <div className="admin-moderation-actions">
+                      <button type="button" className="admin-button admin-button--danger" disabled={moderationBusy} onClick={() => setModerationDialog({ broadcast, action: 'TERMINATE' })}>End current broadcast</button>
+                      {broadcast.channel_restriction
+                        ? <button type="button" className="admin-button admin-button--secondary" disabled={moderationBusy} onClick={() => setModerationDialog({ broadcast, action: 'RESTORE_CHANNEL' })}>Restore channel</button>
+                        : <button type="button" className="admin-button admin-button--secondary" disabled={moderationBusy} onClick={() => setModerationDialog({ broadcast, action: 'SUSPEND_CHANNEL' })}>Suspend channel</button>}
+                      {broadcast.director_revoked
+                        ? <button type="button" className="admin-button admin-button--secondary" disabled={moderationBusy} onClick={() => setModerationDialog({ broadcast, action: 'RESTORE_DIRECTOR' })}>Restore broadcaster</button>
+                        : <button type="button" className="admin-button admin-button--secondary" disabled={moderationBusy} onClick={() => setModerationDialog({ broadcast, action: 'REVOKE_DIRECTOR' })}>Suspend broadcaster</button>}
                     </div>
                   </article>
-                ))
+                ))}
+              </div>
+            ) : null}
+            <section className="admin-card">
+              <div className="admin-card__heading"><div><h2>Moderation history</h2><p>Latest server-recorded actions</p></div></div>
+              {moderationHistory.length === 0 ? <EmptyState title="No moderation actions recorded">Completed actions will appear here after the moderation migration is applied.</EmptyState> : (
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead><tr><th>Time</th><th>Action</th><th>Channel</th><th>Administrator</th><th>Reason</th></tr></thead>
+                    <tbody>{moderationHistory.map((entry) => (
+                      <tr key={entry.id}><td>{displayDate(entry.occurred_at)}</td><td>{prettyStatus(entry.action)}</td><td>{entry.channel_id}</td><td>{entry.actor_id}</td><td>{entry.reason}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
               )}
+            </section>
+          </div>
+        )}
+
+        {page === 'audit-logs' && (
+          <div className="admin-page-content">
+            <div className="admin-data-note"><ShieldCheck size={17} />Authenticated administrators have read-only access. Direct client inserts, updates, and deletes are revoked. This event feed currently receives broadcast moderation events only.</div>
+            <div className="admin-card__heading admin-audit-toolbar">
+              <div><span className="admin-eyebrow">Platform history</span><p>{auditTotal} events reported</p></div>
+              <button type="button" className="admin-button admin-button--secondary" onClick={downloadAuditCsv} disabled={auditEvents.length === 0}>
+                <ArrowDownToLine size={16} /> Export loaded rows
+              </button>
+            </div>
+            <Toolbar search={search} onSearch={setSearch} placeholder="Search audit actions">
+              <label className="admin-select-label">
+                <span>Category</span>
+                <select value={auditCategoryFilter} onChange={(event) => setAuditCategoryFilter(event.target.value)}>
+                  <option value="">All categories</option>
+                  <option value="moderation">Moderation</option>
+                  <option value="channel">Channel</option>
+                  <option value="tournament">Tournament</option>
+                  <option value="player">Player</option>
+                  <option value="subscription">Subscription</option>
+                  <option value="advertising">Advertising</option>
+                  <option value="settings">Settings</option>
+                  <option value="access">Access</option>
+                  <option value="system">System</option>
+                </select>
+              </label>
+            </Toolbar>
+            {auditEvents.length === 0 && !loading && !error ? (
+              <EmptyState title="No server audit events found">Apply the platform audit migration; moderation actions are copied into this append-only trail.</EmptyState>
+            ) : auditEvents.length > 0 && !error ? (
+              <section className="admin-card">
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead><tr><th>Timestamp</th><th>Administrator</th><th>Category</th><th>Action</th><th>Target</th><th>Outcome</th><th>Details</th></tr></thead>
+                    <tbody>{auditEvents.map((event) => (
+                      <tr key={event.id}>
+                        <td>{displayDate(event.occurred_at)}</td>
+                        <td>{event.actor_id ?? 'System'}</td>
+                        <td>{event.event_category}</td>
+                        <td>{prettyStatus(event.action)}</td>
+                        <td>{event.entity_type}<small>{event.entity_id ?? 'No entity ID'}</small></td>
+                        <td><StatusBadge status={event.outcome} /></td>
+                        <td><button className="admin-icon-button" type="button" aria-label={`Inspect event ${event.id}`} onClick={() => setSelectedAudit(event)}><Eye size={17} /></button></td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <Pagination page={tablePage} total={auditTotal} onChange={setTablePage} />
+              </section>
+            ) : null}
+          </div>
+        )}
+
+        {page === 'settings' && (
+          <div className="admin-page-content">
+            <div className="admin-alert admin-alert--warning"><AlertTriangle size={18} />No shared platform settings service exists. The editable sponsor defaults below are browser-local and must not be used to configure production-wide behavior.</div>
+            <section className="admin-card admin-settings-card">
+              <div className="admin-card__heading"><div><h2>Service and integration status</h2><p>Only status observable by this application is shown.</p></div></div>
+              <dl className="admin-settings-list">
+                <div><dt>Supabase client configuration</dt><dd><StatusBadge status={isSupabaseConfigured ? 'Configured' : 'Unavailable'} /></dd></div>
+                <div><dt>Verified infrastructure health</dt><dd><StatusBadge status="Unknown" /></dd></div>
+                <div><dt>Server-side platform settings</dt><dd><StatusBadge status="Not configured" /></dd></div>
+                <div><dt>Stripe secrets</dt><dd>Server-side only; not exposed to this page.</dd></div>
+                <div><dt>Maintenance mode</dt><dd>Not implemented. No production setting was changed.</dd></div>
+              </dl>
+            </section>
+            <section className="admin-card admin-settings-card">
+              <div className="admin-card__heading"><div><h2>Broadcast sponsor defaults</h2><p>Current browser-local defaults consumed by the broadcast overlay.</p></div><span className="admin-status admin-status--warning">This browser only</span></div>
+              {sponsorDefaults.map((sponsor) => (
+                <label className="admin-setting-field" key={sponsor.id}>
+                  <span><strong>{sponsor.name}</strong><small>Overlay copy for this browser&apos;s broadcast setup.</small></span>
+                  <textarea
+                    rows={2}
+                    maxLength={240}
+                    value={sponsor.marketingBlip ?? ''}
+                    onChange={(event) => setSponsorDefaults((current) => current.map((item) =>
+                      item.id === sponsor.id ? { ...item, marketingBlip: event.target.value } : item
+                    ))}
+                  />
+                </label>
+              ))}
+              <div className="admin-settings-save">
+                <button type="button" className="admin-button admin-button--primary" onClick={saveSponsorDefaults}>Save in this browser</button>
+                {settingsStatus && <span role="status">{settingsStatus}</span>}
+              </div>
+            </section>
+          </div>
+        )}
+
+        <footer className="admin-footer">
+          <span>TDTV Platform Administration</span>
+          <span>{currentUser.email || 'Authenticated administrator'} · {tournamentsInBrowser.length ? 'Local tournament cache is not used for global counts' : 'Local data excluded from platform metrics'}</span>
+        </footer>
+      </main>
+
+      {moderationDialog && (
+        <div className="admin-dialog-backdrop" role="presentation">
+          <section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="moderation-dialog-title">
+            <button type="button" className="admin-dialog__close" aria-label="Close dialog" onClick={() => setModerationDialog(null)}><X size={19} /></button>
+            <span className="admin-eyebrow">Confirm administrative action</span>
+            <h2 id="moderation-dialog-title">{prettyStatus(moderationDialog.action)}</h2>
+            <p>This action targets broadcast session <strong>{moderationDialog.broadcast.broadcast_id}</strong> on channel <strong>{moderationDialog.broadcast.channel_id}</strong>. It will not alter tournament results.</p>
+            <label className="admin-dialog__field"><span>Moderation reason</span>
+              <select value={moderationReason} onChange={(event) => setModerationReason(event.target.value as ModerationReason)}>
+                {moderationReasons.map((reason) => <option key={reason}>{reason}</option>)}
+              </select>
+            </label>
+            <label className="admin-dialog__field"><span>Administrative notes {moderationReason === 'Other' ? '(required)' : '(required)'}</span>
+              <textarea value={moderationNotes} maxLength={1000 - moderationReason.length - 2} rows={4} onChange={(event) => setModerationNotes(event.target.value)} placeholder="Record the reason for this action." />
+            </label>
+            <div className="admin-dialog__actions">
+              <button type="button" className="admin-button admin-button--secondary" onClick={() => setModerationDialog(null)} disabled={moderationBusy}>Cancel</button>
+              <button type="button" className="admin-button admin-button--danger" onClick={() => void submitModeration()} disabled={moderationBusy}>
+                {moderationBusy ? 'Submitting…' : 'Confirm action'}
+              </button>
             </div>
           </section>
-        )}
-
-        <div className="admin-console__workspace">
-          <div className="admin-console__pane-header">
-            <div>
-              <span className="eyebrow">{activeSection}</span>
-              <h2>{adminSections.find((section) => section.id === activeSection)?.label}</h2>
-            </div>
-            <div className="admin-console__pane-actions">
-              {activeSection === 'overview' && (
-                <div className="metric-menu-wrap">
-                  <button
-                    type="button"
-                    className="ghost-btn ghost-btn--compact metric-menu-trigger"
-                    aria-label="Toggle overview metric visibility"
-                    onClick={() => setShowMetricMenu((current) => !current)}
-                  >
-                    ⚙
-                  </button>
-
-                  {showMetricMenu && (
-                    <div className="metric-menu-dropdown" role="menu" aria-label="Overview metric visibility controls">
-                      {overviewMetrics.map((metric) => (
-                        <label key={metric.id} className="metric-menu-item" role="menuitemcheckbox" aria-checked={visibleOverviewMetrics.includes(metric.id)}>
-                          <input
-                            type="checkbox"
-                            checked={visibleOverviewMetrics.includes(metric.id)}
-                            onChange={() => toggleOverviewMetric(metric.id)}
-                          />
-                          <span>{metric.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {activeSection === 'overview' ? (
-            <>
-              <section className="metric-grid">
-                {overviewCardSet.map((metric) => (
-                  <button key={metric.id} type="button" className={`metric-card metric-card--${metric.tone}`} onClick={() => setSearch(metric.label)}>
-                    <div className="metric-card__header">
-                      <span className="metric-card__icon">◉</span>
-                      <span>{metric.label}</span>
-                    </div>
-
-                    <div className="metric-card__body">
-                      <strong>{metric.value}</strong>
-                      <small>
-                        <span className="trend trend--up">▲ {metric.delta}</span>
-                        <span>{metric.detail}</span>
-                      </small>
-                    </div>
-
-                    <svg className="sparkline" viewBox="0 0 180 40" preserveAspectRatio="none" aria-hidden="true">
-                      <polyline points={metric.sparkline} />
-                    </svg>
-                  </button>
-                ))}
-              </section>
-
-              {overviewCardSet.length === 0 && (
-                <div className="admin-empty-state">
-                  <h3>No overview tiles selected</h3>
-                  <p>Choose metrics above to restore the platform admin overview.</p>
-                </div>
-              )}
-            </>
-          ) : activeSection === 'system' ? (
-            <div className="admin-sponsorship-layout">
-              <div className="admin-panel-grid">
-                {sectionData.map((item) => (
-                  <article key={`${activeSection}-${item.title}`} className="admin-panel-card">
-                    <span className="admin-panel-card__label">{item.title}</span>
-                    <strong>{item.value}</strong>
-                    <small>{item.detail}</small>
-                  </article>
-                ))}
-              </div>
-
-              <section className="admin-sponsorship-panel">
-                <div className="admin-sponsorship-head">
-                  <div>
-                    <h3>System Broadcast Sponsorship Defaults</h3>
-                    <p>These permanent cards flow into every tournament broadcast setup across the platform.</p>
-                  </div>
-                  <button type="button" className="primary-btn" onClick={handleSaveSystemSponsorDefaults}>
-                    Save sponsorship defaults
-                  </button>
-                </div>
-
-                {sponsorshipStatus ? <p className="admin-sponsorship-status">{sponsorshipStatus}</p> : null}
-
-                <div className="admin-sponsorship-list">
-                  {systemSponsorDefaults.map((sponsor) => (
-                    <article key={sponsor.id} className="admin-sponsorship-card">
-                      <div className="admin-sponsorship-preview">
-                        {sponsor.logoDataUrl ? <img src={sponsor.logoDataUrl} alt={`${sponsor.name} logo`} /> : <span>LOGO</span>}
-                      </div>
-                      <div className="admin-sponsorship-fields">
-                        <label className="admin-field">
-                          <span>Title</span>
-                          <input
-                            type="text"
-                            value={sponsor.name}
-                            onChange={(event) => handleSystemSponsorFieldChange(sponsor.id, 'name', event.target.value)}
-                          />
-                        </label>
-                        <label className="admin-field">
-                          <span title="Minimum permanent slot duration is 5 seconds.">Default duration (seconds)</span>
-                          <input
-                            type="number"
-                            min={5}
-                            value={sponsor.durationSeconds}
-                            onChange={(event) => handleSystemSponsorFieldChange(sponsor.id, 'durationSeconds', event.target.value)}
-                          />
-                        </label>
-                        <label className="admin-field admin-field--wide">
-                          <span>Marketing blurb</span>
-                          <textarea
-                            value={sponsor.marketingBlip ?? ''}
-                            rows={3}
-                            onChange={(event) => handleSystemSponsorFieldChange(sponsor.id, 'marketingBlip', event.target.value)}
-                          />
-                        </label>
-                        <label className="admin-field admin-field--wide">
-                          <span>Logo</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(event) => handleSystemSponsorLogoUpload(sponsor.id, event.target.files?.[0] ?? null)}
-                          />
-                        </label>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            </div>
-          ) : activeSection === 'application' ? (
-            <section className="admin-application-panel">
-              <div className="admin-application-panel__head">
-                <div>
-                  <span className="eyebrow">Application</span>
-                  <h3>Reports</h3>
-                  <p>Crash reports captured by the Android app are synchronized here as files are generated and uploaded.</p>
-                </div>
-                <button type="button" className="ghost-btn ghost-btn--compact" onClick={() => void refreshApplicationReports()}>
-                  Refresh
-                </button>
-              </div>
-
-              {applicationReportsStatus ? <p className="admin-application-status">{applicationReportsStatus}</p> : null}
-
-              <div className="admin-application-filters" role="tablist" aria-label="Application report type">
-                <button
-                  type="button"
-                  className={`filter-pill ${applicationReportFilter === 'all' ? 'is-selected' : ''}`}
-                  onClick={() => setApplicationReportFilter('all')}
-                >
-                  All reports
-                </button>
-                <button
-                  type="button"
-                  className={`filter-pill ${applicationReportFilter === 'crash' ? 'is-selected' : ''}`}
-                  onClick={() => setApplicationReportFilter('crash')}
-                >
-                  Crash reports
-                </button>
-                <button
-                  type="button"
-                  className={`filter-pill ${applicationReportFilter === 'connection' ? 'is-selected' : ''}`}
-                  onClick={() => setApplicationReportFilter('connection')}
-                >
-                  Connection reports
-                </button>
-              </div>
-
-              <div className="admin-application-filters" role="tablist" aria-label="Application report run">
-                <button
-                  type="button"
-                  className={`filter-pill ${applicationReportRunFilter === 'all' ? 'is-selected' : ''}`}
-                  onClick={() => setApplicationReportRunFilter('all')}
-                >
-                  All runs
-                </button>
-                {applicationReportRunOptions.map((option) => (
-                  <button
-                    key={option.key}
-                    type="button"
-                    className={`filter-pill ${applicationReportRunFilter === option.key ? 'is-selected' : ''}`}
-                    onClick={() => setApplicationReportRunFilter(option.key)}
-                  >
-                    {option.label} ({option.count})
-                  </button>
-                ))}
-              </div>
-
-              <div className="admin-panel-grid">
-                {sectionData.map((item) => (
-                  <article key={`${activeSection}-${item.title}`} className="admin-panel-card">
-                    <span className="admin-panel-card__label">{item.title}</span>
-                    <strong>{item.value}</strong>
-                    <small>{item.detail}</small>
-                  </article>
-                ))}
-              </div>
-
-              {filteredApplicationReports.length === 0 ? (
-                <div className="admin-empty-state">
-                  <h3>No {applicationReportFilter === 'all' ? '' : `${applicationReportFilter} `}reports yet</h3>
-                  <p>When the Android app captures an uncaught exception or a connection lifecycle event, reports will appear here after sync.</p>
-                </div>
-              ) : (
-                <div className="admin-application-list">
-                  {filteredApplicationReports.map((report) => (
-                    <article key={report.id} className="admin-application-report">
-                      <div className="admin-application-report__head">
-                        <div>
-                          <span className={`admin-application-severity admin-application-severity--${report.severity.toLowerCase()}`}>{report.severity}</span>
-                          <strong>{report.title}</strong>
-                          <span className="admin-application-report__instance">
-                            {getApplicationReportInstanceLabel(report)}
-                          </span>
-                        </div>
-                        <small>{formatApplicationReportTimestamp(report.occurred_at)}</small>
-                      </div>
-                      <div className="admin-application-report__body">
-                        <span>{categorizeApplicationReport(report) === 'connection' ? 'Connection report' : 'Crash report'}</span>
-                        <span>{report.app_name} • {report.version_name} ({report.build_type})</span>
-                        <span>{report.device_manufacturer} {report.device_model}</span>
-                        <span>{report.android_version} • API {report.sdk_int}</span>
-                        <span>{report.file_path}</span>
-                      </div>
-                      <p>{report.summary}</p>
-                      {report.stack_trace ? <pre>{report.stack_trace}</pre> : null}
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
-          ) : activeSection === 'people' ? (
-            <div className="admin-panel-grid">
-              {networkEntityDirectory.people.map((item) => (
-                <article key={`${activeSection}-${item.name}`} className="admin-panel-card">
-                  <span className="admin-panel-card__label">{item.type}</span>
-                  <strong>{item.name}</strong>
-                  <small>{item.identifier}</small>
-                  <div className="admin-panel-card__footer">
-                    <span className="admin-entity-status admin-entity-status--small">{item.status}</span>
-                    <p>{item.detail}</p>
-                  </div>
-                  <div className="admin-panel-card__actions">
-                    {item.actions.map((action) => (
-                      <button key={`${item.name}-${action}`} type="button" className="ghost-btn ghost-btn--small">
-                        {action}
-                      </button>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : activeSection === 'tdtv' ? (
-            <section>
-              <h3>Server broadcast moderation</h3>
-              <p>Restrictions block server publication and compliant relays; they cannot forcibly disconnect an established peer-to-peer stream.</p>
-              <label>
-                Reason for action
-                <input value={moderationReason} maxLength={1000} onChange={(event) => setModerationReason(event.target.value)} />
-              </label>
-              <button type="button" className="ghost-btn ghost-btn--small" disabled={moderationBusy} onClick={() => void refreshModeration()}>Refresh</button>
-              <p role="status">{moderationStatus}</p>
-              <div className="admin-panel-grid">
-                {moderatedBroadcasts.map((item) => (
-                  <article key={item.broadcast_id} className="admin-panel-card">
-                    <strong>{item.title}</strong>
-                    <small>Channel {item.channel_id} · Director {item.owner_id}</small>
-                    <p>Status: {item.status} · Channel: {item.channel_restriction ?? 'unrestricted'} · Director: {item.director_revoked ? 'revoked' : 'allowed'}</p>
-                    <div className="admin-panel-card__actions">
-                      {([
-                        ['INTERRUPT', 'Interrupt'], ['TERMINATE', 'Terminate'],
-                        ['SUSPEND_CHANNEL', 'Suspend channel'], ['RESTORE_CHANNEL', 'Restore channel'],
-                        ['REVOKE_DIRECTOR', 'Revoke director'], ['RESTORE_DIRECTOR', 'Restore director']
-                      ] as [ModerationAction, string][]).map(([action, label]) => (
-                        <button key={action} type="button" className="ghost-btn ghost-btn--small" disabled={moderationBusy} onClick={() => void handleModeration(item, action)}>{label}</button>
-                      ))}
-                    </div>
-                  </article>
-                ))}
-              </div>
-              <h3>Server moderation audit (latest 50)</h3>
-              {moderationAudit.map((entry) => (
-                <p key={entry.id}>{new Date(entry.occurred_at).toLocaleString()} · {entry.action} · {entry.channel_id} · actor {entry.actor_id} · director {entry.director_id} · {entry.reason}</p>
-              ))}
-            </section>
-          ) : activeSection === 'billing' ? (
-            <div className="admin-panel-grid">
-              {networkEntityDirectory.billing.map((item) => (
-                <article key={`${activeSection}-${item.name}`} className="admin-panel-card">
-                  <span className="admin-panel-card__label">{item.type}</span>
-                  <strong>{item.name}</strong>
-                  <small>{item.identifier}</small>
-                  <div className="admin-panel-card__footer">
-                    <span className="admin-entity-status admin-entity-status--small">{item.status}</span>
-                    <p>{item.detail}</p>
-                  </div>
-                  <div className="admin-panel-card__actions">
-                    {item.actions.map((action) => (
-                      <button key={`${item.name}-${action}`} type="button" className="ghost-btn ghost-btn--small">
-                        {action}
-                      </button>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : activeSection === 'events' ? (
-            eventGuideItems.length === 0 ? (
-              <div className="admin-empty-state">
-                <h3>No events yet</h3>
-                <p>New tournament records will appear here as a compact guide once they are created.</p>
-              </div>
-            ) : (
-              <section className="event-guide-panel">
-                <div className="event-guide-head">
-                  <span className="eyebrow">Network event guide</span>
-                  <p>Track what is setting up, queued, live, and completed at a glance.</p>
-                </div>
-                <div className="event-guide-list">
-                  {eventGuideItems.map((event) => (
-                    <article key={event.id} className={`event-guide-row event-guide-row--${event.tone}`}>
-                      <div className="event-guide-channel">
-                        <span className={`event-status-pill event-status-pill--${event.tone}`}>{event.status}</span>
-                        <strong>{event.stage}</strong>
-                      </div>
-                      <div className="event-guide-copy">
-                        <h3>{event.name}</h3>
-                        <p>{event.format}</p>
-                      </div>
-                      <div className="event-guide-meta">
-                        <span>{event.players} players</span>
-                        <span>{event.tables} tables</span>
-                        <span>{event.activeMatches} live match{event.activeMatches === 1 ? '' : 'es'}</span>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            )
-          ) : activeSection === 'venues' ? (
-            <section className="venue-request-admin-panel">
-              <h3>Venue channel change requests</h3>
-              {venueChannelRequests.length === 0 ? (
-                <p>No venue channel requests submitted yet.</p>
-              ) : (
-                <div className="venue-request-admin-list">
-                  {venueChannelRequests.map((request) => (
-                    <article key={request.id} className="venue-request-admin-row">
-                      <div>
-                        <strong>{request.venueName}</strong>
-                        <small>
-                          Requested VENUE-{String(request.requestedChannelNumber).padStart(3, '0')} - {request.requestedChannelName}
-                        </small>
-                      </div>
-                      <div className="venue-request-admin-status">{request.status}</div>
-                      {request.status === 'PENDING' ? (
-                        <div className="venue-request-admin-actions">
-                          <button
-                            type="button"
-                            className="ghost-btn ghost-btn--small"
-                            onClick={() => handleVenueChannelDecision(request.id, 'APPROVED')}
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost-btn ghost-btn--small"
-                            onClick={() => handleVenueChannelDecision(request.id, 'DENIED')}
-                          >
-                            Deny
-                          </button>
-                        </div>
-                      ) : (
-                        <small className="venue-request-admin-reviewed">
-                          {request.reviewedBy ? `Reviewed by ${request.reviewedBy}` : 'Resolved'}
-                        </small>
-                      )}
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
-          ) : sectionData.length === 0 ? (
-            <div className="admin-empty-state">
-              <h3>No data available</h3>
-              <p>Content will appear here when this area has live records or assigned entities.</p>
-            </div>
-          ) : (
-            <>
-              <div className="admin-panel-grid">
-                {sectionData.map((item) => (
-                  <article key={`${activeSection}-${item.title}`} className="admin-panel-card">
-                    <span className="admin-panel-card__label">{item.title}</span>
-                    <strong>{item.value}</strong>
-                    <small>{item.detail}</small>
-                  </article>
-                ))}
-              </div>
-            </>
-          )}
         </div>
-      </main>
+      )}
+
+      {selectedAudit && (
+        <div className="admin-dialog-backdrop" role="presentation">
+          <section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="audit-dialog-title">
+            <button type="button" className="admin-dialog__close" aria-label="Close dialog" onClick={() => setSelectedAudit(null)}><X size={19} /></button>
+            <span className="admin-eyebrow">Audit event {selectedAudit.id}</span>
+            <h2 id="audit-dialog-title">{prettyStatus(selectedAudit.action)}</h2>
+            <dl className="admin-event-detail">
+              <div><dt>Time</dt><dd>{displayDate(selectedAudit.occurred_at)}</dd></div>
+              <div><dt>Administrator</dt><dd>{selectedAudit.actor_id ?? 'System'}</dd></div>
+              <div><dt>Target</dt><dd>{selectedAudit.entity_type} · {selectedAudit.entity_id ?? 'No ID'}</dd></div>
+              <div><dt>Reason</dt><dd>{selectedAudit.reason ?? 'Not recorded'}</dd></div>
+              <div><dt>Previous values</dt><dd><pre>{JSON.stringify(selectedAudit.previous_values, null, 2)}</pre></dd></div>
+              <div><dt>Updated values</dt><dd><pre>{JSON.stringify(selectedAudit.new_values, null, 2)}</pre></dd></div>
+            </dl>
+            <div className="admin-dialog__actions"><button type="button" className="admin-button admin-button--primary" onClick={() => setSelectedAudit(null)}>Close</button></div>
+          </section>
+        </div>
+      )}
     </div>
+  );
+}
+
+function Toolbar({
+  search, onSearch, placeholder, children
+}: { search: string; onSearch: (value: string) => void; placeholder: string; children?: ReactNode }) {
+  return (
+    <div className="admin-toolbar">
+      <label className="admin-search"><Search size={18} /><input value={search} onChange={(event) => onSearch(event.target.value)} placeholder={placeholder} /></label>
+      {children}
+    </div>
+  );
+}
+
+function Metric({ label, value, detail, icon }: { label: string; value: string; detail: string; icon: ReactNode }) {
+  return (
+    <article className="admin-stat admin-stat--static">
+      <span className="admin-stat__icon">{icon}</span>
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <small>{detail}</small>
+    </article>
   );
 }

@@ -1,0 +1,265 @@
+import { supabase } from '@/lib/supabase';
+
+export const ADMIN_PAGE_SIZE = 25;
+
+export interface AdminPageResult<T> {
+  rows: T[];
+  total: number;
+}
+
+export interface AdminChannel {
+  id: string;
+  number: number;
+  name: string;
+  status: string;
+  owner_type: string;
+  owner_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminTournament {
+  id: string;
+  owner_id: string | null;
+  name: string;
+  format: string;
+  status: string;
+  table_count: number;
+  is_template: boolean;
+  venue_id: string | null;
+  created_at: string;
+  updated_at: string;
+  player_count: number;
+}
+
+export interface AdminTournamentParticipant {
+  id: string;
+  tournament_id: string;
+  display_name: string;
+  seed: number;
+  wins: number;
+  losses: number;
+  eliminated: boolean;
+  created_at: string;
+  tournament_name: string;
+}
+
+export interface AdminSubscription {
+  stripe_subscription_id: string;
+  user_id: string;
+  stripe_customer_id: string;
+  stripe_price_id: string;
+  tier: string;
+  status: string;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  cancel_at: string | null;
+  canceled_at: string | null;
+  last_payment_failure_at: string | null;
+  livemode: boolean;
+  updated_at: string;
+}
+
+export interface AdminAuditEvent {
+  id: number;
+  occurred_at: string;
+  actor_id: string | null;
+  event_category: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  outcome: string;
+  reason: string | null;
+  previous_values: Record<string, unknown>;
+  new_values: Record<string, unknown>;
+}
+
+type TournamentRow = Omit<AdminTournament, 'player_count'>;
+interface PlayerCountRow {
+  tournament_id: string;
+}
+interface ParticipantRow extends Omit<AdminTournamentParticipant, 'tournament_name'> {
+  tournaments: { name: string } | { name: string }[] | null;
+}
+
+function requireSupabase() {
+  if (!supabase) throw new Error('Supabase is not configured for the administration portal.');
+  return supabase;
+}
+
+function getPageRange(page: number): [number, number] {
+  const safePage = Math.max(0, Math.floor(page));
+  const first = safePage * ADMIN_PAGE_SIZE;
+  return [first, first + ADMIN_PAGE_SIZE - 1];
+}
+
+export async function listAdminChannels(page = 0, search = '', status = ''): Promise<AdminPageResult<AdminChannel>> {
+  const client = requireSupabase();
+  const [from, to] = getPageRange(page);
+  let query = client
+    .from('channels')
+    .select('id,number,name,status,owner_type,owner_id,created_at,updated_at', { count: 'exact' })
+    .order('number', { ascending: true })
+    .range(from, to);
+  const term = search.trim();
+  if (term) query = query.ilike('name', `%${term}%`);
+  if (status) query = query.eq('status', status);
+  const { data, error, count } = await query;
+  if (error) throw new Error(`Unable to load platform channels: ${error.message}`);
+  return { rows: (data ?? []) as AdminChannel[], total: count ?? 0 };
+}
+
+export async function listAdminTournaments(page = 0, search = '', status = ''): Promise<AdminPageResult<AdminTournament>> {
+  const client = requireSupabase();
+  const [from, to] = getPageRange(page);
+  let query = client
+    .from('tournaments')
+    .select('id,owner_id,name,format,status,table_count,is_template,venue_id,created_at,updated_at', { count: 'exact' })
+    .order('updated_at', { ascending: false })
+    .range(from, to);
+  const term = search.trim();
+  if (term) query = query.ilike('name', `%${term}%`);
+  if (status) query = query.eq('status', status);
+  const { data, error, count } = await query;
+  if (error) throw new Error(`Unable to load platform tournaments: ${error.message}`);
+
+  const rows = (data ?? []) as TournamentRow[];
+  const ids = rows.map((row) => row.id);
+  const playerCounts = new Map<string, number>();
+  if (ids.length > 0) {
+    const { data: players, error: playerError } = await client
+      .from('tournament_players')
+      .select('tournament_id')
+      .in('tournament_id', ids);
+    if (playerError) throw new Error(`Unable to load tournament participant counts: ${playerError.message}`);
+    (players ?? []).forEach((row) => {
+      const { tournament_id: tournamentId } = row as PlayerCountRow;
+      playerCounts.set(tournamentId, (playerCounts.get(tournamentId) ?? 0) + 1);
+    });
+  }
+  return {
+    rows: rows.map((row) => ({ ...row, player_count: playerCounts.get(row.id) ?? 0 })),
+    total: count ?? 0
+  };
+}
+
+export async function listAdminParticipants(
+  page = 0,
+  search = '',
+  tournamentId = ''
+): Promise<AdminPageResult<AdminTournamentParticipant>> {
+  const client = requireSupabase();
+  const [from, to] = getPageRange(page);
+  let query = client
+    .from('tournament_players')
+    .select('id,tournament_id,display_name,seed,wins,losses,eliminated,created_at,tournaments(name)', { count: 'exact' })
+    .order('display_name', { ascending: true })
+    .range(from, to);
+  const term = search.trim();
+  if (term) query = query.ilike('display_name', `%${term}%`);
+  if (tournamentId) query = query.eq('tournament_id', tournamentId);
+  const { data, error, count } = await query;
+  if (error) throw new Error(`Unable to load tournament participants: ${error.message}`);
+  const rows = (data ?? []) as ParticipantRow[];
+  return {
+    rows: rows.map((row) => {
+      const tournament = Array.isArray(row.tournaments) ? row.tournaments[0] : row.tournaments;
+      return {
+        id: row.id,
+        tournament_id: row.tournament_id,
+        display_name: row.display_name,
+        seed: row.seed,
+        wins: row.wins,
+        losses: row.losses,
+        eliminated: row.eliminated,
+        created_at: row.created_at,
+        tournament_name: tournament?.name ?? 'Unknown tournament'
+      };
+    }),
+    total: count ?? 0
+  };
+}
+
+export async function listAdminSubscriptions(
+  page = 0,
+  status = '',
+  tier = '',
+  search = ''
+): Promise<AdminPageResult<AdminSubscription>> {
+  const client = requireSupabase();
+  const [from, to] = getPageRange(page);
+  let query = client
+    .from('stripe_subscriptions')
+    .select(
+      'stripe_subscription_id,user_id,stripe_customer_id,stripe_price_id,tier,status,current_period_start,current_period_end,cancel_at_period_end,cancel_at,canceled_at,last_payment_failure_at,livemode,updated_at',
+      { count: 'exact' }
+    )
+    .order('updated_at', { ascending: false })
+    .range(from, to);
+  if (status) query = query.eq('status', status);
+  if (tier) query = query.eq('tier', tier);
+  const term = search.trim();
+  if (term) query = query.ilike('stripe_subscription_id', `%${term}%`);
+  const { data, error, count } = await query;
+  if (error) throw new Error(`Unable to load Stripe subscription records: ${error.message}`);
+  return { rows: (data ?? []) as AdminSubscription[], total: count ?? 0 };
+}
+
+export async function countAdminTournamentsByStatus(status: string): Promise<number> {
+  const { count, error } = await requireSupabase()
+    .from('tournaments')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', status);
+  if (error) throw new Error(`Unable to count ${status.toLowerCase()} tournaments: ${error.message}`);
+  return count ?? 0;
+}
+
+export async function countAdminSubscriptionsByStatus(statuses: string[]): Promise<number> {
+  const { count, error } = await requireSupabase()
+    .from('stripe_subscriptions')
+    .select('stripe_subscription_id', { count: 'exact', head: true })
+    .in('status', statuses);
+  if (error) throw new Error(`Unable to count Stripe subscriptions: ${error.message}`);
+  return count ?? 0;
+}
+
+export async function listAdminAuditEvents(
+  page = 0,
+  category = '',
+  search = ''
+): Promise<AdminPageResult<AdminAuditEvent>> {
+  const client = requireSupabase();
+  const [from, to] = getPageRange(page);
+  let query = client
+    .from('platform_admin_audit_events')
+    .select(
+      'id,occurred_at,actor_id,event_category,action,entity_type,entity_id,outcome,reason,previous_values,new_values',
+      { count: 'exact' }
+    )
+    .order('occurred_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(from, to);
+  if (category) query = query.eq('event_category', category);
+  const term = search.trim();
+  if (term) query = query.ilike('action', `%${term}%`);
+  const { data, error, count } = await query;
+  if (error) throw new Error(`Unable to load the server audit trail: ${error.message}`);
+  return { rows: (data ?? []) as AdminAuditEvent[], total: count ?? 0 };
+}
+
+export function exportAuditEventsCsv(rows: AdminAuditEvent[]): string {
+  const columns: Array<keyof AdminAuditEvent> = [
+    'occurred_at', 'actor_id', 'event_category', 'action', 'entity_type',
+    'entity_id', 'outcome', 'reason', 'previous_values', 'new_values'
+  ];
+  const escape = (value: unknown) => {
+    const raw = value && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
+    const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  return [
+    columns.map(escape).join(','),
+    ...rows.map((row) => columns.map((column) => escape(row[column])).join(','))
+  ].join('\r\n');
+}

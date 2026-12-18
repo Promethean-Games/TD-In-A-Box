@@ -30,8 +30,8 @@ function fakeFetch(status = 'active', paid = true) {
     if (url.endsWith('/auth/v1/user')) return json({ id: userId, email: 'fixture@example.com' });
     if (url.includes('/stripe_customers?')) return json([customer]);
     if (url.endsWith('/rpc/stripe_reserve_checkout')) {
-      return json({ attempt_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', tier: 'PRO_PLUS',
-        created_at: new Date().toISOString(), stripe_session_id: null });
+      return json([{ attempt_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', tier: 'PRO_PLUS',
+        created_at: new Date().toISOString(), stripe_session_id: null, selection_matches: true }]);
     }
     if (url.endsWith('/rpc/stripe_reserve_sync')) return json([{ user_id: userId, livemode: false, generation: 1 }]);
     if (url.endsWith('/rpc/stripe_apply_sync')) return json('applied');
@@ -99,6 +99,76 @@ describe('checkout handler', () => {
     const call = fetcher.mock.calls.find(([url]) => String(url).endsWith('/v1/customers'));
     expect((call?.[1]?.headers as Record<string, string>)['idempotency-key']).toMatch(/^customer-/);
   });
+    it('expires the old open session before atomically switching to Venue', async () => {
+      const base = fakeFetch('none');
+      let replaced = false;
+      const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const url = String(input);
+        if (url.endsWith('/rpc/stripe_reserve_checkout')) return json([{ attempt_id: 'old', tier: 'PRO_PLUS',
+          stripe_session_id: 'cs_test_old', created_at: new Date().toISOString(), selection_matches: false }]);
+        if (url.endsWith('/v1/checkout/sessions/cs_test_old')) return json({ id: 'cs_test_old',
+          customer: 'cus_fixture', livemode: false, status: 'open', url: 'https://checkout.stripe.com/old' });
+        if (url.endsWith('/v1/checkout/sessions/cs_test_old/expire')) return json({ id: 'cs_test_old',
+          customer: 'cus_fixture', livemode: false, status: 'expired' });
+        if (url.endsWith('/rpc/stripe_replace_checkout')) {
+          expect(fetcher.mock.calls.some(([prior]) => String(prior).endsWith('/cs_test_old/expire'))).toBe(true);
+          replaced = true;
+          return json([{ attempt_id: 'new', tier: 'VENUE', stripe_session_id: null, created_at: new Date().toISOString() }]);
+        }
+        if (url.endsWith('/v1/checkout/sessions')) {
+          expect(replaced).toBe(true);
+          expect(new URLSearchParams(String(init?.body)).get('line_items[0][price]')).toBe('price_venue');
+        }
+        return base(input, init);
+      });
+      expect((await createCheckoutHandler(env, fetcher)(authRequest({ tier: 'VENUE' }))).status).toBe(200);
+    });
+    it.each(['complete', 'unknown'])('does not replace a %s session', async (status) => {
+      const base = fakeFetch('none');
+      const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const url = String(input);
+        if (url.endsWith('/rpc/stripe_reserve_checkout')) return json([{ attempt_id: 'old', tier: 'PRO_PLUS',
+          stripe_session_id: 'cs_test_old', created_at: new Date().toISOString() }]);
+        if (url.endsWith('/v1/checkout/sessions/cs_test_old')) return json({ id: 'cs_test_old',
+          customer: 'cus_fixture', livemode: false, status, url: 'https://checkout.stripe.com/old' });
+        return base(input, init);
+      });
+      expect((await createCheckoutHandler(env, fetcher)(authRequest({ tier: 'VENUE' }))).status).toBe(409);
+      expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/rpc/stripe_replace_checkout'))).toBe(false);
+    });
+    it('does not replace a session if Stripe fails to expire it', async () => {
+      const base = fakeFetch('none');
+      const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const url = String(input);
+        if (url.endsWith('/rpc/stripe_reserve_checkout')) return json([{ attempt_id: 'old', tier: 'PRO_PLUS',
+          stripe_session_id: 'cs_test_old', created_at: new Date().toISOString() }]);
+        if (url.endsWith('/v1/checkout/sessions/cs_test_old')) return json({ id: 'cs_test_old',
+          customer: 'cus_fixture', livemode: false, status: 'open', url: 'https://checkout.stripe.com/old' });
+        if (url.endsWith('/v1/checkout/sessions/cs_test_old/expire')) return json({ error: 'already complete' }, 400);
+        return base(input, init);
+      });
+      expect((await createCheckoutHandler(env, fetcher)(authRequest({ tier: 'VENUE' }))).status).toBe(502);
+      expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/rpc/stripe_replace_checkout'))).toBe(false);
+    });
+    it('does not create a session when a concurrent replacement wins', async () => {
+      const base = fakeFetch('none');
+      const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const url = String(input);
+        if (url.endsWith('/rpc/stripe_reserve_checkout')) return json([{ attempt_id: 'old', tier: 'PRO_PLUS',
+          stripe_session_id: 'cs_test_old', created_at: new Date().toISOString() }]);
+        if (url.endsWith('/v1/checkout/sessions/cs_test_old')) return json({ id: 'cs_test_old',
+          customer: 'cus_fixture', livemode: false, status: 'expired', url: null });
+        if (url.endsWith('/rpc/stripe_replace_checkout')) return json([]);
+        return base(input, init);
+      });
+      expect((await createCheckoutHandler(env, fetcher)(authRequest({ tier: 'VENUE' }))).status).toBe(409);
+      expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/v1/checkout/sessions'))).toBe(false);
+    });
+    it('does not create another session while the previous creation is unresolved', async () => {
+      const fetcher = fakeFetch('none');
+      expect((await createCheckoutHandler(env, fetcher)(authRequest({ tier: 'VENUE' }))).status).toBe(409);
+      expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/v1/checkout/sessions'))).toBe(false);
+    });
 });
 
 describe('customer portal handler', () => {
@@ -131,6 +201,8 @@ describe('reconciliation handler', () => {
     const call = fetcher.mock.calls.find(([url]) => String(url).endsWith('/rpc/stripe_apply_sync'));
     const body = JSON.parse(String(call?.[1]?.body));
     expect(body.p_user_id).toBe(userId);
+    expect(body.p_livemode).toBe(false);
+    expect(body.p_subscriptions[0].customer).toBe('cus_fixture');
     expect(body.p_subscriptions[0].entitled).toBe(entitled);
   });
   it('rejects unauthenticated callers', async () => {
@@ -152,13 +224,37 @@ describe('webhook handler', () => {
     expect((await createWebhookHandler(env, fetcher)(new Request('https://fixture.local', { method: 'POST', body: event }))).status).toBe(400);
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  describe('missing webhook configuration', () => {
+    it('rejects webhook and checkout before any upstream call', async () => {
+      const fetcher = fakeFetch('none');
+      const missingSecret = {
+        get: (name: string) => name === 'STRIPE_WEBHOOK_SECRET' ? undefined : env.get(name)
+      };
+      const checkout = await createCheckoutHandler(missingSecret, fetcher)(authRequest({ tier: 'PRO_PLUS' }));
+      const webhook = await createWebhookHandler(missingSecret, fetcher)(
+        new Request('https://fixture.local', { method: 'POST', body: '{}' })
+      );
+      expect(checkout.status).toBe(503);
+      expect(webhook.status).toBe(503);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+  });
   it('verifies raw bytes and atomically requests event synchronization', async () => {
     const fetcher = fakeFetch();
     expect((await createWebhookHandler(env, fetcher)(signed(event))).status).toBe(200);
     const call = fetcher.mock.calls.find(([url]) => String(url).endsWith('/rpc/stripe_apply_sync'));
     const body = JSON.parse(String(call?.[1]?.body));
     expect(body.p_event.id).toBe('evt_fixture');
+    expect(body.p_event.customer).toBe('cus_fixture');
     expect(body.p_source).toBe('webhook');
+  });
+  it('rejects a signed live event on a sandbox backend before database access', async () => {
+    const fetcher = fakeFetch();
+    const body = JSON.stringify({ id: 'evt_fixture', type: 'invoice.paid', created: 1700000000,
+      livemode: true, data: { object: { customer: 'cus_fixture' } } });
+    expect((await createWebhookHandler(env, fetcher)(signed(body))).status).toBe(400);
+    expect(fetcher).not.toHaveBeenCalled();
   });
   it.each([
     'checkout.session.completed', 'checkout.session.async_payment_succeeded',

@@ -1,7 +1,7 @@
-import { authenticatedUser, database, handleError, HttpError, methodCheck, response, stripe } from './billing-http.ts';
+import { authenticatedUser, database, handleError, HttpError, methodCheck, response, stripe, stripeLivemode } from './billing-http.ts';
 import type { Environment, Fetch } from './billing-http.ts';
 
-type Customer = { stripe_customer_id: string };
+type Customer = { stripe_customer_id: string; livemode: boolean };
 
 export function createPortalHandler(env: Environment, fetcher: Fetch) {
   return async (request: Request): Promise<Response> => {
@@ -10,10 +10,11 @@ export function createPortalHandler(env: Environment, fetcher: Fetch) {
     try {
       const user = await authenticatedUser(env, fetcher, request);
       const customers = await database<Customer[]>(env, fetcher,
-        `stripe_customers?select=stripe_customer_id&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
+        `stripe_customers?select=stripe_customer_id,livemode&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
       if (customers.length !== 1 || !/^cus_[a-zA-Z0-9]+$/.test(customers[0].stripe_customer_id)) {
         throw new HttpError(404, 'No billing customer exists for this account.');
       }
+      if (customers[0].livemode !== stripeLivemode(env)) throw new HttpError(409, 'Billing customer mode mismatch.');
       const params = new URLSearchParams({
         customer: customers[0].stripe_customer_id,
         return_url: 'https://app.watchtdtv.com/account?section=billing'

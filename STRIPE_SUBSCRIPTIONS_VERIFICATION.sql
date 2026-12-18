@@ -30,5 +30,38 @@ select p.proname, has_function_privilege('authenticated', p.oid, 'execute') as a
   has_function_privilege('service_role', p.oid, 'execute') as service_role_can_execute
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
-  and p.proname in ('stripe_reserve_checkout', 'stripe_reserve_sync', 'stripe_apply_sync')
+  and p.proname in ('stripe_reserve_checkout', 'stripe_replace_checkout', 'stripe_reserve_sync', 'stripe_apply_sync')
 order by p.proname;
+
+-- Structural checks only. Behavioral, RLS-as-user, and Stripe sandbox tests
+-- must be run separately; these flags do not prove production payment safety.
+with required_tables(name) as (
+  values ('stripe_customers'), ('stripe_subscriptions'), ('stripe_webhook_events'),
+    ('stripe_subscription_sync_history'), ('stripe_checkout_attempts')
+), required_functions(signature) as (
+  values ('public.stripe_reserve_checkout(uuid,public.subscription_tier)'),
+    ('public.stripe_replace_checkout(uuid,uuid,text,public.subscription_tier)'),
+    ('public.stripe_reserve_sync(text,boolean)'),
+    ('public.stripe_apply_sync(uuid,text,bigint,boolean,jsonb,jsonb,text)')
+)
+select
+  (select bool_and(c.oid is not null and c.relrowsecurity)
+    from required_tables t left join pg_class c on c.oid = to_regclass('public.' || t.name))
+    as all_billing_tables_rls_enabled,
+  (select bool_and(coalesce(not has_table_privilege('anon', c.oid, 'SELECT'), false))
+    from required_tables t left join pg_class c on c.oid = to_regclass('public.' || t.name))
+    as anon_read_blocked,
+  (select bool_and(coalesce(not has_table_privilege('authenticated', c.oid, 'INSERT')
+      and not has_table_privilege('authenticated', c.oid, 'UPDATE')
+      and not has_table_privilege('authenticated', c.oid, 'DELETE'), false))
+    from required_tables t left join pg_class c on c.oid = to_regclass('public.' || t.name))
+    as authenticated_writes_blocked,
+  (select bool_and(coalesce(not has_function_privilege('authenticated', to_regprocedure(signature), 'EXECUTE')
+      and has_function_privilege('service_role', to_regprocedure(signature), 'EXECUTE'), false))
+    from required_functions)
+    as billing_rpc_permissions_restricted,
+  exists (select 1 from pg_policies where schemaname = 'public'
+    and tablename = 'stripe_subscriptions'
+    and policyname = 'users_and_trusted_admin_read_billing_subscriptions'
+    and cmd = 'SELECT' and 'authenticated' = any(roles))
+    as billing_read_policy_present;

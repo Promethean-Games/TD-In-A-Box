@@ -140,7 +140,7 @@ function AppLayout() {
                 <Route path="/login" element={<Login portalTarget="admin" />} />
                 <Route element={<PortalRouteGuard portal="admin" />}>
                   <Route path="/" element={<Navigate to="/admin" replace />} />
-                  <Route path="/admin" element={<AdminConsole />} />
+                  <Route path="/admin/*" element={<AdminConsole />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/admin" replace />} />
               </Routes>
@@ -170,7 +170,7 @@ function AppLayout() {
                 <Route path="/terms-of-service" element={<TermsOfService />} />
                 <Route path="/account" element={<AccountPage />} />
                 <Route element={<PortalRouteGuard portal="admin" />}>
-                  <Route path="/admin" element={<AdminConsole />} />
+                  <Route path="/admin/*" element={<AdminConsole />} />
                 </Route>
                 <Route path="/tournaments" element={<Tournaments />} />
                 <Route path="/tournament/new" element={<TournamentSetup />} />

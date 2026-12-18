@@ -1,0 +1,83 @@
+# TDTV Administration Portal Implementation
+
+## Status
+
+This is the persistent implementation checklist. The current work delivers a redesigned admin shell and read-only pages against existing trusted data sources; it is **not** a complete implementation of the requested platform.
+
+## Feature inventory
+
+| Area | Existing state | This implementation | Remaining work |
+|---|---|---|---|
+| Admin app routing | Separate `admin` target, browser-path routing, trusted `PortalRouteGuard` | Adds deep links for the ten requested pages under `/admin/*` | Browser end-to-end authorization tests |
+| Channels | Shared `public.channels` schema; legacy web registry is browser-local and includes defaults | Admin-only database read policy and paginated server listing; local demo assignments are excluded | Server-side create/edit/assign/suspend/archive/delete API and durable ownership relationships |
+| Tournaments | Shared database records exist, but the live director engine is browser-local | Paginated read-only database directory and participant counts | Migrate engine and ownership to authoritative server records before admin mutations |
+| Player identities | Database has tournament-specific participant rows; local engine has identity hints | Directory treats rows as participants and does not infer a cross-tournament identity | Verified global player identity records, match history, profile/merge workflows |
+| Broadcasts | TDTV directory and secure moderation RPCs exist | Live directory previews without media URLs; confirmable moderation dialog | Server-side termination of established peer-to-peer sessions and runtime verification |
+| Subscriptions | Stripe synchronization stores tier/status/period; trusted-admin RLS exists | Read-only paginated subscription directory and counts | Customer/invoice view, billing interval and price amount synchronization |
+| Revenue | Stripe webhook events and subscription state exist | Revenue figures report unavailable rather than deriving amounts from tiers | Verified paid invoice/payment ledger, refunds, fees, tax, currency reporting |
+| Advertisements | Permanent broadcast sponsor overlay defaults; no campaign delivery/analytics model | Clear capability state; existing local sponsor copy settings disclosed | Advertiser/campaign/creative/placement/targeting/delivery/analytics/payment backend |
+| Audit | Moderation-specific audit exists; former browser log was local-only | Append-only admin audit table with server trigger for moderation events | Wire all trusted admin mutations into the durable audit stream |
+| Settings | Sponsor overlay defaults are browser-local; admin config only controls admin identity | Settings page distinguishes observable config from unsupported shared settings | Persisted server settings, validation, consumers, and change auditing |
+| Builds/deploy | Independent Cloudflare Pages builds already exist | Admin build retains its output path and SPA routing; admin, director, and public builds pass | Deployment preview and isolated migration verification |
+
+## Phase checklist
+
+### Phase A — Foundation
+
+- [x] Replace the legacy placeholder console with a responsive TDTV Admin shell.
+- [x] Add navigation and deep links for all ten administration pages.
+- [x] Preserve the existing trusted admin route guard and server-side authorization boundary.
+- [x] Add shared paginated admin data queries and truthful loading/error/empty states.
+- [x] Add a server-owned, read-only audit trail foundation and moderation audit trigger.
+- [ ] Add generic audit records to every privileged backend mutation.
+- [ ] Add shared admin settings storage and server-side settings validation.
+
+### Phase B — Operations
+
+- [x] Read shared channels, tournaments, and tournament participant records.
+- [x] Read active TDTV publications and distinguish unavailable media/viewer counts.
+- [ ] Implement secure channel CRUD and authorized ownership assignment.
+- [ ] Move tournament-engine persistence to the authoritative database and implement guarded administration.
+- [ ] Implement verified player identities, deduplication review, profile and merge operations.
+
+### Phase C — Administration
+
+- [x] Use existing server moderation RPCs with a reason and required administrative notes.
+- [x] Provide separate end-broadcast, channel restriction, and broadcaster restriction controls.
+- [x] Add append-only server audit events for moderation actions.
+- [ ] Enforce session-specific termination across established viewer media connections.
+- [ ] Expand durable audit event generation beyond moderation.
+- [ ] Implement validated, persisted settings consumed by platform services.
+
+### Phase D — Business intelligence
+
+- [x] Display the existing synchronized Stripe subscription status, tier, period, and mode read-only.
+- [x] Keep financial metrics unavailable when verified payment amounts are absent.
+- [ ] Synchronize verified invoice/payment line items and currencies.
+- [ ] Implement MRR, cash collection, refund, tax, fee, and period comparisons from server-side records.
+- [ ] Add invoice history, customer display resolution, and subscription diagnostics.
+
+### Phase E — Advertising
+
+- [x] Show the current backend capability boundary and existing sponsor-default behavior.
+- [ ] Build campaign, advertiser, creative, placement, targeting, scheduling, and payment records.
+- [ ] Implement safe creative storage/validation, delivery, fair rotation, and viewer integrations.
+- [ ] Implement deduplicated impression/click analytics and advertiser exports.
+
+### Phase F — Verification
+
+- [x] Add ten deep-link rendering checks and audit CSV escaping/formula-injection tests.
+- [x] Build all three portals and lint web source.
+- [x] Run the full web test suite and director/public builds after the admin integration.
+- [ ] Apply migrations to an isolated Supabase project and verify RLS/functions.
+- [ ] Perform responsive browser QA and visual comparison at requested viewports.
+- [ ] Complete streaming, billing, and viewer regression tests with isolated fixtures.
+
+## Current validation
+
+- `npm --prefix web run build:admin`, `build:directors`, and `build:tdtv` — passed; Vite reports large-chunk advisories.
+- `npm --prefix web run lint` — passed.
+- `npm --prefix web test -- --run` — passed, 24 test files and 113 tests.
+- `node --test supabase\tests\stripe-subscriptions.test.mjs` — passed, 1 regression test.
+- `Set-Location web; npx tsc --noEmit --pretty false` — blocked by existing type errors outside the new admin files, including auth/subscription typing, WebRTC, tournament models/tests, missing third-party declarations, and existing UI types.
+- No migration was applied, no production data was queried or changed, and no deployment or billing action was performed.

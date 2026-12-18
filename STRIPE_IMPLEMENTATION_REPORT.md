@@ -13,6 +13,8 @@ complete. No production operations were performed.
 - Checkout accepts only `PRO_PLUS` and `VENUE`, uses server-side price IDs, and
   associates the authenticated Supabase UUID with a Stripe customer. A
   database reservation and Stripe idempotency keys protect concurrent creation.
+  A superseded open session is expired at Stripe before a compare-and-swap
+  replacement; in-flight creation and completed sessions remain blocked.
   An uncertain checkout attempt older than 20 hours is blocked for manual
   investigation rather than risking a second charge. Existing active,
   incomplete, past-due, unpaid or paused subscriptions block new checkout.
@@ -23,6 +25,8 @@ complete. No production operations were performed.
   Database generation fencing rejects stale concurrent snapshots. A single
   database transaction records the event, updates subscriptions and tier, and
   records synchronization history. Duplicate events are not reapplied.
+  Explicit customer and live/test mode fields are checked against the configured
+  Stripe key, the stored customer, and every event and subscription entry.
 - Active subscriptions require a paid latest invoice; trials require an
   unexpired trial period. `past_due`, `unpaid`, `incomplete`, canceled, and
   expired subscriptions do not grant paid billing access during reconciliation.

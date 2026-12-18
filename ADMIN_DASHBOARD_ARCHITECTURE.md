@@ -1,0 +1,46 @@
+# TDTV Administration Portal Architecture
+
+## Application boundary
+
+The portal is part of `web`, selected by `VITE_PORTAL_TARGET=admin` and built independently through `npm run build:admin` into `web/dist-admin`. The existing browser router and Cloudflare Pages `_redirects` support direct links under `/admin/*`. `PortalRouteGuard` continues to require the active, verified trusted `PLATFORM_ADMIN` account and a trusted Supabase admin session. Database RLS and protected RPCs remain authoritative; route checks are not a security boundary.
+
+The new shell is in `web/src/pages/AdminConsole.tsx` and `AdminConsole.css`. `web/src/lib/adminDashboard.ts` performs bounded, paginated reads using the public Supabase client. It contains no service-role or Stripe secrets.
+
+## Data flow and sources of truth
+
+| Page/data | Source | Current boundary |
+|---|---|---|
+| Overview live broadcasts | `get_tdtv_broadcast_directory()` / TDTV broadcast directory | Directory metadata only; media URL and viewer count are intentionally unavailable |
+| Channels | `public.channels` | Read-only trusted-admin access added by migration; no safe web mutation/ownership API |
+| Tournaments | `public.tournaments`, participant counts from `public.tournament_players` | Directory is server-backed; tournament engine and brackets in the director app remain browser-local |
+| Player directory | `public.tournament_players` joined to `public.tournaments` | Tournament-specific participant records, not verified unique player identities |
+| Subscriptions | `public.stripe_subscriptions` | Read-only, RLS-protected sync state; lacks invoice, price amount, and billing interval data |
+| Moderation | Existing `admin_list_tdtv_moderation`, `admin_moderate_tdtv_broadcast`, `tdtv_moderation_audit` | Trusted RPCs; peer-to-peer media already established may survive the directory/restriction update |
+| Audit | `public.platform_admin_audit_events` | New migration; trigger copies moderation audit records. Other admin actions are not wired yet |
+| Settings | Existing browser-local sponsor overlay defaults and Supabase client config | No shared settings store or service-health endpoint exists |
+| Advertisements | Existing permanent sponsor overlay defaults | No campaign delivery, targeting, or verified performance backend exists |
+| Revenue | Stripe webhook/subscription synchronization | No verified invoice/payment ledger exists; financial values are intentionally unavailable |
+
+## Database migration
+
+`supabase/migrations/20261218040000_platform_admin_audit.sql`:
+
+- Adds an indexed audit event table with constrained categories/outcomes.
+- Enables RLS, permits only trusted admin reads, and grants no authenticated write/delete privileges.
+- Adds a `SECURITY DEFINER` trigger that copies moderation events to the audit table.
+- Adds a trusted-admin `SELECT` policy to shared channels. Browser channel writes remain unavailable.
+
+Apply after the trusted-admin and TDTV moderation migrations in a reviewed, isolated Supabase environment. The trigger depends on `public.tdtv_moderation_audit` and `public.is_platform_admin_user()`. No production migration was applied.
+
+## Compatibility and security
+
+- Existing director, public TDTV, and default web routes remain registered independently.
+- `admin.watchtdtv.com` still uses the dedicated `dist-admin` build; no Cloudflare configuration or domain was changed.
+- Admin reads use `authenticated` Supabase sessions and database RLS; private Edge Function environment variables are not exposed.
+- Stripe tables remain read-only in this UI and checkout behavior/feature flags are unchanged.
+- The legacy browser-local channel and tournament sample data is not used to claim global platform counts.
+- Dashboard `Unavailable` values mean required authoritative data is missing or could not be queried; they are not converted to zero.
+
+## Known limitations
+
+The requested ten-page navigation and page surfaces are present, but complete channel CRUD, tournament administration, global player identity management, verified financial reporting, advertising campaigns, general audit coverage, and shared settings require backend capabilities not currently available. See `ADMIN_DASHBOARD_IMPLEMENTATION.md` for the status checklist and page-specific guides for operating boundaries.
