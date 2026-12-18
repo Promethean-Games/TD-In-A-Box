@@ -15,6 +15,7 @@ import com.promethean.tdiab.domain.TournamentRosterService
 import com.promethean.tdiab.domain.WorkspaceSnapshot
 import kotlinx.coroutines.runBlocking
 import com.promethean.tdiab.domain.SubscriptionTier
+import com.promethean.tdiab.domain.SubscriptionCatalog
 import com.promethean.tdiab.domain.Tournament
 import com.promethean.tdiab.domain.TournamentCsv
 import com.promethean.tdiab.domain.TournamentFormat
@@ -39,6 +40,16 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class SharedBusinessRulesTest {
+    @Test
+    fun tournamentCapacityLimitsMatchCustomerTiers() {
+        assertEquals(16, SubscriptionCatalog.participantLimit(SubscriptionTier.FREE))
+        assertEquals(32, SubscriptionCatalog.participantLimit(SubscriptionTier.TD_PRO))
+        assertEquals(48, SubscriptionCatalog.participantLimit(SubscriptionTier.TD_PRO_PLUS))
+        assertEquals(128, SubscriptionCatalog.participantLimit(SubscriptionTier.VENUE))
+        assertEquals(24, SubscriptionCatalog.payoutPositionLimit(SubscriptionTier.VENUE))
+        assertEquals(null, SubscriptionCatalog.payoutPositionLimit(SubscriptionTier.TD_PRO_PLUS))
+    }
+
     @Test
     fun latePlayerEntryIsRejectedOnceTournamentStarts() {
         val engine = TournamentEngine()

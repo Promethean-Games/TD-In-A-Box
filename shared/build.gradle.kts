@@ -51,6 +51,13 @@ tasks.register<JavaExec>("runTournamentDifferential") {
     args(rootProject.file("test-fixtures/double-elimination-differential.json").absolutePath)
 }
 
+tasks.register<JavaExec>("runPayoutFixtures") {
+    dependsOn(jvmMainCompilation.compileTaskProvider)
+    classpath = jvmMainCompilation.output.allOutputs + jvmMainCompilation.runtimeDependencyFiles
+    mainClass.set("com.promethean.tdiab.PayoutFixtureHarnessKt")
+    args(rootProject.file("test-fixtures/payout-policy.json").absolutePath)
+}
+
 android {
     namespace = "com.promethean.tdiab.shared"
     compileSdk = 34

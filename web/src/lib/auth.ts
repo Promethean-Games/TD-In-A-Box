@@ -687,19 +687,3 @@ export async function updateCurrentUserProfile(name: string, email: string): Pro
     email: trimmedEmail
   });
 }
-
-export async function updateCurrentUserSubscription(tier: SubscriptionTier): Promise<AppUser> {
-  const currentUser = getCurrentUser();
-  if (currentUser.role === 'PLATFORM_ADMIN') {
-    return persistCurrentUser(currentUser);
-  }
-
-  if (!isSubscriptionTier(tier)) {
-    throw new Error('Invalid subscription tier.');
-  }
-
-  return persistCurrentUser({
-    ...currentUser,
-    tier
-  });
-}

@@ -612,6 +612,16 @@ object SubscriptionCatalog {
 
     fun configFor(tier: SubscriptionTier): SubscriptionTierConfig = tiers[tier] ?: tiers[SubscriptionTier.FREE]!!
 
+    fun participantLimit(tier: SubscriptionTier): Int = when (tier) {
+        SubscriptionTier.FREE -> 16
+        SubscriptionTier.TD_PRO -> 32
+        SubscriptionTier.TD_PRO_PLUS -> 48
+        SubscriptionTier.VENUE -> 128
+    }
+
+    fun payoutPositionLimit(tier: SubscriptionTier): Int? =
+        if (tier == SubscriptionTier.VENUE) 24 else null
+
     fun visibleUpgradePlan(feature: Capability): SubscriptionTier = when (feature) {
         Capability.CAN_BROADCAST -> SubscriptionTier.TD_PRO
         Capability.CAN_USE_TDIAB_TV -> SubscriptionTier.TD_PRO_PLUS

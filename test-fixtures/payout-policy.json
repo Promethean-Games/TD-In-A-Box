@@ -1,0 +1,40 @@
+[
+  {
+    "name": "fractional pool and positive adjustment",
+    "poolCents": 10098,
+    "mode": "percentage",
+    "groups": [{"recipients": 1, "allocation": 5000}, {"recipients": 1, "allocation": 5000}],
+    "expectedCents": [5098, 5000],
+    "adjustmentCents": 49
+  },
+  {
+    "name": "half dollar rounds up",
+    "poolCents": 12625,
+    "mode": "percentage",
+    "groups": [{"recipients": 1, "allocation": 6000}, {"recipients": 1, "allocation": 4000}],
+    "expectedCents": [7525, 5100],
+    "adjustmentCents": -50
+  },
+  {
+    "name": "tied recipients stay equal",
+    "poolCents": 25000,
+    "mode": "fixed",
+    "groups": [{"recipients": 1, "allocation": 12500}, {"recipients": 2, "allocation": 12500}],
+    "expectedCents": [12400, 6300],
+    "adjustmentCents": -100
+  },
+  {
+    "name": "small pool cannot preserve ordering",
+    "poolCents": 100,
+    "mode": "percentage",
+    "groups": [{"recipients": 1, "allocation": 5000}, {"recipients": 1, "allocation": 5000}],
+    "error": true
+  },
+  {
+    "name": "fixed pool must reconcile",
+    "poolCents": 10000,
+    "mode": "fixed",
+    "groups": [{"recipients": 1, "allocation": 5000}, {"recipients": 1, "allocation": 4000}],
+    "error": true
+  }
+]

@@ -2,6 +2,7 @@
 // No backend needed - perfect for testing and GitHub Pages
 
 import { v4 as uuidv4 } from 'uuid';
+import { calculatePayoutGroups, doubleEliminationPlacementGroups, singleEliminationPlacementGroups, type PayoutResult } from './payout';
 
 export type TournamentFormat = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION' | 'CHIP_TOURNAMENT' | 'MODIFIED_ELIMINATION';
 export type TournamentSeedMode = 'ENTERED' | 'ALPHABETICAL' | 'RANDOM' | 'MANUAL';
@@ -65,6 +66,8 @@ export interface Tournament {
   bracketGenerated: boolean;
   entryFee: number;
   greenFee: number;
+  addedMoney?: number;
+  deductions?: number;
   payoutPositions: number;
   payoutPercentages: number[];
   winnersRaceTo: number;
@@ -85,7 +88,7 @@ export function calculatePrizeContributionPerPlayer(entryFee: number, greenFee: 
   return Math.max(0, Number(entryFee || 0) - Number(greenFee || 0));
 }
 
-export const PAYOUT_PERCENT_STEP = 5;
+export const PAYOUT_PERCENT_STEP = 1;
 const PAYOUT_PERCENT_TOTAL = 100;
 const PAYOUT_PERCENT_TOTAL_UNITS = PAYOUT_PERCENT_TOTAL / PAYOUT_PERCENT_STEP;
 const UNIVERSAL_PLAYER_PROFILE_STORAGE_KEY = 'tdiab_universal_player_profiles';
@@ -207,8 +210,13 @@ export function buildDefaultPayoutPercentages(positionCount: number): number[] {
   const weights = defaultPayoutWeights(positionCount);
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0) || 1;
   const rawUnits = weights.map((weight) => (weight / totalWeight) * PAYOUT_PERCENT_TOTAL_UNITS);
-  const units = rawUnits.map((value) => Math.floor(value));
+  const units = rawUnits.map((value) => Math.max(positionCount <= PAYOUT_PERCENT_TOTAL_UNITS ? 1 : 0, Math.floor(value)));
   let usedUnits = units.reduce((sum, value) => sum + value, 0);
+  while (usedUnits > PAYOUT_PERCENT_TOTAL_UNITS) {
+    const largest = units.indexOf(Math.max(...units));
+    units[largest] -= 1;
+    usedUnits -= 1;
+  }
   const orderByFraction = rawUnits
     .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
     .sort((a, b) => b.fraction - a.fraction);
@@ -221,7 +229,7 @@ export function buildDefaultPayoutPercentages(positionCount: number): number[] {
     cursor += 1;
   }
 
-  return unitsToPercentages(units);
+  return unitsToPercentages(units.sort((a, b) => b - a));
 }
 
 export function normalizePayoutPercentages(percentages: number[] | null | undefined, positionCount: number): number[] {
@@ -401,6 +409,8 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
     bracketGenerated: Boolean(tournament.bracketGenerated),
     entryFee: Number(tournament.entryFee ?? 0),
     greenFee: Number(tournament.greenFee ?? 0),
+    addedMoney: Number(tournament.addedMoney ?? 0),
+    deductions: Number(tournament.deductions ?? 0),
     payoutPositions: Number.isFinite(tournament.payoutPositions) ? Number(tournament.payoutPositions) : 3,
     payoutPercentages: normalizePayoutPercentages(
       Array.isArray(tournament.payoutPercentages) ? tournament.payoutPercentages : [],
@@ -774,13 +784,31 @@ export class TournamentEngine {
     });
   }
 
-  static calculatePayouts(tournament: Tournament): { totalPool: number; payouts: PayoutBreakdown[] } {
+  static calculatePayouts(tournament: Tournament): { totalPool: number; payouts: PayoutBreakdown[]; calculation: PayoutResult | null } {
     const playerCount = Math.max(tournament.players.length, 0);
-    const totalPool = calculatePrizeContributionPerPlayer(tournament.entryFee, tournament.greenFee) * playerCount;
-    const totalPoolDollars = Math.max(0, Math.round(totalPool));
+    const toCents = (amount: number): number | null => {
+      const cents = Math.round(amount * 100);
+      return Number.isSafeInteger(cents) && cents >= 0 && Math.abs(amount * 100 - cents) < 0.000001 ? cents : null;
+    };
+    const entryCents = toCents(tournament.entryFee);
+    const greenCents = toCents(tournament.greenFee);
+    const addedCents = toCents(tournament.addedMoney ?? 0);
+    const deductionCents = toCents(tournament.deductions ?? 0);
+    if (entryCents === null || greenCents === null || addedCents === null || deductionCents === null ||
+        greenCents > entryCents) {
+      return { totalPool: 0, payouts: [], calculation: { ok: false, error: 'Amounts must be non-negative whole cents, and the green fee cannot exceed the entry fee.' } };
+    }
+    const poolCents = (entryCents - greenCents) * playerCount + addedCents - deductionCents;
+    if (!Number.isSafeInteger(poolCents) || poolCents < 0) {
+      return { totalPool: 0, payouts: [], calculation: { ok: false, error: 'Deductions exceed the available prize pool.' } };
+    }
+    const totalPool = poolCents / 100;
 
-    if (playerCount === 0 || totalPoolDollars <= 0 || tournament.payoutPositions <= 0) {
-      return { totalPool: 0, payouts: [] };
+    if (playerCount === 0) {
+      return { totalPool, payouts: [], calculation: null };
+    }
+    if (!Number.isInteger(tournament.payoutPositions) || tournament.payoutPositions < 1 || tournament.payoutPositions > playerCount) {
+      return { totalPool, payouts: [], calculation: { ok: false, error: 'Paid positions cannot exceed registered participants.' } };
     }
 
     const payoutPercentages = normalizePayoutPercentages(
@@ -788,34 +816,30 @@ export class TournamentEngine {
       Math.max(1, tournament.payoutPositions)
     );
 
-    const weightedPayouts = payoutPercentages.map((percentageValue, index) => {
-      const position = index + 1;
-      const percentage = percentageValue / 100;
-      const amount = totalPoolDollars * percentage;
-      return { position, percentage, amount };
-    });
-
-    const wholeDollarPayouts = weightedPayouts.map((payout) => ({
-      ...payout,
-      amount: Math.floor(payout.amount)
-    }));
-
-    const distributed = wholeDollarPayouts.reduce((sum, payout) => sum + payout.amount, 0);
-    const remainder = Math.max(0, totalPoolDollars - distributed);
-    if (wholeDollarPayouts.length > 0) {
-      wholeDollarPayouts[0] = {
-        ...wholeDollarPayouts[0],
-        amount: wholeDollarPayouts[0].amount + remainder
-      };
+    const sizes = tournament.format === 'DOUBLE_ELIMINATION'
+      ? doubleEliminationPlacementGroups(playerCount)
+      : singleEliminationPlacementGroups(playerCount);
+    const groups: { recipients: number; allocation: number }[] = [];
+    let position = 0;
+    for (const size of sizes) {
+      if (position >= tournament.payoutPositions) break;
+      if (position + size > tournament.payoutPositions) {
+        return { totalPool, payouts: [], calculation: { ok: false, error: `The payout cutoff splits the tied ${position + 1}–${position + size} placement group. Select a cutoff covering the whole group.` } };
+      }
+      const allocation = payoutPercentages.slice(position, position + size).reduce((sum, value) => sum + Math.round(value * 100), 0);
+      groups.push({ recipients: size, allocation });
+      position += size;
     }
-
-    const payouts = wholeDollarPayouts.map((payout) => ({
-      position: payout.position,
-      percentage: payout.amount / totalPoolDollars,
-      amount: payout.amount
-    }));
-
-    return { totalPool: totalPoolDollars, payouts };
+    const calculation = calculatePayoutGroups(poolCents, groups);
+    if (!calculation.ok) return { totalPool, payouts: [], calculation };
+    const payouts = calculation.groups.flatMap((group) =>
+      Array.from({ length: group.recipients }, (_, index) => ({
+        position: group.firstPosition + index,
+        percentage: poolCents ? group.individualCents / poolCents : 0,
+        amount: group.individualCents / 100
+      }))
+    );
+    return { totalPool, payouts, calculation };
   }
 
   static completeMatch(tournament: Tournament, matchId: string, winnerId: string, score: string = ''): Tournament {

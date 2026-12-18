@@ -68,17 +68,17 @@ describe('tournament payout calculations', () => {
   });
 
   it('computes a 70 dollar pool for 7 players at 10 entry and 0 green fee', () => {
-    const tournament = createTournamentFixture({ entryFee: 10, greenFee: 0 });
+    const tournament = createTournamentFixture({ entryFee: 10, greenFee: 0, payoutPositions: 4, payoutPercentages: buildDefaultPayoutPercentages(4) });
     const result = TournamentEngine.calculatePayouts(tournament);
     expect(result.totalPool).toBe(70);
     expect(result.payouts.reduce((sum, row) => sum + row.amount, 0)).toBe(70);
   });
 
-  it('normalizes payout percentages to 5 percent increments totaling 100', () => {
+  it('normalizes payout percentages to 1 percent increments totaling 100', () => {
     const normalized = normalizePayoutPercentages([33, 33, 34], 3);
     expect(normalized.reduce((sum, value) => sum + value, 0)).toBe(100);
     normalized.forEach((value) => {
-      expect(value % 5).toBe(0);
+      expect(value % 1).toBe(0);
     });
   });
 
@@ -269,7 +269,9 @@ function simulateDoubleElimination(
       id: `web-de-${size}-${policy}-${seed}`,
       format: 'DOUBLE_ELIMINATION',
       players: makePlayers(size),
-      tableCount: 2
+      tableCount: 2,
+      payoutPositions: size === 128 ? 24 : 3,
+      payoutPercentages: buildDefaultPayoutPercentages(size === 128 ? 24 : 3)
     })
   );
   const bracketSize = 2 ** Math.ceil(Math.log2(size));
@@ -325,6 +327,12 @@ function simulateDoubleElimination(
   }
 
   expect(tournament.status, `n=${size}, ${policy}`).toBe('COMPLETED');
+  if (size === 128) {
+    const calculation = TournamentEngine.calculatePayouts(tournament);
+    expect(calculation.calculation?.ok).toBe(true);
+    expect(calculation.payouts).toHaveLength(24);
+    expect(Math.round(calculation.payouts.reduce((sum, payout) => sum + payout.amount, 0) * 100)).toBe(128000);
+  }
   const championId = tournament.matches.find((match) => match.stage === 'RESET_FINAL')?.winnerId ??
     tournament.matches.find((match) => match.stage === 'FINAL')?.winnerId;
   expect(championId).toBeTruthy();

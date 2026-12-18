@@ -8,8 +8,7 @@ import {
   getUserTierLabel,
   hasInternalAccess,
   signOutCurrentUser,
-  updateCurrentUserProfile,
-  updateCurrentUserSubscription
+  updateCurrentUserProfile
 } from '@/lib/auth';
 import {
   formatChannelOptionLabel,
@@ -61,7 +60,6 @@ export default function AccountPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
-  const [updatingSubscription, setUpdatingSubscription] = useState<SubscriptionTier | null>(null);
   const [, setRefreshKey] = useState(0);
   const [profileNameDraft, setProfileNameDraft] = useState(user.name);
   const [profileEmailDraft, setProfileEmailDraft] = useState(user.email);
@@ -166,21 +164,6 @@ export default function AccountPage() {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save profile.');
     } finally {
       setSavingProfile(false);
-    }
-  };
-
-  const handleSelectSubscription = async (tier: SubscriptionTier) => {
-    setError(null);
-    setNotice(null);
-    setUpdatingSubscription(tier);
-    try {
-      await updateCurrentUserSubscription(tier);
-      setNotice(`Plan updated to ${tier.replace('_', '+')}.`);
-      setRefreshKey((value) => value + 1);
-    } catch (updateError) {
-      setError(updateError instanceof Error ? updateError.message : 'Unable to update subscription.');
-    } finally {
-      setUpdatingSubscription(null);
     }
   };
 
@@ -350,10 +333,9 @@ export default function AccountPage() {
                             <button
                               type="button"
                               className={isCurrent ? 'secondary-btn' : 'primary-btn'}
-                              onClick={() => void handleSelectSubscription(option.tier)}
-                              disabled={isCurrent || updatingSubscription === option.tier}
+                              disabled
                             >
-                              {isCurrent ? 'Current Plan' : updatingSubscription === option.tier ? 'Processing...' : `Purchase ${option.name}`}
+                              {isCurrent ? 'Current Plan' : 'Checkout unavailable'}
                             </button>
                           </article>
                         );
@@ -361,14 +343,14 @@ export default function AccountPage() {
                     </div>
 
                     <p className="billing-offer-caption">
-                      Purchase buttons activate plan access for testing now. Stripe checkout can replace this exact purchase step later.
+                      Checkout is unavailable until payment verification is configured.
                     </p>
                   </>
                 ) : (
                   <>
                     <div className="billing-section-head">
                       <h2>Plan Management</h2>
-                      <p>Select the plan you want active for product testing. Stripe checkout wiring can replace this flow later.</p>
+                      <p>Checkout is unavailable until payment verification is configured.</p>
                     </div>
                     <div className="billing-plan-grid">
                       {SUBSCRIPTION_OPTIONS.map((option) => {
@@ -385,10 +367,9 @@ export default function AccountPage() {
                             <button
                               type="button"
                               className={isCurrent ? 'secondary-btn' : 'primary-btn'}
-                              onClick={() => void handleSelectSubscription(option.tier)}
-                              disabled={isCurrent || updatingSubscription === option.tier}
+                              disabled
                             >
-                              {isCurrent ? 'Current Plan' : updatingSubscription === option.tier ? 'Updating...' : `Switch to ${option.name}`}
+                              {isCurrent ? 'Current Plan' : 'Checkout unavailable'}
                             </button>
                           </article>
                         );

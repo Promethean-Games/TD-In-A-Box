@@ -63,6 +63,7 @@ import {
 import {
   PAYOUT_PERCENT_STEP,
   type Tournament,
+  TournamentEngine,
   TournamentSeedMode,
   buildDefaultPayoutPercentages,
   calculatePrizeContributionPerPlayer,
@@ -426,10 +427,13 @@ export default function Tournament() {
     () => (Array.isArray(currentTournament.matches) ? currentTournament.matches : []),
     [currentTournament.matches]
   );
-  const payouts = useMemo(
-    () => (Array.isArray(currentTournament.payouts) ? currentTournament.payouts : []),
-    [currentTournament.payouts]
-  );
+  const savedPayoutCalculation = useMemo(() => TournamentEngine.calculatePayouts(currentTournament), [currentTournament]);
+  const payouts = savedPayoutCalculation.payouts;
+  const payoutPreview = useMemo(() => TournamentEngine.calculatePayouts({
+    ...currentTournament,
+    payoutPositions: payoutPositionsInput,
+    payoutPercentages: payoutShareDraft
+  }), [currentTournament, payoutPositionsInput, payoutShareDraft]);
   const currencyFormatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
   const paidOutSlots = Math.max(1, Math.min(currentTournament?.payoutPositions || 1, players.length));
@@ -438,7 +442,7 @@ export default function Tournament() {
   const prizeContributionPerPlayer = calculatePrizeContributionPerPlayer(totalEntryPerPlayer, greenFeePerPlayer);
   const totalCollected = totalEntryPerPlayer * players.length;
   const totalGreenFees = greenFeePerPlayer * players.length;
-  const projectedPrizePool = prizeContributionPerPlayer * players.length;
+  const projectedPrizePool = payoutPreview.totalPool;
   const totalPrizePool = payouts.reduce((sum, payout) => sum + (Number(payout.amount) || 0), 0);
   const payoutShareTotal = payoutShareDraft.reduce((sum, value) => sum + value, 0);
   const currentUser = getCurrentUser();
@@ -1422,11 +1426,22 @@ export default function Tournament() {
   const completedMatches = matches
     .filter((match) => match.state === 'COMPLETE' && typeof match.round === 'number')
     .sort((a, b) => b.round - a.round);
-  const finalMatch = completedMatches[0] ?? null;
+  const finalMatch = currentTournament.format === 'DOUBLE_ELIMINATION'
+    ? completedMatches.find((match) => match.stage === 'RESET_FINAL') ??
+      completedMatches.find((match) => match.stage === 'FINAL') ?? null
+    : completedMatches[0] ?? null;
   const championId = finalMatch?.winnerId ?? null;
   const runnerUpId = finalMatch?.loserId ?? null;
 
+  const loserRound = new Map(matches.filter((match) =>
+    match.state === 'COMPLETE' && match.loserId && match.id !== finalMatch?.id &&
+    (currentTournament.format === 'DOUBLE_ELIMINATION' ? match.stage === 'LOSERS' : currentTournament.format === 'SINGLE_ELIMINATION'))
+    .map((match) => [match.loserId!, match.round]));
   const rankedPlayers = players.slice().sort((a, b) => {
+    if (currentTournament.format === 'DOUBLE_ELIMINATION' || currentTournament.format === 'SINGLE_ELIMINATION') {
+      const difference = (loserRound.get(b.id) ?? -1) - (loserRound.get(a.id) ?? -1);
+      if (difference) return difference;
+    }
     if (b.wins !== a.wins) return b.wins - a.wins;
     if (a.losses !== b.losses) return a.losses - b.losses;
     return a.seed - b.seed;
@@ -1440,7 +1455,17 @@ export default function Tournament() {
       .filter((playerId) => playerId !== championId && playerId !== runnerUpId)
   ];
 
-  const payoutLeaderboard = orderedLeaderboard
+  const actualLoserGroups = Array.from(loserRound.values()).reduce((groups, round) => {
+    groups.set(round, (groups.get(round) ?? 0) + 1);
+    return groups;
+  }, new Map<number, number>());
+  const actualGroupSizes = [1, 1, ...Array.from(actualLoserGroups.entries())
+    .sort(([a], [b]) => b - a).map(([, count]) => count)];
+  const payoutGroupsMatchResults =
+    (currentTournament.format === 'DOUBLE_ELIMINATION' || currentTournament.format === 'SINGLE_ELIMINATION') &&
+    savedPayoutCalculation.calculation?.ok === true &&
+    savedPayoutCalculation.calculation.groups.every((group, index) => group.recipients === actualGroupSizes[index]);
+  const payoutLeaderboard = (payoutGroupsMatchResults ? orderedLeaderboard : [])
     .slice(0, paidOutSlots)
     .map((playerId, index) => {
       const player = players.find((p) => p.id === playerId);
@@ -3425,6 +3450,9 @@ export default function Tournament() {
         </div>
       )}
 
+      {currentTournament.status === 'COMPLETED' && !payoutGroupsMatchResults && (
+        <p role="alert">Individual payout standings are unavailable because the placement groups could not be verified against the completed bracket. Review the payout preview before distributing funds.</p>
+      )}
       {currentTournament.status === 'COMPLETED' && payoutLeaderboard.length > 0 && (
         <section className="tournament-complete-card" aria-live="polite">
           <div className="complete-header">
@@ -3618,40 +3646,52 @@ export default function Tournament() {
                     <div className="brief-row"><span>Players</span><strong>{players.length}</strong></div>
                     <div className="brief-row"><span>Tables</span><strong>{currentTournament.tableCount || 'Not set'}</strong></div>
                     <div className="brief-row"><span>Payout positions</span><strong>{currentTournament.payoutPositions}</strong></div>
+                    <div className="brief-row"><span>Field paid</span><strong>{players.length ? `${Math.round((payoutPositionsInput / players.length) * 100)}%` : '—'}</strong></div>
                   </div>
                 </article>
 
                 <article className="brief-panel">
                   <h3>Financial Snapshot</h3>
                   <div className="brief-rows">
-                    <div className="brief-row"><span>Prize pool</span><strong>{currencyFormatter.format(projectedPrizePool)}</strong></div>
+                    <div className="brief-row"><span>Net distributable prize pool</span><strong>{currencyFormatter.format(payoutPreview.totalPool)}</strong></div>
                     <div className="brief-row"><span>Total entry / player</span><strong>{currencyFormatter.format(totalEntryPerPlayer)}</strong></div>
                     <div className="brief-row"><span>Green fee / player</span><strong>{currencyFormatter.format(greenFeePerPlayer)}</strong></div>
                     <div className="brief-row"><span>Prize contribution / player</span><strong>{currencyFormatter.format(prizeContributionPerPlayer)}</strong></div>
-                    <div className="brief-row"><span>Collected total</span><strong>{currencyFormatter.format(totalCollected)}</strong></div>
-                    <div className="brief-row"><span>Administrative total</span><strong>{currencyFormatter.format(totalGreenFees)}</strong></div>
+                    <div className="brief-row"><span>Gross entry revenue</span><strong>{currencyFormatter.format(totalCollected)}</strong></div>
+                    <div className="brief-row"><span>Deductions (green fees and other)</span><strong>{currencyFormatter.format(totalGreenFees + (currentTournament.deductions ?? 0))}</strong></div>
+                    <div className="brief-row"><span>Added money</span><strong>{currencyFormatter.format(currentTournament.addedMoney ?? 0)}</strong></div>
                   </div>
+                  <label className="control-group">
+                    <span>Added money</span>
+                    <input type="number" min={0} step="0.01" value={currentTournament.addedMoney ?? 0}
+                      onChange={(event) => updateTournament(currentTournament.id, { addedMoney: Number(event.target.value) })} />
+                  </label>
+                  <label className="control-group">
+                    <span>Other deductions</span>
+                    <input type="number" min={0} step="0.01" value={currentTournament.deductions ?? 0}
+                      onChange={(event) => updateTournament(currentTournament.id, { deductions: Number(event.target.value) })} />
+                  </label>
                 </article>
               </div>
 
               <div className="summary-payouts">
                 <h3>Payouts</h3>
-                <p role="status">
-                  This preview uses 5% increments and whole-dollar rounding, so some positions may receive nothing.
-                  It does not resolve tied placements. Do not use it to finalize tied payouts.
-                </p>
-                {payouts.length === 0 ? (
-                  <p>No payout pool configured yet.</p>
+                <p>Each payout except first is rounded half-up to whole dollars; the adjustment is applied to first place.</p>
+                {!payoutPreview.calculation ? (
+                  <p>Add players to calculate payouts.</p>
+                ) : !payoutPreview.calculation.ok ? (
+                  <p role="alert">{payoutPreview.calculation.error}</p>
                 ) : (
                   <div className="payout-lines">
-                    {payouts
-                      .slice(0, Math.min(currentTournament.payoutPositions, payouts.length))
-                      .map((row) => (
-                        <div key={row.position} className="payout-line">
-                          <span>#{row.position} • {Math.round((row.percentage || 0) * 100)}%</span>
-                          <strong>{currencyFormatter.format(row.amount)}</strong>
+                    {payoutPreview.calculation.groups.map((group) => (
+                        <div key={group.firstPosition} className="payout-line">
+                          <span>#{group.firstPosition}{group.recipients > 1 ? `–${group.firstPosition + group.recipients - 1}` : ''} • {group.recipients} recipient{group.recipients === 1 ? '' : 's'} • {currencyFormatter.format(group.individualCents / 100)} each</span>
+                          <strong>{currencyFormatter.format(group.totalCents / 100)}</strong>
                         </div>
                       ))}
+                    <div className="payout-line"><span>First-place adjustment</span><strong>{currencyFormatter.format(payoutPreview.calculation.firstAdjustmentCents / 100)}</strong></div>
+                    <div className="payout-line"><span>Total distributed</span><strong>{currencyFormatter.format(payoutPreview.calculation.totalCents / 100)}</strong></div>
+                    <div className="payout-line"><span>Remaining balance</span><strong>{currencyFormatter.format(0)}</strong></div>
                   </div>
                 )}
               </div>
