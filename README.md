@@ -62,19 +62,22 @@ For GitHub Pages or other CI deployments, set the same values in the deploy envi
 
 ### Supabase schema
 
-The repository includes the server-side schema at `supabase/schema.sql`.
+For a fresh Supabase project, run `supabase/bootstrap_tdiab_tdtv.sql` in the
+Supabase SQL Editor. It wraps the repository schema and migrations in a single
+transaction, preserves the existing `application_reports` table and Auth
+accounts, and provisions the platform administrator only when exactly one
+matching Auth account has a confirmed email. If any statement fails, do not
+retry partial fragments; roll back the failed SQL Editor transaction and
+correct the reported issue first.
 
-Apply it in Supabase SQL Editor to provision:
+After it commits, run the read-only `supabase/verify_bootstrap.sql` query and
+sign out and back in as the administrator to refresh trusted session claims.
+The component server-side schema is also available at `supabase/schema.sql`.
+It creates the core TDIAB tables and RLS; the migrations add TDTV persistence,
+director profiles, and trusted admin controls.
 
-- profiles
-- venues
-- channels
-- tournaments
-- tournament_players
-- broadcast_configs
-- sponsors
-- auth trigger for profile creation
-- RLS policies for owner/admin access
+The bootstrap does not alter `application_reports`, existing Auth credentials,
+or other user accounts' Auth metadata.
 
 ### Production deployment
 

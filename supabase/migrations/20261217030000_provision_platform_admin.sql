@@ -1,16 +1,30 @@
 do $$
 declare
   admin_user_id uuid;
+  matching_accounts integer;
+  confirmed_accounts integer;
 begin
+  select
+    count(*),
+    count(*) filter (where email_confirmed_at is not null)
+  into matching_accounts, confirmed_accounts
+  from auth.users
+  where lower(email) = 'info@promethean-games.com';
+
+  if matching_accounts <> 1 or confirmed_accounts <> 1 then
+    raise exception 'Expected exactly one Auth account for info@promethean-games.com with a confirmed email; found % matching account(s), % confirmed.',
+      matching_accounts, confirmed_accounts;
+  end if;
+
   select id
   into admin_user_id
   from auth.users
   where lower(email) = 'info@promethean-games.com'
-  limit 1
+    and email_confirmed_at is not null
   for update;
 
   if admin_user_id is null then
-    raise exception 'Cannot provision platform admin: create or verify the info@promethean-games.com Supabase Auth account first.';
+    raise exception 'Cannot provision platform admin: the info@promethean-games.com Auth account must have a confirmed email.';
   end if;
 
   insert into public.platform_admin_config (admin_email, is_active, verified_by, verified_at)

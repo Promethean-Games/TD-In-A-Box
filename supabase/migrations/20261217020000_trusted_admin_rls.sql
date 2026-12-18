@@ -16,6 +16,13 @@ as $$
       and p.status = 'ACTIVE'
       and p.verified = true
       and pac.is_active = true
+      and exists (
+        select 1
+        from auth.users u
+        where u.id = p.id
+          and lower(u.email) = lower(p.email)
+          and u.email_confirmed_at is not null
+      )
   );
 $$;
 

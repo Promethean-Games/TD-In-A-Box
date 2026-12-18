@@ -105,7 +105,18 @@ as $$
       and p.status = 'ACTIVE'
       and (
         (p.role in ('TD', 'VENUE_ADMIN') and p.tier in ('PRO_PLUS', 'VENUE'))
-        or (p.role = 'PLATFORM_ADMIN' and p.verified)
+        or (
+          p.role = 'PLATFORM_ADMIN'
+          and p.verified
+          and lower(p.email) = 'info@promethean-games.com'
+          and exists (
+            select 1
+            from auth.users u
+            where u.id = p.id
+              and lower(u.email) = lower(p.email)
+              and u.email_confirmed_at is not null
+          )
+        )
       )
   );
 $$;

@@ -79,6 +79,9 @@ portal has no signup path.
 Before deploying the portal code, apply and validate these migrations to the
 intended Supabase project:
 
+- For a fresh project, prefer the complete transactional
+  `supabase/bootstrap_tdiab_tdtv.sql`, then run
+  `supabase/verify_bootstrap.sql`.
 - `20261217010000_td_portal_profiles.sql` — director usernames and signup
   provisioning.
 - `20261217020000_trusted_admin_rls.sql` — active trusted admin checks and
@@ -86,8 +89,9 @@ intended Supabase project:
 - `20261217030000_provision_platform_admin.sql` — provisions the existing
   `info@promethean-games.com` Supabase Auth account with the trusted
   `PLATFORM_ADMIN` role, active status, verified profile, and active admin
-  configuration. Apply it only after confirming the intended Supabase project
-  and that this exact Auth account exists; it fails explicitly otherwise.
+  configuration. It requires exactly one matching Auth account with
+  `email_confirmed_at` set and fails explicitly otherwise. The trusted-admin
+  RLS check also requires confirmed email ownership.
 
 The migration updates trusted Supabase `app_metadata` and the matching profile;
 it never grants privileges through editable user metadata. The RLS helper

@@ -40,17 +40,28 @@ security definer
 set search_path = public, auth, pg_temp
 as $$
 begin
-  if auth.uid() is not null and auth.uid() = old.id and (
-    new.role is distinct from old.role
-    or new.tier is distinct from old.tier
-    or new.status is distinct from old.status
-    or new.verified is distinct from old.verified
-    or new.venue_ids is distinct from old.venue_ids
-    or new.permissions is distinct from old.permissions
-    or new.td_profile_id is distinct from old.td_profile_id
-    or new.td_channel_id is distinct from old.td_channel_id
-  ) then
-    raise exception 'Account access fields can only be changed by an administrator.';
+  if auth.uid() is not null and auth.uid() = new.id then
+    if tg_op = 'INSERT' then
+      if new.role not in ('USER', 'TD')
+        or new.tier <> 'BASIC'
+        or new.status <> 'ACTIVE'
+        or new.verified
+        or cardinality(new.venue_ids) <> 0
+        or cardinality(new.permissions) <> 0
+        or new.td_profile_id is not null
+        or new.td_channel_id is not null then
+        raise exception 'Account access fields can only be assigned by trusted provisioning.';
+      end if;
+    elsif new.role is distinct from old.role
+      or new.tier is distinct from old.tier
+      or new.status is distinct from old.status
+      or new.verified is distinct from old.verified
+      or new.venue_ids is distinct from old.venue_ids
+      or new.permissions is distinct from old.permissions
+      or new.td_profile_id is distinct from old.td_profile_id
+      or new.td_channel_id is distinct from old.td_channel_id then
+      raise exception 'Account access fields can only be changed by an administrator.';
+    end if;
   end if;
   return new;
 end;
@@ -58,7 +69,7 @@ $$;
 
 drop trigger if exists prevent_self_service_profile_privilege_changes on public.profiles;
 create trigger prevent_self_service_profile_privilege_changes
-  before update on public.profiles
+  before insert or update on public.profiles
   for each row execute function public.prevent_self_service_profile_privilege_changes();
 
 create or replace function public.handle_new_user()

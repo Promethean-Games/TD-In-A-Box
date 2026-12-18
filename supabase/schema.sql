@@ -1,9 +1,21 @@
 create extension if not exists pgcrypto;
 
-create type public.user_role as enum ('PLATFORM_ADMIN', 'VENUE_ADMIN', 'TD', 'USER');
-create type public.subscription_tier as enum ('BASIC', 'PRO', 'PRO_PLUS', 'VENUE');
-create type public.account_status as enum ('ACTIVE', 'INACTIVE', 'SUSPENDED');
-create type public.broadcast_status as enum ('LIVE', 'STANDBY', 'UP_NEXT');
+do $$ begin
+  create type public.user_role as enum ('PLATFORM_ADMIN', 'VENUE_ADMIN', 'TD', 'USER');
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  create type public.subscription_tier as enum ('BASIC', 'PRO', 'PRO_PLUS', 'VENUE');
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  create type public.account_status as enum ('ACTIVE', 'INACTIVE', 'SUSPENDED');
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  create type public.broadcast_status as enum ('LIVE', 'STANDBY', 'UP_NEXT');
+exception when duplicate_object then null;
+end $$;
 create table if not exists public.platform_admin_config (
   id uuid primary key default gen_random_uuid(),
   admin_email text not null unique,
@@ -48,6 +60,7 @@ begin
 end;
 $$;
 
+drop trigger if exists normalize_td_profile_username on public.profiles;
 create trigger normalize_td_profile_username
   before insert or update of username on public.profiles
   for each row execute function public.normalize_td_profile_username();
@@ -59,24 +72,36 @@ security definer
 set search_path = public, auth, pg_temp
 as $$
 begin
-  if auth.uid() is not null and auth.uid() = old.id and (
-    new.role is distinct from old.role
-    or new.tier is distinct from old.tier
-    or new.status is distinct from old.status
-    or new.verified is distinct from old.verified
-    or new.venue_ids is distinct from old.venue_ids
-    or new.permissions is distinct from old.permissions
-    or new.td_profile_id is distinct from old.td_profile_id
-    or new.td_channel_id is distinct from old.td_channel_id
-  ) then
-    raise exception 'Account access fields can only be changed by an administrator.';
+  if auth.uid() is not null and auth.uid() = new.id then
+    if tg_op = 'INSERT' then
+      if new.role not in ('USER', 'TD')
+        or new.tier <> 'BASIC'
+        or new.status <> 'ACTIVE'
+        or new.verified
+        or cardinality(new.venue_ids) <> 0
+        or cardinality(new.permissions) <> 0
+        or new.td_profile_id is not null
+        or new.td_channel_id is not null then
+        raise exception 'Account access fields can only be assigned by trusted provisioning.';
+      end if;
+    elsif new.role is distinct from old.role
+      or new.tier is distinct from old.tier
+      or new.status is distinct from old.status
+      or new.verified is distinct from old.verified
+      or new.venue_ids is distinct from old.venue_ids
+      or new.permissions is distinct from old.permissions
+      or new.td_profile_id is distinct from old.td_profile_id
+      or new.td_channel_id is distinct from old.td_channel_id then
+      raise exception 'Account access fields can only be changed by an administrator.';
+    end if;
   end if;
   return new;
 end;
 $$;
 
+drop trigger if exists prevent_self_service_profile_privilege_changes on public.profiles;
 create trigger prevent_self_service_profile_privilege_changes
-  before update on public.profiles
+  before insert or update on public.profiles
   for each row execute function public.prevent_self_service_profile_privilege_changes();
 
 create table if not exists public.venues (
@@ -167,6 +192,13 @@ as $$
       and p.status = 'ACTIVE'
       and p.verified = true
       and pac.is_active = true
+      and exists (
+        select 1
+        from auth.users u
+        where u.id = p.id
+          and lower(u.email) = lower(p.email)
+          and u.email_confirmed_at is not null
+      )
   );
 $$;
 
@@ -179,22 +211,27 @@ alter table public.broadcast_configs enable row level security;
 alter table public.sponsors enable row level security;
 alter table public.platform_admin_config enable row level security;
 
+drop policy if exists "profiles_are_private_to_owner" on public.profiles;
 create policy "profiles_are_private_to_owner" on public.profiles
   for all using (auth.uid() = id)
   with check (auth.uid() = id);
 
+drop policy if exists "platform_admin_can_manage_profiles" on public.profiles;
 create policy "platform_admin_can_manage_profiles" on public.profiles
   for all using (public.is_platform_admin_user())
   with check (public.is_platform_admin_user());
 
+drop policy if exists "platform_admin_can_manage_venues" on public.venues;
 create policy "platform_admin_can_manage_venues" on public.venues
   for all using (public.is_platform_admin_user())
   with check (public.is_platform_admin_user());
 
+drop policy if exists "owners_and_platform_admins_can_manage_tournaments" on public.tournaments;
 create policy "owners_and_platform_admins_can_manage_tournaments" on public.tournaments
   for all using (auth.uid() = owner_id or public.is_platform_admin_user())
   with check (auth.uid() = owner_id or public.is_platform_admin_user());
 
+drop policy if exists "owners_and_platform_admins_can_manage_players" on public.tournament_players;
 create policy "owners_and_platform_admins_can_manage_players" on public.tournament_players
   for all using (
     exists (
@@ -215,6 +252,7 @@ create policy "owners_and_platform_admins_can_manage_players" on public.tourname
     )
   );
 
+drop policy if exists "owners_and_admins_can_manage_broadcast_config" on public.broadcast_configs;
 create policy "owners_and_admins_can_manage_broadcast_config" on public.broadcast_configs
   for all using (
     exists (
@@ -235,9 +273,11 @@ create policy "owners_and_admins_can_manage_broadcast_config" on public.broadcas
     )
   );
 
+drop policy if exists "public_read_sponsors" on public.sponsors;
 create policy "public_read_sponsors" on public.sponsors
   for select using (true);
 
+drop policy if exists "platform_admin_can_manage_sponsors" on public.sponsors;
 create policy "platform_admin_can_manage_sponsors" on public.sponsors
   for all using (public.is_platform_admin_user())
   with check (public.is_platform_admin_user());
@@ -286,6 +326,7 @@ begin
 end;
 $$;
 
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
@@ -301,6 +342,7 @@ set search_path = public
 as $$
 declare
   configured_email text;
+  confirmed_email timestamptz;
 begin
   select lower(admin_email)
   into configured_email
@@ -309,22 +351,33 @@ begin
   order by created_at asc
   limit 1;
 
-  if configured_email is null then
-    configured_email := 'info@promethean-games.com';
-  end if;
+  if new.role = 'PLATFORM_ADMIN' then
+    if lower(new.email) <> 'info@promethean-games.com'
+      or configured_email is distinct from 'info@promethean-games.com' then
+      raise exception 'Only the configured platform administrator account may be assigned the Platform Admin role.';
+    end if;
 
-  if new.role = 'PLATFORM_ADMIN' and lower(new.email) <> configured_email then
-    raise exception 'Only the configured platform administrator account may be assigned the Platform Admin role.';
+    select u.email_confirmed_at
+    into confirmed_email
+    from auth.users u
+    where u.id = new.id
+      and lower(u.email) = lower(new.email);
+
+    if confirmed_email is null then
+      raise exception 'The platform administrator Auth account must have a confirmed email address.';
+    end if;
   end if;
   return new;
 end;
 $$;
 
+drop trigger if exists platform_admin_role_guard on public.profiles;
 create trigger platform_admin_role_guard
   before insert or update on public.profiles
   for each row
   execute function public.enforce_platform_admin_email();
 
+drop policy if exists "platform_admin_config_is_private" on public.platform_admin_config;
 create policy "platform_admin_config_is_private" on public.platform_admin_config
   for all using (public.is_platform_admin_user())
   with check (public.is_platform_admin_user());
@@ -337,45 +390,3 @@ values (
   now()
 )
 on conflict (admin_email) do nothing;
-
-do $$
-declare
-  admin_user_id uuid;
-begin
-  select id
-  into admin_user_id
-  from auth.users
-  where lower(email) = 'info@promethean-games.com'
-  limit 1
-  for update;
-
-  if admin_user_id is not null then
-    update auth.users
-    set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || jsonb_build_object(
-          'role', 'PLATFORM_ADMIN',
-          'status', 'ACTIVE',
-          'verified', true
-        ),
-        updated_at = now()
-    where id = admin_user_id;
-
-    insert into public.profiles (id, name, email, role, tier, status, verified)
-    select
-      id,
-      coalesce(nullif(btrim(raw_user_meta_data ->> 'name'), ''), split_part(email, '@', 1)),
-      email,
-      'PLATFORM_ADMIN',
-      'BASIC',
-      'ACTIVE',
-      true
-    from auth.users
-    where id = admin_user_id
-    on conflict (id) do update
-    set email = excluded.email,
-        role = excluded.role,
-        status = excluded.status,
-        verified = excluded.verified,
-        updated_at = now();
-  end if;
-end;
-$$;
