@@ -262,6 +262,18 @@
   color: var(--admin-text);
 }
 
+.admin-app .admin-main h1,
+.admin-app .admin-main h2,
+.admin-app .admin-main h3,
+.admin-app .admin-main h4,
+.admin-app .admin-main h5 {
+  color: var(--admin-text);
+}
+
+.admin-app .admin-main p {
+  color: var(--admin-muted);
+}
+
 .admin-app .admin-brand__word,
 .admin-app .admin-brand__label {
   color: #f8fafc;
