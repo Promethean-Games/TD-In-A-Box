@@ -31,7 +31,7 @@ export function createWebhookHandler(env: Environment, fetcher: Fetch) {
         : rawCustomer && typeof rawCustomer === 'object' && 'id' in rawCustomer ? rawCustomer.id : null;
       if (typeof customer !== 'string') throw new HttpError(400, 'Webhook customer is missing.');
       const result = await reconcileCustomer(env, fetcher, customer,
-        { id: event.id, type: event.type, created: event.created as number, livemode: event.livemode }, 'webhook');
+        { id: event.id, type: event.type, created: event.created as number, livemode: event.livemode, customer }, 'webhook');
       return response(200, { received: true, result });
     } catch (error) {
       return handleError(error);

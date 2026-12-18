@@ -1,4 +1,4 @@
-import { authenticatedUser, database, handleError, HttpError, methodCheck, required, response, stripe } from './billing-http.ts';
+import { authenticatedUser, database, handleError, HttpError, methodCheck, required, response, stripe, stripeLivemode } from './billing-http.ts';
 import type { Environment, Fetch } from './billing-http.ts';
 import { customerByUser } from './reconciliation.ts';
 
@@ -22,15 +22,12 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
       if (!payload || typeof payload !== 'object' || !('tier' in payload)
         || (payload.tier !== 'PRO_PLUS' && payload.tier !== 'VENUE')) throw new HttpError(400, 'Invalid subscription tier.');
       const price = required(env, payload.tier === 'PRO_PLUS' ? 'STRIPE_PRO_PLUS_PRICE_ID' : 'STRIPE_VENUE_PRICE_ID');
-      const key = required(env, 'STRIPE_SECRET_KEY');
-      const livemode = key.startsWith('rk_live_') || key.startsWith('sk_live_');
-      if (!livemode && !key.startsWith('rk_test_') && !key.startsWith('sk_test_')) {
-        throw new HttpError(503, 'Invalid Stripe API key configuration.');
-      }
-      let attempt = await database<Attempt>(env, fetcher, 'rpc/stripe_reserve_checkout', {
+      const livemode = stripeLivemode(env);
+      const reservations = await database<Attempt[]>(env, fetcher, 'rpc/stripe_reserve_checkout', {
         method: 'POST', body: JSON.stringify({ p_user_id: user.id, p_tier: payload.tier })
       });
-      if (!attempt?.attempt_id) throw new HttpError(409, 'Checkout attempt is unavailable.');
+      if (reservations.length !== 1 || !reservations[0].attempt_id) throw new HttpError(409, 'Checkout attempt is unavailable.');
+      let attempt = reservations[0];
       let customer = await customerByUser(env, fetcher, user.id);
       if (!customer) {
         const profiles = await database<Profile[]>(env, fetcher,
@@ -63,26 +60,32 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
       }
       if (attempt.stripe_session_id) {
         const previous = await stripe<CheckoutSession>(env, fetcher, `checkout/sessions/${encodeURIComponent(attempt.stripe_session_id)}`);
-        if (previous.customer !== customer.stripe_customer_id || previous.livemode !== livemode) {
+        if (previous.id !== attempt.stripe_session_id || previous.customer !== customer.stripe_customer_id || previous.livemode !== livemode) {
           throw new HttpError(409, 'Previous checkout requires manual review.');
         }
-        if (previous.status === 'open' && previous.url && new URL(previous.url).protocol === 'https:') {
-          if (attempt.tier !== payload.tier) throw new HttpError(409, 'Complete or cancel the existing checkout before changing plans.');
+        if (previous.status === 'open' && attempt.tier === payload.tier
+          && previous.url && new URL(previous.url).protocol === 'https:') {
           return response(200, { url: previous.url });
         }
-        if (attempt.tier !== payload.tier) throw new HttpError(409, 'An existing checkout attempt requires manual review.');
-        if (previous.status !== 'expired'
-          && !(previous.status === 'complete' && previous.payment_status === 'paid' && existing.data.length > 0)) {
+        if (previous.status === 'open' && attempt.tier !== payload.tier) {
+          const expired = await stripe<CheckoutSession>(env, fetcher,
+            `checkout/sessions/${encodeURIComponent(attempt.stripe_session_id)}/expire`, new URLSearchParams(),
+            `expire-checkout-${attempt.attempt_id}`);
+          if (expired.id !== previous.id || expired.customer !== customer.stripe_customer_id
+            || expired.livemode !== livemode || expired.status !== 'expired') {
+            throw new HttpError(409, 'Previous checkout could not be safely expired.');
+          }
+        } else if (previous.status !== 'expired') {
           throw new HttpError(409, 'Previous checkout requires manual review.');
         }
-        await database<unknown>(env, fetcher,
-          `stripe_checkout_attempts?user_id=eq.${encodeURIComponent(user.id)}&attempt_id=eq.${encodeURIComponent(attempt.attempt_id)}`,
-          { method: 'DELETE', headers: { Prefer: 'return=representation' } });
-        attempt = await database<Attempt>(env, fetcher, 'rpc/stripe_reserve_checkout', {
-          method: 'POST', body: JSON.stringify({ p_user_id: user.id, p_tier: payload.tier })
+        const replacement = await database<Attempt[]>(env, fetcher, 'rpc/stripe_replace_checkout', {
+          method: 'POST', body: JSON.stringify({ p_user_id: user.id, p_attempt_id: attempt.attempt_id,
+            p_session_id: previous.id, p_tier: payload.tier })
         });
-        if (!attempt?.attempt_id || attempt.tier !== payload.tier) throw new HttpError(409, 'Checkout attempt is unavailable.');
+        if (replacement.length !== 1) throw new HttpError(409, 'Checkout attempt changed; please retry.');
+        attempt = replacement[0];
       }
+      if (attempt.tier !== payload.tier) throw new HttpError(409, 'An existing checkout attempt requires resolution before changing plans.');
       if (!Number.isFinite(Date.parse(attempt.created_at))
         || Date.now() - Date.parse(attempt.created_at) > 20 * 60 * 60 * 1000) {
         throw new HttpError(409, 'Unresolved checkout attempt requires manual review.');

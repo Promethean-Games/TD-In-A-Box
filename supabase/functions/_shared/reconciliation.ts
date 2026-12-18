@@ -1,4 +1,4 @@
-import { database, HttpError, required, stripe } from './billing-http.ts';
+import { database, HttpError, required, stripe, stripeLivemode } from './billing-http.ts';
 import type { Environment, Fetch } from './billing-http.ts';
 
 type Association = { user_id: string; stripe_customer_id: string; livemode: boolean };
@@ -16,7 +16,7 @@ type Subscription = {
   items: { data: Array<{ price: { id: string } }> };
 };
 type StripeList = { data: Subscription[]; has_more: boolean };
-type SyncEvent = { id: string; type: string; created: number; livemode: boolean };
+type SyncEvent = { id: string; type: string; created: number; livemode: boolean; customer: string };
 
 export async function customerByUser(env: Environment, fetcher: Fetch, userId: string): Promise<Association | null> {
   const rows = await database<Association[]>(env, fetcher,
@@ -28,13 +28,17 @@ export async function reconcileCustomer(
   env: Environment, fetcher: Fetch, customerId: string, event: SyncEvent | null, source: string
 ): Promise<string> {
   if (!/^cus_[a-zA-Z0-9]+$/.test(customerId)) throw new HttpError(400, 'Invalid customer.');
+  const expectedMode = stripeLivemode(env);
+  if (event && (event.livemode !== expectedMode || event.customer !== customerId)) {
+    throw new HttpError(400, 'Stripe event mode or customer mismatch.');
+  }
   const reserved = await database<Array<{ user_id: string; livemode: boolean; generation: number }>>(
     env, fetcher, 'rpc/stripe_reserve_sync', {
-      method: 'POST', body: JSON.stringify({ p_customer_id: customerId })
+      method: 'POST', body: JSON.stringify({ p_customer_id: customerId, p_livemode: expectedMode })
     });
   if (reserved.length !== 1) throw new HttpError(404, 'Billing customer association not found.');
   const { user_id: userId, livemode, generation } = reserved[0];
-  if (event && event.livemode !== livemode) throw new HttpError(400, 'Stripe mode mismatch.');
+  if (livemode !== expectedMode) throw new HttpError(400, 'Stripe mode mismatch.');
   const prices = {
     PRO_PLUS: required(env, 'STRIPE_PRO_PLUS_PRICE_ID'),
     VENUE: required(env, 'STRIPE_VENUE_PRICE_ID')
@@ -62,7 +66,7 @@ export async function reconcileCustomer(
       const paid = typeof sub.latest_invoice === 'object' && sub.latest_invoice !== null
         && sub.latest_invoice.paid === true && sub.latest_invoice.status === 'paid';
       result.push({
-        id: sub.id, livemode: sub.livemode, price_id: price, tier, status: sub.status,
+        id: sub.id, customer: sub.customer, livemode: sub.livemode, price_id: price, tier, status: sub.status,
         current_period_start: sub.current_period_start, current_period_end: sub.current_period_end,
         cancel_at_period_end: sub.cancel_at_period_end, cancel_at: sub.cancel_at, canceled_at: sub.canceled_at,
         entitled: (sub.status === 'active' && paid || sub.status === 'trialing') && sub.current_period_end > Date.now() / 1000
@@ -71,7 +75,7 @@ export async function reconcileCustomer(
     if (!list.has_more) {
       return await database<string>(env, fetcher, 'rpc/stripe_apply_sync', {
         method: 'POST',
-        body: JSON.stringify({ p_user_id: userId, p_customer_id: customerId, p_generation: generation,
+        body: JSON.stringify({ p_user_id: userId, p_customer_id: customerId, p_generation: generation, p_livemode: expectedMode,
           p_subscriptions: result, p_event: event, p_source: source })
       });
     }

@@ -24,6 +24,13 @@ export function required(env: Environment, name: string): string {
   return value;
 }
 
+export function stripeLivemode(env: Environment): boolean {
+  const key = required(env, 'STRIPE_SECRET_KEY');
+  if (/^(rk|sk)_live_/.test(key)) return true;
+  if (/^(rk|sk)_test_/.test(key)) return false;
+  throw new HttpError(503, 'Invalid Stripe API key configuration.');
+}
+
 export async function jsonRequest<T>(fetcher: Fetch, url: string, init: RequestInit): Promise<T> {
   const result = await fetcher(url, init);
   if (!result.ok) {
