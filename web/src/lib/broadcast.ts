@@ -519,7 +519,7 @@ function normalizeBroadcastPublication(raw: Partial<BroadcastPublication> | null
       : 'WIFI',
     streamUrl: typeof raw.streamUrl === 'string' && raw.streamUrl.trim().length > 0 ? raw.streamUrl : undefined,
     tableNumber: typeof raw.tableNumber === 'number' ? Math.max(1, Math.floor(raw.tableNumber)) : null,
-    overlayConfig: normalizePublicationOverlayConfig(raw.overlayConfig),
+    overlayConfig: normalizePublicationOverlayConfig(raw.overlayConfig) ?? undefined,
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.trim().length > 0 ? raw.updatedAt : new Date().toISOString()
   };
 }
@@ -551,7 +551,7 @@ export function getBroadcastOverlayFrames(
     return [defaultFrame];
   }
 
-  const sponsorBySlotId = new Map(
+  const sponsorBySlotId = new Map<string, BroadcastSponsorCard>(
     overlayConfig.sponsorCards.map((sponsor) => [`slot-${sponsor.id}`, sponsor] as const)
   );
   const frames = overlayConfig.timingSlots

@@ -28,6 +28,7 @@ import { Link, useParams } from 'react-router-dom';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
   type BroadcastStatus,
+  type BroadcastPlayerScore,
   PROMETHEAN_SPONSOR_ID,
   TDTV_NETWORK_SPONSOR_ID,
   type BroadcastCameraSource,
@@ -126,6 +127,12 @@ const SEEDING_OPTIONS: { value: TournamentSeedMode; label: string }[] = [
 
 type WorkflowTab = 'ROSTER' | 'PAYOUTS' | 'BRACKET' | 'BROADCAST';
 type CameraInputMode = 'QR' | 'USB' | 'NETWORK';
+type DisplayEntrant = {
+  key: string;
+  playerId: string | null;
+  label: string;
+  isBye: boolean;
+};
 
 const WORKFLOW_TABS = [
   { value: 'ROSTER', label: 'Roster', detail: 'Players', icon: Users },
@@ -169,7 +176,11 @@ const EMPTY_TOURNAMENT: Tournament = {
 };
 
 function formatLabel(value: string): string {
-  return value.replaceAll('_', ' ');
+  return value.replace(/_/g, ' ');
+}
+
+function isPeerConnected(peer: RTCPeerConnection): boolean {
+  return peer.connectionState === 'connected';
 }
 
 function padChannelNumberForDisplay(value: number): string {
@@ -1047,7 +1058,7 @@ export default function Tournament() {
       cancelled = true;
     };
   }, [phoneCameraSessions]);
-  const selectedCameraSource = useMemo(
+  const selectedCameraSource = useMemo<BroadcastCameraSource | null>(
     () =>
       cameraInputMode === 'QR'
         ? (() => {
@@ -1153,6 +1164,18 @@ export default function Tournament() {
         : tableLabel;
     const streamUrl = selectedCameraSource?.streamUrl?.trim() || undefined;
     const channelNumber = padChannelNumberForDisplay(selectedChannel.number);
+    const publicationPlayers: [BroadcastPlayerScore, BroadcastPlayerScore] = [
+      {
+        id: players[0]?.id ?? '',
+        name: players[0]?.displayName ?? 'Red Team',
+        score: Math.max(0, Number(players[0]?.wins ?? 0))
+      },
+      {
+        id: players[1]?.id ?? '',
+        name: players[1]?.displayName ?? 'Blue Team',
+        score: Math.max(0, Number(players[1]?.wins ?? 0))
+      }
+    ];
     return {
       channelId: selectedChannel.id,
       channelNumber,
@@ -1166,18 +1189,7 @@ export default function Tournament() {
       location: currentTournament.location || currentTournament.venueName || 'Local Event',
       format: formatLabel(currentTournament.format),
       round: roundLabel,
-      players: [
-        {
-          id: players[0]?.id ?? '',
-          name: players[0]?.displayName ?? 'Red Team',
-          score: Math.max(0, Number(players[0]?.wins ?? 0))
-        },
-        {
-          id: players[1]?.id ?? '',
-          name: players[1]?.displayName ?? 'Blue Team',
-          score: Math.max(0, Number(players[1]?.wins ?? 0))
-        }
-      ],
+      players: publicationPlayers,
       cameraId: selectedCameraSource?.id ?? '',
       cameraName: selectedCameraSource?.name ?? 'Camera',
       cameraType: selectedCameraSource?.type ?? 'WIFI',
@@ -1403,7 +1415,7 @@ export default function Tournament() {
     Boolean(selectedCameraSource?.id && (broadcastConfig.cameraTableMap?.[selectedCameraSource.id] ?? 0) > 0);
   const hasMappedCameraTable = Boolean(selectedCameraSource?.id && (broadcastConfig.cameraTableMap?.[selectedCameraSource.id] ?? 0) > 0);
   const allSponsorCardsReady = broadcastConfig.sponsorCards.every(
-    (sponsor) => sponsor.name.trim().length > 0 && sponsor.marketingBlip.trim().length > 0
+    (sponsor) => sponsor.name.trim().length > 0 && (sponsor.marketingBlip?.trim().length ?? 0) > 0
   );
   const broadcastReadinessChecklist = [
     { id: 'camera', label: 'Camera feed connected', ready: hasConnectedCameraFeed },
@@ -2110,7 +2122,6 @@ export default function Tournament() {
       event.track.onunmute = () => {
         const peerIsConnected =
           peer.connectionState === 'connected' ||
-          peer.connectionState === 'completed' ||
           peer.iceConnectionState === 'connected' ||
           peer.iceConnectionState === 'completed';
         if (peerIsConnected) registerConnectedRemoteCamera();
@@ -2134,7 +2145,6 @@ export default function Tournament() {
       };
       const remoteTrackReady =
         peer.connectionState === 'connected' ||
-        peer.connectionState === 'completed' ||
         peer.iceConnectionState === 'connected' ||
         peer.iceConnectionState === 'completed';
       if (remoteTrackReady && !event.track.muted && event.track.readyState === 'live') {
@@ -2306,11 +2316,11 @@ export default function Tournament() {
     const peer = pairPeerRef.current;
     const signalClient = pairSignalClientRef.current;
     if (!peer || !signalClient) return false;
-    if (peer.connectionState === 'connected' || peer.remoteDescription || senderAnswerSeenRef.current) return false;
+    if (isPeerConnected(peer) || peer.remoteDescription || senderAnswerSeenRef.current) return false;
 
     let createdFreshOffer = false;
     try {
-      let offer = peer.localDescription;
+      let offer: RTCSessionDescriptionInit | null = peer.localDescription;
       if (!offer || offer.type !== 'offer' || peer.signalingState !== 'have-local-offer') {
         if (offerInFlightRef.current) {
           reportHostConnectionEvent('offer-skip-inflight', 'Skipped creating a second offer while one is already in-flight.', 'WARN');
@@ -2331,7 +2341,7 @@ export default function Tournament() {
         );
       }
 
-      if (senderAnswerSeenRef.current || peer.connectionState === 'connected' || peer.remoteDescription) {
+      if (senderAnswerSeenRef.current || isPeerConnected(peer) || peer.remoteDescription) {
         return false;
       }
 
@@ -3195,6 +3205,7 @@ export default function Tournament() {
     const reader = new FileReader();
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : null;
+      if (!result) return;
       updateBroadcastConfig((current) => ({
         ...current,
         sponsorCards: current.sponsorCards.map((sponsor) =>
@@ -3232,7 +3243,7 @@ export default function Tournament() {
   const activeWorkflowTab = WORKFLOW_TABS.find((tab) => tab.value === workflowTab) ?? WORKFLOW_TABS[0];
   const getPlayerName = (playerId: string) => players.find((player) => player.id === playerId)?.displayName ?? 'TBD';
   const getDisplayEntrants = (match: typeof matches[number]) => {
-    const baseEntrants = (match.entrants || []).slice(0, 2).map((entrantId, index) => ({
+    const baseEntrants: DisplayEntrant[] = (match.entrants || []).slice(0, 2).map((entrantId, index) => ({
       key: `${match.id}-${entrantId}-${index}`,
       playerId: entrantId,
       label: getPlayerName(entrantId),
@@ -3318,7 +3329,7 @@ export default function Tournament() {
     if (state === 'BYE') return 'BYE';
     if (state === 'IN_PROGRESS' || actionableMatchIds.has(matchId)) return 'ON TABLE';
     if (state === 'PENDING') return 'WAITING';
-    return state.replaceAll('_', ' ');
+    return state.replace(/_/g, ' ');
   };
   const getCarouselMatchStatusTone = (statusLabel: string) => {
     if (statusLabel === 'ON TABLE') return 'live';

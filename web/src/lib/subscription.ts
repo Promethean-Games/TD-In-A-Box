@@ -26,10 +26,12 @@ export interface TierLimits {
 type EntitlementConfig = {
   name: string;
   minTier: AccessTier;
-  usageLimit?: Partial<Record<AccessTier, number | string | null>>;
-  roleRestriction?: string[];
+  usageLimit?: Readonly<Partial<Record<AccessTier, number | string | null>>>;
+  roleRestriction?: readonly string[];
   networkRestriction?: string;
 };
+
+type EntitlementDefinition = EntitlementConfig & { id: EntitlementId };
 
 const ENTITLEMENT_CATALOG = {
   'tournament.single_elimination': { name: 'Single Elimination', minTier: 'BASIC' },
@@ -208,11 +210,11 @@ function tierRank(tier: AccessTier): number {
 
 export function meetsTierRequirement(currentTier: AccessTier, minimumTier: AccessTier): boolean {
   if (currentTier === 'INTERNAL') return true;
-  if (minimumTier === 'INTERNAL') return currentTier === 'INTERNAL';
+  if (minimumTier === 'INTERNAL') return false;
   return tierRank(currentTier) >= tierRank(minimumTier);
 }
 
-export function getEntitlementDefinition(entitlementId: EntitlementId | string) {
+export function getEntitlementDefinition(entitlementId: EntitlementId | string): EntitlementDefinition | null {
   const normalizedId = normalizeEntitlementId(entitlementId);
   if (!normalizedId) return null;
   return {
@@ -221,7 +223,7 @@ export function getEntitlementDefinition(entitlementId: EntitlementId | string) 
   };
 }
 
-export function listEntitlementDefinitions() {
+export function listEntitlementDefinitions(): EntitlementDefinition[] {
   return (Object.keys(ENTITLEMENT_CATALOG) as EntitlementId[]).map((id) => ({
     id,
     ...ENTITLEMENT_CATALOG[id]

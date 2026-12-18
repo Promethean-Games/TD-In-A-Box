@@ -84,8 +84,21 @@ function unwrapSignalEnvelope(payload: unknown): PairSignalMessage | null {
     if (typeof current !== 'object') continue;
 
     const candidate = current as Record<string, unknown>;
-    if (typeof candidate.type === 'string' && ['ready', 'offer', 'answer', 'ice', 'stop', 'error'].includes(candidate.type)) {
-      return candidate as PairSignalMessage;
+    const validType = typeof candidate.type === 'string' &&
+      ['ready', 'offer', 'answer', 'ice', 'stop', 'error'].includes(candidate.type);
+    if (
+      validType &&
+      (candidate.from === 'host' || candidate.from === 'sender') &&
+      typeof candidate.ts === 'number' &&
+      Number.isFinite(candidate.ts)
+    ) {
+      return {
+        type: candidate.type as PairSignalMessage['type'],
+        from: candidate.from,
+        payload: candidate.payload,
+        ts: candidate.ts,
+        ...(typeof candidate.sessionId === 'string' ? { sessionId: candidate.sessionId } : {})
+      };
     }
 
     const values = Object.values(candidate);

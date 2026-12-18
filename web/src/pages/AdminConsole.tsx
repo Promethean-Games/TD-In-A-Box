@@ -986,7 +986,7 @@ export default function AdminConsole() {
               <section className="admin-card">
                 <div className="admin-table-scroll">
                   <table className="admin-table">
-                    <thead><tr><th>Timestamp</th><th>Administrator</th><th>Category</th><th>Action</th><th>Target</th><th>Outcome</th><th>Details</th></tr></thead>
+                    <thead><tr><th>Timestamp</th><th>Administrator</th><th>Category</th><th>Action</th><th>Target</th><th>Outcome</th><th>Request ID</th><th>Details</th></tr></thead>
                     <tbody>{auditEvents.map((event) => (
                       <tr key={event.id}>
                         <td>{displayDate(event.occurred_at)}</td>
@@ -995,6 +995,7 @@ export default function AdminConsole() {
                         <td>{prettyStatus(event.action)}</td>
                         <td>{event.entity_type}<small>{event.entity_id ?? 'No entity ID'}</small></td>
                         <td><StatusBadge status={event.outcome} /></td>
+                        <td>{event.request_id}</td>
                         <td><button className="admin-icon-button" type="button" aria-label={`Inspect event ${event.id}`} onClick={() => setSelectedAudit(event)}><Eye size={17} /></button></td>
                       </tr>
                     ))}</tbody>
@@ -1082,6 +1083,7 @@ export default function AdminConsole() {
             <dl className="admin-event-detail">
               <div><dt>Time</dt><dd>{displayDate(selectedAudit.occurred_at)}</dd></div>
               <div><dt>Administrator</dt><dd>{selectedAudit.actor_id ?? 'System'}</dd></div>
+              <div><dt>Request correlation ID</dt><dd>{selectedAudit.request_id}</dd></div>
               <div><dt>Target</dt><dd>{selectedAudit.entity_type} · {selectedAudit.entity_id ?? 'No ID'}</dd></div>
               <div><dt>Reason</dt><dd>{selectedAudit.reason ?? 'Not recorded'}</dd></div>
               <div><dt>Previous values</dt><dd><pre>{JSON.stringify(selectedAudit.previous_values, null, 2)}</pre></dd></div>

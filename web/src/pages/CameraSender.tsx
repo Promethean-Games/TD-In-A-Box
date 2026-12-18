@@ -702,7 +702,7 @@ export default function CameraSender() {
           peer.connectionState === 'failed' ? 'WARN' : 'INFO',
           nextPairCode
         );
-        if (peer.connectionState === 'connected' || peer.connectionState === 'completed') {
+        if (peer.connectionState === 'connected') {
           void describeSelectedCandidatePair(peer).then((summary) => {
             if (!summary) return;
             reportSenderConnectionEvent('sender-selected-candidate-pair', `${summary}; ${describeSenderPeerState(peer)}`, 'INFO', nextPairCode);

@@ -34,6 +34,9 @@ function createTournamentFixture(overrides: Partial<Tournament> = {}): Tournamen
     payoutPercentages: buildDefaultPayoutPercentages(3),
     winnersRaceTo: 1,
     losersRaceTo: 1,
+    raceShiftStartRound: null,
+    winnersRaceToAfterShift: 1,
+    losersRaceToAfterShift: 1,
     payouts: [],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -233,7 +236,9 @@ describe('tournament payout calculations', () => {
           status: 'REGISTERED',
           wins: 0,
           losses: 0,
-          eliminated: false
+          eliminated: false,
+          identityMode: 'UNRESOLVED',
+          universalProfileId: null
         }
       ]
     });

@@ -6,6 +6,7 @@ describe('admin audit exports', () => {
     const event: AdminAuditEvent = {
       id: 1,
       occurred_at: '2026-12-18T12:00:00.000Z',
+      request_id: 'request-fixture-001',
       actor_id: 'admin-1',
       event_category: 'moderation',
       action: 'TERMINATE',
@@ -34,6 +35,7 @@ describe('admin audit exports', () => {
     const csv = exportAuditEventsCsv([{
       id: 2,
       occurred_at: '2026-12-18T12:00:00.000Z',
+      request_id: 'request-fixture-002',
       actor_id: null,
       event_category: 'moderation',
       action: 'TERMINATE',

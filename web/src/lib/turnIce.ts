@@ -63,14 +63,15 @@ export async function getTemporaryIceConfiguration(options?: {
     return buildFallbackResult('Supabase is not configured for TURN credential fetch.');
   }
 
-  const canReuseCache =
+  if (
     !options?.forceRefresh &&
     cachedTurnIce &&
-    Date.now() - cachedTurnIceAt < TURN_ICE_CACHE_MS;
-  if (canReuseCache) {
+    Date.now() - cachedTurnIceAt < TURN_ICE_CACHE_MS
+  ) {
+    const cachedConfiguration = cachedTurnIce;
     return {
-      ...cachedTurnIce,
-      iceServers: cloneIceServers(cachedTurnIce.iceServers)
+      ...cachedConfiguration,
+      iceServers: cloneIceServers(cachedConfiguration.iceServers)
     };
   }
 
@@ -103,9 +104,10 @@ export async function getTemporaryIceConfiguration(options?: {
         source: 'cloudflare-turn'
       };
       cachedTurnIceAt = Date.now();
+      const freshConfiguration = cachedTurnIce;
       return {
-        ...cachedTurnIce,
-        iceServers: cloneIceServers(cachedTurnIce.iceServers)
+        ...freshConfiguration,
+        iceServers: cloneIceServers(freshConfiguration.iceServers)
       };
     } catch (error) {
       const detail = error instanceof Error && error.message.trim().length > 0

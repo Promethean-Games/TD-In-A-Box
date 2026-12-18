@@ -749,7 +749,7 @@ export class TournamentEngine {
       tournament.format === 'DOUBLE_ELIMINATION'
         ? this.buildDoubleEliminationBracket(tournament.players)
         : this.buildSingleEliminationBracket(tournament.players);
-    const updated = {
+    const updated: Tournament = {
       ...tournament,
       matches,
       result: null,

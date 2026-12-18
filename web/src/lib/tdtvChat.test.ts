@@ -28,24 +28,42 @@ const storedComment = {
   created_at: '2026-12-16T10:00:00.000Z'
 };
 
+type CommentQuery = {
+  select: (columns: string) => CommentQuery;
+  eq: (column: string, value: string) => CommentQuery;
+  order: (column: string, options: { ascending: boolean }) => CommentQuery;
+  limit: (count: number) => Promise<{ data: typeof storedComment[]; error: null }>;
+  maybeSingle: () => Promise<{ data: { closed_at: string } | null; error: null }>;
+};
+
+type MockRealtimeChannel = {
+  on: (
+    type: string,
+    filter: Record<string, unknown>,
+    handler: (payload: { new: Record<string, unknown> }) => void
+  ) => MockRealtimeChannel;
+  subscribe: (handler: (status: string) => void) => MockRealtimeChannel;
+};
+
 describe('persistent TDTV comments', () => {
   let postgresHandlers: Array<(payload: { new: Record<string, unknown> }) => void>;
   let subscriptionStatus: ((status: string) => void) | null;
-  let realtimeChannel: {
-    on: ReturnType<typeof vi.fn>;
-    subscribe: ReturnType<typeof vi.fn>;
-  };
+  let realtimeChannel: MockRealtimeChannel;
 
   beforeEach(() => {
     vi.clearAllMocks();
     postgresHandlers = [];
     subscriptionStatus = null;
     realtimeChannel = {
-      on: vi.fn((_type, _filter, handler) => {
+      on: vi.fn((
+        _type: string,
+        _filter: Record<string, unknown>,
+        handler: (payload: { new: Record<string, unknown> }) => void
+      ): MockRealtimeChannel => {
         postgresHandlers.push(handler);
         return realtimeChannel;
       }),
-      subscribe: vi.fn((handler) => {
+      subscribe: vi.fn((handler: (status: string) => void): MockRealtimeChannel => {
         subscriptionStatus = handler;
         return realtimeChannel;
       })
@@ -59,15 +77,15 @@ describe('persistent TDTV comments', () => {
   });
 
   it('hydrates the latest persisted messages and the durable closed state', async () => {
-    mocks.from.mockImplementation((table: string) => {
-      const query = {
-        select: vi.fn(() => query),
-        eq: vi.fn(() => query),
-        order: vi.fn(() => query),
-        limit: vi.fn().mockResolvedValue({ data: [storedComment], error: null }),
-        maybeSingle: vi.fn().mockResolvedValue({ data: { closed_at: '2026-12-16T11:00:00.000Z' }, error: null })
+    mocks.from.mockImplementation((_table: string) => {
+      const query: CommentQuery = {
+        select: vi.fn((_columns: string): CommentQuery => query),
+        eq: vi.fn((_column: string, _value: string): CommentQuery => query),
+        order: vi.fn((_column: string, _options: { ascending: boolean }): CommentQuery => query),
+        limit: vi.fn(async (_count: number) => ({ data: [storedComment], error: null })),
+        maybeSingle: vi.fn(async () => ({ data: { closed_at: '2026-12-16T11:00:00.000Z' }, error: null }))
       };
-      return table === 'tdtv_comments' ? query : query;
+      return query;
     });
 
     await expect(loadTdtvChat('tournament-1')).resolves.toEqual({

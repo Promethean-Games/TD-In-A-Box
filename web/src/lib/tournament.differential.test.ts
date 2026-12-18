@@ -30,8 +30,7 @@ describe('shared Kotlin and web tournament engine differential', () => {
             {
               cwd: repositoryRoot,
               encoding: 'utf8',
-              maxBuffer: 8 * 1024 * 1024,
-              windowsVerbatimArguments: true
+              maxBuffer: 8 * 1024 * 1024
             }
           )
         : execFileSync(resolve(repositoryRoot, 'gradlew'), [':shared:runTournamentDifferential', '--quiet'], {

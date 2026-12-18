@@ -22,10 +22,13 @@ type TournamentRow = {
   status?: string;
   players?: unknown[];
   createdAt?: string | number;
+  updatedAt?: string;
   date?: string;
   location?: string;
   game?: string;
   isTemplate?: boolean;
+  tableCount?: number;
+  seedingMethod?: string;
 };
 
 export default function Tournaments() {
@@ -78,9 +81,9 @@ export default function Tournaments() {
     });
 
     return [...source].sort((a, b) => {
-      if (sortMode === 'Oldest') return Number(a.createdAt || 0) - Number(b.createdAt || 0);
+      if (sortMode === 'Oldest') return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
       if (sortMode === 'Name') return String(a.name || '').localeCompare(String(b.name || ''));
-      return Number(b.createdAt || 0) - Number(a.createdAt || 0);
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
     });
   }, [filter, query, sortMode, tournamentList]);
 
@@ -179,7 +182,7 @@ export default function Tournaments() {
 
   const rowPlayers = (count: number) => count > 0 ? `${count}` : '0';
 
-  const getEditableDate = (tournament: { date?: string; createdAt?: string }) => {
+  const getEditableDate = (tournament: { date?: string; createdAt?: string | number }) => {
     if (typeof tournament.date === 'string' && tournament.date) {
       return new Date(tournament.date).toISOString().slice(0, 10);
     }

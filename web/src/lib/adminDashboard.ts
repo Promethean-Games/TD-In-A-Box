@@ -64,6 +64,7 @@ export interface AdminSubscription {
 export interface AdminAuditEvent {
   id: number;
   occurred_at: string;
+  request_id: string;
   actor_id: string | null;
   event_category: string;
   action: string;
@@ -234,7 +235,7 @@ export async function listAdminAuditEvents(
   let query = client
     .from('platform_admin_audit_events')
     .select(
-      'id,occurred_at,actor_id,event_category,action,entity_type,entity_id,outcome,reason,previous_values,new_values',
+      'id,occurred_at,request_id,actor_id,event_category,action,entity_type,entity_id,outcome,reason,previous_values,new_values',
       { count: 'exact' }
     )
     .order('occurred_at', { ascending: false })
@@ -250,7 +251,7 @@ export async function listAdminAuditEvents(
 
 export function exportAuditEventsCsv(rows: AdminAuditEvent[]): string {
   const columns: Array<keyof AdminAuditEvent> = [
-    'occurred_at', 'actor_id', 'event_category', 'action', 'entity_type',
+    'occurred_at', 'request_id', 'actor_id', 'event_category', 'action', 'entity_type',
     'entity_id', 'outcome', 'reason', 'previous_values', 'new_values'
   ];
   const escape = (value: unknown) => {

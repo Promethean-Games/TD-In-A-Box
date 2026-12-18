@@ -114,11 +114,12 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
     try {
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
-      if (closed || !signalClient || peer.localDescription?.type !== 'offer') return;
+      const localDescription = peer.localDescription;
+      if (closed || !signalClient || localDescription?.type !== 'offer') return;
       await signalClient.send({
         type: 'offer',
         from: 'host',
-        payload: peer.localDescription.toJSON(),
+        payload: localDescription.toJSON(),
         ts: Date.now(),
         sessionId: hostSessionId
       });
