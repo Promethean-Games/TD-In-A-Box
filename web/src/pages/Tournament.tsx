@@ -57,7 +57,8 @@ import {
   getChannelNamingConventionHelp
 } from '@/lib/channel';
 import {
-  getTierLimit
+  getTierLimit,
+  getTournamentPayoutPositionLimit
 } from '@/lib/subscription';
 import {
   PAYOUT_PERCENT_STEP,
@@ -80,9 +81,11 @@ import {
 } from '@/lib/webrtcPairing';
 import { createHostChannelRelay, type HostChannelRelay } from '@/lib/liveRelay';
 import {
+  createTrimmedReplayClip,
   getReplayMetadataAt,
   isReplayCaptureSupported,
   RollingReplayRecorder,
+  trimReplayClip,
   type ReplayClip,
   type ReplayMetadata
 } from '@/lib/instantReplay';
@@ -96,6 +99,7 @@ import {
 } from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
+import LocalHighlightReel from '@/components/LocalHighlightReel';
 import {
   createRemotePhoneCameraSession,
   getRemotePhoneCameraSessions,
@@ -237,6 +241,7 @@ export default function Tournament() {
   const [replayAvailableMs, setReplayAvailableMs] = useState(0);
   const [replayBufferError, setReplayBufferError] = useState<string | null>(null);
   const [replayClip, setReplayClip] = useState<ReplayClip | null>(null);
+  const [replayPreviewMetadata, setReplayPreviewMetadata] = useState<ReplayMetadata | null>(null);
   const [replayClipSavedId, setReplayClipSavedId] = useState<string | null>(null);
   const [replayClipUrl, setReplayClipUrl] = useState('');
   const [replayVideoReady, setReplayVideoReady] = useState(false);
@@ -245,6 +250,7 @@ export default function Tournament() {
   const [replaySpeed, setReplaySpeed] = useState<1 | 0.5>(1);
   const [replayPreviewPlaying, setReplayPreviewPlaying] = useState(false);
   const [replayCapturePending, setReplayCapturePending] = useState(false);
+  const [replaySavePending, setReplaySavePending] = useState(false);
   const [isReplayAiring, setIsReplayAiring] = useState(false);
   const [replayOutputStream, setReplayOutputStream] = useState<MediaStream | null>(null);
   const [savedHighlights, setSavedHighlights] = useState<SavedLocalHighlight[]>([]);
@@ -568,9 +574,11 @@ export default function Tournament() {
       setReplayBufferError
     );
     replayRecorderRef.current = recorder;
-    if (!recorder.start(activePreviewStream)) {
-      replayRecorderRef.current = null;
-    }
+    void recorder.start(activePreviewStream).then((started) => {
+      if (!started && replayRecorderRef.current === recorder) {
+        replayRecorderRef.current = null;
+      }
+    });
     return () => {
       recorder.stop();
       if (replayRecorderRef.current === recorder) replayRecorderRef.current = null;
@@ -602,17 +610,18 @@ export default function Tournament() {
     video.load();
   }, [replayClipUrl]);
 
-  const handleCaptureReplay = useCallback(() => {
+  const handleCaptureReplay = useCallback(async () => {
     if (replayCaptureLockRef.current || !replayRecorderRef.current) return;
     replayCaptureLockRef.current = true;
     setReplayCapturePending(true);
     try {
-      const clip = replayRecorderRef.current.capture(30_000);
+      const clip = await replayRecorderRef.current.capture(30_000);
       if (!clip) {
         setReplayBufferError('No replay footage is available yet.');
         return;
       }
       setReplayClip(clip);
+      setReplayPreviewMetadata(clip.initialMetadata);
       setReplayClipSavedId(null);
       setReplayStartMs(clip.selectedStartMs);
       setReplayEndMs(clip.selectedEndMs);
@@ -691,6 +700,8 @@ export default function Tournament() {
       video.currentTime = replayStartMs / 1000;
       return;
     }
+    const metadata = getReplayMetadataAt(replayClip, currentOffsetMs);
+    setReplayPreviewMetadata(metadata);
     if (currentOffsetMs >= replayEndMs) {
       video.pause();
       setReplayPreviewPlaying(false);
@@ -698,7 +709,6 @@ export default function Tournament() {
       return;
     }
     if (isReplayAiring) {
-      const metadata = getReplayMetadataAt(replayClip, currentOffsetMs);
       publishReplayPresentation({ mode: 'REPLAY', speed: replaySpeed, metadata });
     }
   }, [
@@ -740,15 +750,36 @@ export default function Tournament() {
   }, [isReplayAiring, publishReplayPresentation, replayClip, replaySpeed, replayStartMs]);
 
   const handleSaveReplayClip = useCallback(async () => {
-    if (!replayClip || !currentUser?.id || !currentUser.email) return;
+    if (
+      !replayClip ||
+      !currentUser?.id ||
+      !currentUser.email ||
+      replaySavePending ||
+      replayClipSavedId
+    ) return;
+    setReplaySavePending(true);
     try {
-      const saved = await saveLocalHighlight(replayClip, currentUser.id, replaySpeed);
+      const trimmed = await trimReplayClip(replayClip, replayStartMs, replayEndMs);
+      const trimmedClip = createTrimmedReplayClip(replayClip, replayStartMs, replayEndMs, trimmed);
+      const saved = await saveLocalHighlight(trimmedClip, currentUser.id, replaySpeed);
       setReplayClipSavedId(saved.id);
       await refreshSavedHighlights();
     } catch (error) {
       setReplayStorageError(error instanceof Error ? error.message : 'Unable to save this highlight locally.');
+    } finally {
+      setReplaySavePending(false);
     }
-  }, [currentUser?.email, currentUser?.id, refreshSavedHighlights, replayClip, replaySpeed]);
+  }, [
+    currentUser?.email,
+    currentUser?.id,
+    refreshSavedHighlights,
+    replayClip,
+    replayClipSavedId,
+    replayEndMs,
+    replaySavePending,
+    replaySpeed,
+    replayStartMs
+  ]);
 
   const handleOpenSavedHighlight = useCallback((highlight: SavedLocalHighlight) => {
     const clip: ReplayClip = {
@@ -763,6 +794,7 @@ export default function Tournament() {
       snapshots: highlight.snapshots
     };
     setReplayClip(clip);
+    setReplayPreviewMetadata(clip.initialMetadata);
     setReplayClipSavedId(highlight.id);
     setReplayStartMs(highlight.selectedStartMs);
     setReplayEndMs(highlight.selectedEndMs);
@@ -1573,7 +1605,7 @@ export default function Tournament() {
   };
 
   const handleApplyPayoutOverride = () => {
-    const maxPayoutSlots = Math.max(1, players.length || 1);
+    const maxPayoutSlots = Math.max(1, Math.min(players.length || 1, getTournamentPayoutPositionLimit(accessTier) ?? Infinity));
     const nextPositions = Math.max(1, Math.min(maxPayoutSlots, Number(payoutPositionsInput) || 1));
     if (nextPositions === currentTournament.payoutPositions) return;
 
@@ -1640,7 +1672,7 @@ export default function Tournament() {
   };
 
   const handleApplyShareOverride = () => {
-    const maxPayoutSlots = Math.max(1, players.length || 1);
+    const maxPayoutSlots = Math.max(1, Math.min(players.length || 1, getTournamentPayoutPositionLimit(accessTier) ?? Infinity));
     const nextPositions = Math.max(1, Math.min(maxPayoutSlots, Number(payoutPositionsInput) || 1));
     const normalizedShares = normalizePayoutPercentages(payoutShareDraft, nextPositions);
 
@@ -3604,6 +3636,10 @@ export default function Tournament() {
 
               <div className="summary-payouts">
                 <h3>Payouts</h3>
+                <p role="status">
+                  This preview uses 5% increments and whole-dollar rounding, so some positions may receive nothing.
+                  It does not resolve tied placements. Do not use it to finalize tied payouts.
+                </p>
                 {payouts.length === 0 ? (
                   <p>No payout pool configured yet.</p>
                 ) : (
@@ -3647,9 +3683,15 @@ export default function Tournament() {
                         <input
                           type="number"
                           min={1}
-                          max={Math.max(1, players.length || 1)}
+                          max={Math.max(1, Math.min(players.length || 1, getTournamentPayoutPositionLimit(accessTier) ?? Infinity))}
                           value={payoutPositionsInput}
-                          onChange={(event) => setPayoutPositionsInput(Math.max(1, Number(event.target.value || 1)))}
+                          onChange={(event) => setPayoutPositionsInput(
+                            Math.max(1, Math.min(
+                              players.length || 1,
+                              getTournamentPayoutPositionLimit(accessTier) ?? Infinity,
+                              Math.floor(Number(event.target.value) || 1)
+                            ))
+                          )}
                           disabled={players.length === 0}
                         />
                       </label>
@@ -4229,9 +4271,9 @@ export default function Tournament() {
                               <span>Captured {new Date(replayClip.capturedAt).toLocaleTimeString()}</span>
                               <span>{replayClip.initialMetadata?.tournamentName ?? 'Tournament'}</span>
                               {replayClip.initialMetadata?.matchId && <span>Match {replayClip.initialMetadata.matchId.slice(0, 8)}</span>}
-                              {replayClip.initialMetadata?.players.map((player) => player.name).filter(Boolean).join(' vs ') && (
+                              {(replayPreviewMetadata ?? replayClip.initialMetadata)?.players.map((player) => player.name).filter(Boolean).join(' vs ') && (
                                 <span>
-                                  {replayClip.initialMetadata.players.map((player) => `${player.name} ${player.score}`).join(' – ')}
+                                  {(replayPreviewMetadata ?? replayClip.initialMetadata)?.players.map((player) => `${player.name} ${player.score}`).join(' – ')}
                                 </span>
                               )}
                               <span>
@@ -4265,7 +4307,11 @@ export default function Tournament() {
                                 max={Math.max(0, replayEndMs - 1_000)}
                                 step={100}
                                 value={replayStartMs}
-                                onChange={(event) => setReplayStartMs(Number(event.target.value))}
+                                onChange={(event) => {
+                                  const start = Number(event.target.value);
+                                  setReplayStartMs(start);
+                                  setReplayPreviewMetadata(getReplayMetadataAt(replayClip, start));
+                                }}
                               />
                             </label>
                             <label className="replay-trim-control">
@@ -4331,9 +4377,9 @@ export default function Tournament() {
                                 type="button"
                                 className="secondary-action"
                                 onClick={() => void handleSaveReplayClip()}
-                                disabled={!canUseInstantReplay || !currentUser?.id || !currentUser?.email || Boolean(replayClipSavedId)}
+                                disabled={!canUseInstantReplay || !currentUser?.id || !currentUser?.email || Boolean(replayClipSavedId) || replaySavePending}
                               >
-                                {replayClipSavedId ? 'Clip Saved' : 'Save Clip'}
+                                {replaySavePending ? 'Trimming & Saving…' : replayClipSavedId ? 'Clip Saved' : 'Save Trimmed Clip'}
                               </button>
                               <button
                                 type="button"
@@ -4350,7 +4396,7 @@ export default function Tournament() {
                               </button>
                             </div>
                             <p className="replay-small-note">
-                              Airing switches the existing viewer feed. Preview and on-air trims do not rewrite the saved source file; Save Clip keeps the full captured segment in this browser.
+                              Airing switches the existing viewer feed. Saving locally trims the selected range and burns its historical scoreboard into the exported video.
                             </p>
                           </div>
                         )}
@@ -4381,6 +4427,16 @@ export default function Tournament() {
                               </div>
                             )}
                           </div>
+                        )}
+                        {currentUser?.id && currentUser.email && (
+                          <LocalHighlightReel
+                            enabled={currentTournament.status === 'COMPLETED' && canUseInstantReplay}
+                            tournamentId={currentTournament.id}
+                            tournamentName={currentTournament.name}
+                            venue={currentTournament.venueName ?? currentTournament.location ?? ''}
+                            date={currentTournament.date ?? ''}
+                            highlights={savedHighlights}
+                          />
                         )}
                       </section>
                     </article>

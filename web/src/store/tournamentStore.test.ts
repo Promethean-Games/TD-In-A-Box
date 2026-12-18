@@ -57,7 +57,7 @@ describe('tournament participant tier capacity', () => {
     ['BASIC', 16],
     ['PRO', 32],
     ['PRO_PLUS', 48],
-    ['VENUE', 100]
+    ['VENUE', 128]
     ] as const) {
       storage.setItem(
         'tdiab_current_user',
@@ -88,6 +88,27 @@ describe('tournament participant tier capacity', () => {
       expect(tournamentModule.db.getById(tournament.id)?.players).toHaveLength(limit);
       expect(storeModule.useTournamentStore.getState().error).toContain(`player limit reached for your tier (${limit})`);
     }
+  });
+
+  it('enforces Venue payout limits without restricting internal administrators', async () => {
+    const user = {
+      id: 'payout-limit-test',
+      name: 'Payout Test',
+      email: 'payout@example.test',
+      role: 'USER',
+      tier: 'VENUE',
+      status: 'ACTIVE',
+      verified: false,
+      venueIds: [],
+      permissions: []
+    };
+    storage.setItem('tdiab_current_user', JSON.stringify(user));
+    const store = storeModule.useTournamentStore.getState();
+    expect(store.createTournament('24 places', 'DOUBLE_ELIMINATION', { payoutPositions: 24 }).payoutPositions).toBe(24);
+    expect(() => store.createTournament('25 places', 'DOUBLE_ELIMINATION', { payoutPositions: 25 })).toThrow();
+    const { PLATFORM_ADMIN_EMAIL } = await import('../lib/auth');
+    storage.setItem('tdiab_current_user', JSON.stringify({ ...user, role: 'PLATFORM_ADMIN', email: PLATFORM_ADMIN_EMAIL }));
+    expect(store.createTournament('Internal 25 places', 'DOUBLE_ELIMINATION', { payoutPositions: 25 }).payoutPositions).toBe(25);
   });
 
   it('does not mutate the database when local persistence fails', () => {

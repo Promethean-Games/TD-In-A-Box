@@ -8,7 +8,8 @@ import {
   canUseChipTournament,
   canUseModifiedElimination,
   getModifiedEliminationRaceCap,
-  getTierLimit
+  getTierLimit,
+  getTournamentPayoutPositionLimit
 } from '@/lib/subscription';
 import { getChannelRegistry } from '@/lib/channel';
 import './TournamentSetup.css';
@@ -89,6 +90,7 @@ export default function TournamentSetup() {
   const [loading, setLoading] = useState(false);
   const currentUser = getCurrentUser();
   const accessTier = getEffectiveTier(currentUser);
+  const payoutPositionLimit = getTournamentPayoutPositionLimit(accessTier) ?? 100;
   const venueOptions = useMemo(() => {
     const channels = getChannelRegistry().filter((channel) => channel.type === 'VENUE' && channel.status === 'ACTIVE');
     return channels.map((channel) => ({
@@ -118,7 +120,7 @@ export default function TournamentSetup() {
   const canSubmitTournament =
     name.trim().length > 0 &&
     location.trim().length > 0 &&
-    Math.max(1, Math.min(100, Number(payoutPositions) || 1)) >= 1 &&
+    Number.isInteger(payoutPositions) && payoutPositions >= 1 && payoutPositions <= payoutPositionLimit &&
     Math.max(1, Number(tableCount) || 1) >= 1 &&
     (format !== 'MODIFIED_ELIMINATION' || canSelectModifiedElimination) &&
     (format !== 'CHIP_TOURNAMENT' || canSelectChipTournament);
@@ -162,7 +164,7 @@ export default function TournamentSetup() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmitTournament) {
-      alert('Tournament name and venue/location are required');
+      alert(`Enter a tournament name and location, and a whole number of payout positions from 1 to ${payoutPositionLimit}.`);
       return;
     }
     if (format === 'MODIFIED_ELIMINATION' && !canSelectModifiedElimination) {
@@ -187,7 +189,7 @@ export default function TournamentSetup() {
       const newTournament = createTournament(name, format, {
         entryFee: Number(entryFee) || 0,
         greenFee: Number(greenFee) || 0,
-        payoutPositions: Math.max(1, Math.min(100, Number(payoutPositions) || 3)),
+        payoutPositions,
         tableCount: Math.max(1, Number(tableCount) || 1),
         isTemplate: canSaveTemplate && saveAsTemplate,
         winnersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedWinnersRace : 1,
@@ -600,10 +602,10 @@ export default function TournamentSetup() {
                   className="form-input"
                   type="number"
                   min="1"
-                  max="100"
+                  max={payoutPositionLimit}
                   step="1"
                   value={payoutPositions}
-                  onChange={(e) => setPayoutPositions(Math.max(1, Math.min(100, Number(e.target.value || 1))))}
+                  onChange={(e) => setPayoutPositions(Number(e.target.value))}
                 />
               </div>
 

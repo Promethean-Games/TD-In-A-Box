@@ -76,6 +76,10 @@ The component server-side schema is also available at `supabase/schema.sql`.
 It creates the core TDIAB tables and RLS; the migrations add TDTV persistence,
 director profiles, and trusted admin controls.
 
+Broadcast moderation is an additional incremental migration, not part of that
+bootstrap. See [TDTV broadcast moderation](docs/TDTV_BROADCAST_MODERATION.md) for
+deployment ordering, rollback, staging verification, and media limitations.
+
 The bootstrap does not alter `application_reports`, existing Auth credentials,
 or other user accounts' Auth metadata.
 

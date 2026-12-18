@@ -4,6 +4,7 @@ import {
   getTierLimit,
   getTierPriceShortLabel,
   getTournamentPlayerLimit,
+  getTournamentPayoutPositionLimit,
   canRegisterTournamentPlayer,
   hasEntitlement,
   resolveAccessTier
@@ -55,7 +56,7 @@ describe('subscription entitlement catalog', () => {
     expect(getTournamentPlayerLimit('BASIC')).toBe(16);
     expect(getTournamentPlayerLimit('PRO')).toBe(32);
     expect(getTournamentPlayerLimit('PRO_PLUS')).toBe(48);
-    expect(getTournamentPlayerLimit('VENUE')).toBe(100);
+    expect(getTournamentPlayerLimit('VENUE')).toBe(128);
     expect(getTournamentPlayerLimit('INTERNAL')).toBeNull();
   });
 
@@ -63,10 +64,17 @@ describe('subscription entitlement catalog', () => {
     ['BASIC', 16],
     ['PRO', 32],
     ['PRO_PLUS', 48],
-    ['VENUE', 100]
+    ['VENUE', 128]
   ] as const)('enforces the %s tournament participant boundary', (tier, limit) => {
     expect(canRegisterTournamentPlayer(tier, limit - 1)).toBe(true);
     expect(canRegisterTournamentPlayer(tier, limit)).toBe(false);
     expect(canRegisterTournamentPlayer(tier, limit + 1)).toBe(false);
+  });
+
+  it('limits Venue payout positions without changing other tiers', () => {
+    expect(getTournamentPayoutPositionLimit('VENUE')).toBe(24);
+    for (const tier of ['BASIC', 'PRO', 'PRO_PLUS', 'INTERNAL'] as const) {
+      expect(getTournamentPayoutPositionLimit(tier)).toBeNull();
+    }
   });
 });

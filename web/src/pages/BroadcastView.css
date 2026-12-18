@@ -32,30 +32,6 @@
   font-size: clamp(1.8rem, 2.4vw, 2.8rem);
 }
 
-.live-chip {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  padding: 6px 10px;
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  background: rgba(255, 77, 89, 0.22);
-  border: 1px solid rgba(255, 77, 89, 0.42);
-  color: #ff97a0;
-  white-space: nowrap;
-  max-width: min(100%, 48vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.live-chip.is-replay {
-  background: rgba(209, 157, 54, 0.22);
-  border-color: rgba(255, 207, 102, 0.58);
-  color: #ffe2a0;
-}
-
 .guide-link {
   text-decoration: none;
   color: #fff;
@@ -147,6 +123,18 @@
   background: linear-gradient(135deg, #c58a22, #f3c45f);
   color: #1d1608;
   box-shadow: 0 0 18px rgba(231, 183, 81, 0.28);
+}
+
+.player-live.is-standby {
+  background: #687386;
+  color: #fff;
+  box-shadow: 0 0 18px rgba(104, 115, 134, 0.25);
+}
+
+.player-live.is-up-next {
+  background: #2679c7;
+  color: #fff;
+  box-shadow: 0 0 18px rgba(38, 121, 199, 0.3);
 }
 
 .stream-label {

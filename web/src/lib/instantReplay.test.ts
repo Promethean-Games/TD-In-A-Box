@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { getReplayMetadataAt, RollingReplayWindow, type ReplayMetadata } from './instantReplay';
+import {
+  createTrimmedReplayClip,
+  getReplayMetadataAt,
+  RollingReplayWindow,
+  type ReplayClip,
+  type ReplayMetadata
+} from './instantReplay';
 
 const metadata = (score: number): ReplayMetadata => ({
   tournamentId: 'tournament-1',
@@ -17,41 +23,114 @@ const metadata = (score: number): ReplayMetadata => ({
   matchStatus: 'IN_PROGRESS'
 });
 
-describe('RollingReplayWindow', () => {
-  it('keeps only the configured duration and byte budget', () => {
-    const buffer = new RollingReplayWindow({ maxDurationMs: 3_000, maxBufferBytes: 6, chunkDurationMs: 1_000 });
+function fakeVideoChunk(type: 'key' | 'delta', timestampMs: number, byteValue: number) {
+  const bytes = new Uint8Array([byteValue, byteValue + 1]);
+  return {
+    type,
+    timestamp: timestampMs * 1000,
+    duration: 33_333,
+    byteLength: bytes.byteLength,
+    copyTo: (destination: AllowSharedBufferSource) => new Uint8Array(destination as ArrayBuffer).set(bytes)
+  } as unknown as EncodedVideoChunk;
+}
+
+describe('keyframe-aware replay window', () => {
+  it('evicts complete GOPs within duration and byte limits', () => {
+    const buffer = new RollingReplayWindow({
+      maxDurationMs: 3_000,
+      maxBufferBytes: 16,
+      keyFrameIntervalMs: 1_000
+    });
+    buffer.setCodecConfiguration('avc', null, { codec: 'avc1.42001f', codedWidth: 1280, codedHeight: 720 }, null);
     for (let second = 0; second < 5; second += 1) {
-      buffer.push(new Blob(['xx']), second * 1_000, (second + 1) * 1_000, metadata(second));
+      buffer.pushVideo(fakeVideoChunk('key', second * 1_000, second), 33.333, metadata(second));
+      buffer.pushVideo(fakeVideoChunk('delta', second * 1_000 + 33, second), 33.333, metadata(second));
     }
-    expect(buffer.availableDurationMs).toBe(3_000);
-    expect(buffer.byteLength).toBe(6);
+
+    expect(buffer.availableDurationMs).toBeLessThanOrEqual(3_000);
+    expect(buffer.byteLength).toBeLessThanOrEqual(16);
+    expect(buffer.getCaptureWindow(3_000)?.startMs).toBeGreaterThanOrEqual(2_000);
   });
 
-  it('captures partial footage and retains the snapshot preceding the selected range', () => {
-    const buffer = new RollingReplayWindow({ maxDurationMs: 30_000, chunkDurationMs: 1_000 });
-    buffer.push(new Blob(['a'], { type: 'video/webm' }), 0, 1_000, metadata(4));
-    buffer.push(new Blob(['b'], { type: 'video/webm' }), 1_000, 2_000, metadata(5));
+  it('starts selected clips on a key frame and selects the first complete window available', () => {
+    const buffer = new RollingReplayWindow({ maxDurationMs: 30_000, keyFrameIntervalMs: 1_000 });
+    buffer.setCodecConfiguration('avc', null, { codec: 'avc1.42001f', codedWidth: 1280, codedHeight: 720 }, null);
+    buffer.pushVideo(fakeVideoChunk('key', 0, 1), 33.333, metadata(4));
+    buffer.pushVideo(fakeVideoChunk('delta', 500, 2), 33.333, metadata(4));
+    buffer.pushVideo(fakeVideoChunk('key', 1_000, 3), 33.333, metadata(5));
+    buffer.pushVideo(fakeVideoChunk('delta', 1_500, 4), 33.333, metadata(5));
+    buffer.pushVideo(fakeVideoChunk('key', 2_000, 5), 33.333, metadata(5));
 
-    const clip = buffer.capture(2_000, 30_000);
-    expect(clip?.durationMs).toBe(2_000);
-    expect(clip?.initialMetadata?.players[0].score).toBe(4);
-    expect(clip?.blob.size).toBe(2);
+    const partialCapture = buffer.getCaptureWindow(30_000);
+    expect(partialCapture?.startMs).toBe(0);
+    expect(partialCapture?.initialMetadata?.players[0].score).toBe(4);
+    const shortCapture = buffer.getCaptureWindow(1_200);
+    expect(shortCapture?.startMs).toBe(1_000);
   });
 
-  it('returns the last historical score snapshot at a replay timeline position', () => {
+  it('tracks historical scoreboard changes by media timestamp', () => {
     const buffer = new RollingReplayWindow({ maxDurationMs: 30_000 });
-    buffer.push(new Blob(['a']), 0, 1_000, metadata(4));
-    buffer.push(new Blob(['b']), 1_000, 2_000, metadata(5));
-    const clip = buffer.capture(2_000);
-    expect(clip).not.toBeNull();
-    expect(getReplayMetadataAt(clip!, 500)?.players[0].score).toBe(4);
-    expect(getReplayMetadataAt(clip!, 1_500)?.players[0].score).toBe(5);
+    buffer.setCodecConfiguration('avc', null, { codec: 'avc1.42001f', codedWidth: 1280, codedHeight: 720 }, null);
+    buffer.pushVideo(fakeVideoChunk('key', 0, 1), 33.333, metadata(4));
+    buffer.pushVideo(fakeVideoChunk('key', 1_000, 2), 33.333, metadata(5));
+    const clip: ReplayClip = {
+      id: 'test',
+      blob: new Blob(['media']),
+      mimeType: 'video/mp4',
+      capturedAt: new Date().toISOString(),
+      durationMs: 1_000,
+      selectedStartMs: 0,
+      selectedEndMs: 1_000,
+      initialMetadata: metadata(4),
+      snapshots: [
+        { offsetMs: 0, metadata: metadata(4) },
+        { offsetMs: 1_000, metadata: metadata(5) }
+      ]
+    };
+    expect(getReplayMetadataAt(clip, 999)?.players[0].score).toBe(4);
+    expect(getReplayMetadataAt(clip, 1_000)?.players[0].score).toBe(5);
   });
 
-  it('does not exceed the byte limit when the next encoded segment is too large', () => {
-    const buffer = new RollingReplayWindow({ maxDurationMs: 30_000, maxBufferBytes: 3 });
-    buffer.push(new Blob(['1234']), 0, 1_000, metadata(0));
-    expect(buffer.byteLength).toBe(0);
-    expect(buffer.availableDurationMs).toBe(0);
+  it('keeps the historical scoreboard timeline aligned after trimming', () => {
+    const clip: ReplayClip = {
+      id: 'trim-test',
+      blob: new Blob(['media']),
+      mimeType: 'video/webm',
+      capturedAt: new Date().toISOString(),
+      durationMs: 2_000,
+      selectedStartMs: 0,
+      selectedEndMs: 2_000,
+      initialMetadata: metadata(4),
+      snapshots: [
+        { offsetMs: 0, metadata: metadata(4) },
+        { offsetMs: 1_000, metadata: metadata(5) }
+      ]
+    };
+    const trimmed = createTrimmedReplayClip(clip, 500, 1_500, {
+      blob: new Blob(['trimmed'], { type: 'video/webm' }),
+      durationMs: 1_000,
+      mimeType: 'video/webm'
+    });
+
+    expect(trimmed.initialMetadata?.players.map((player) => player.score)).toEqual([4, 4]);
+    expect(getReplayMetadataAt(trimmed, 499)?.players.map((player) => player.score)).toEqual([4, 4]);
+    expect(getReplayMetadataAt(trimmed, 500)?.players.map((player) => player.score)).toEqual([5, 4]);
+    expect(trimmed.selectedStartMs).toBe(0);
+    expect(trimmed.selectedEndMs).toBe(1_000);
+  });
+
+  it('rejects capture when the first independently decodable keyframe has expired', () => {
+    const buffer = new RollingReplayWindow({
+      maxDurationMs: 2_000,
+      maxBufferBytes: 5,
+      keyFrameIntervalMs: 1_000
+    });
+    buffer.setCodecConfiguration('avc', null, { codec: 'avc1.42001f', codedWidth: 1280, codedHeight: 720 }, null);
+    buffer.pushVideo(fakeVideoChunk('key', 0, 1), 33.333, metadata(0));
+    buffer.pushVideo(fakeVideoChunk('delta', 500, 2), 33.333, metadata(0));
+    buffer.pushVideo(fakeVideoChunk('delta', 1_000, 3), 33.333, metadata(0));
+    buffer.pushVideo(fakeVideoChunk('delta', 1_500, 4), 33.333, metadata(0));
+
+    expect(buffer.getCaptureWindow(2_000)).toBeNull();
   });
 });

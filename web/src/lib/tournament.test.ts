@@ -166,16 +166,16 @@ describe('tournament payout calculations', () => {
     expect(next.matches).not.toBe(tournament.matches);
   });
 
-  it('completes double-elimination fields from two through one hundred with byes and resets', () => {
+  it('completes double-elimination fields from two through 128 with byes and resets', () => {
     let simulations = 0;
-    for (let size = 2; size <= 100; size += 1) {
+    for (let size = 2; size <= 128; size += 1) {
       for (const policy of ['HIGH_SEED', 'LOW_SEED', 'RANDOM', 'RESET'] as const) {
         simulateDoubleElimination(size, policy, size * 31 + simulations, simulations % 2 === 1);
         simulations += 1;
       }
     }
-    expect(simulations).toBe(396);
-  });
+    expect(simulations).toBe(508);
+  }, 180_000);
 
   it('rejects scoring or scheduling unresolved and automatic-bye matches', () => {
     const tournament = TournamentEngine.generateBracket(

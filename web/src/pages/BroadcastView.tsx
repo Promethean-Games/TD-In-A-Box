@@ -291,13 +291,19 @@ export default function BroadcastView() {
   const statusLabel = replayPresentation.mode === 'REPLAY'
     ? `INSTANT REPLAY${replayPresentation.speed === 0.5 ? ' · 0.5×' : ''}`
     : effectiveStatus;
+  const statusClass = replayPresentation.mode === 'REPLAY'
+    ? 'is-replay'
+    : effectiveStatus === 'UP_NEXT'
+      ? 'is-up-next'
+      : effectiveStatus === 'STANDBY'
+        ? 'is-standby'
+        : 'is-live';
 
   return (
     <div className="broadcast-layout">
       <main className="broadcast-main">
         <header className="broadcast-head">
           <div>
-            <span className={`live-chip ${replayPresentation.mode === 'REPLAY' ? 'is-replay' : ''}`}>{statusLabel}</span>
             <h1>{channelName}</h1>
           </div>
           <Link className="guide-link" to="/tv-guide">Back to TV Guide</Link>
@@ -321,10 +327,10 @@ export default function BroadcastView() {
             ) : null}
             <div className="player-topbar">
               <div className="stream-meta">
-                <span className={`player-live ${replayPresentation.mode === 'REPLAY' ? 'is-replay' : ''}`}>
+                <span className={`player-live ${statusClass}`} aria-live="polite">
                   {replayPresentation.mode === 'REPLAY' ? (
                     <><Rewind size={13} aria-hidden="true" /> {statusLabel}</>
-                  ) : isStreamRunning ? 'LIVE' : 'READY'}
+                  ) : statusLabel}
                 </span>
                 <span className="stream-label">{channel?.now ?? 'Live tournament stream'}</span>
               </div>

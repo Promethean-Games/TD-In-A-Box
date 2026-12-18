@@ -25,6 +25,10 @@ import {
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getAuditLogEntries, recordAuditAction } from '@/lib/audit';
 import {
+  listModeratedBroadcasts, listModerationAudit, moderateBroadcast,
+  type ModeratedBroadcast, type ModerationAction, type ModerationAuditEntry
+} from '@/lib/broadcastModeration';
+import {
   formatApplicationReportTimestamp,
   getApplicationReportInstanceKey,
   getApplicationReportInstanceLabel,
@@ -204,6 +208,45 @@ export default function AdminConsole() {
   const [selectedEntity, setSelectedEntity] = useState<AdminEntityRecord | null>(null);
   const [selectedEntityTab, setSelectedEntityTab] = useState<'overview' | 'activity' | 'history' | 'related'>('overview');
   const [auditEntries, setAuditEntries] = useState(() => getAuditLogEntries());
+  const [moderatedBroadcasts, setModeratedBroadcasts] = useState<ModeratedBroadcast[]>([]);
+  const [moderationAudit, setModerationAudit] = useState<ModerationAuditEntry[]>([]);
+  const [moderationReason, setModerationReason] = useState('');
+  const [moderationStatus, setModerationStatus] = useState('');
+  const [moderationBusy, setModerationBusy] = useState(false);
+
+  const refreshModeration = async () => {
+    try {
+      const [broadcasts, audit] = await Promise.all([listModeratedBroadcasts(), listModerationAudit()]);
+      setModeratedBroadcasts(broadcasts);
+      setModerationAudit(audit);
+      setModerationStatus(`Loaded ${broadcasts.length} server publication(s).`);
+    } catch (error) {
+      setModerationStatus(error instanceof Error ? error.message : 'Unable to load moderation.');
+    }
+  };
+
+  useEffect(() => {
+    if (activeSection === 'tdtv') void refreshModeration();
+  }, [activeSection]);
+
+  const handleModeration = async (broadcast: ModeratedBroadcast, action: ModerationAction) => {
+    const reason = moderationReason.trim();
+    if (reason.length < 3 || reason.length > 1000) {
+      setModerationStatus('Enter a reason of 3–1000 characters.');
+      return;
+    }
+    if (!window.confirm(`${action.replace(/_/g, ' ')}: ${broadcast.title} (${broadcast.channel_id})?`)) return;
+    setModerationBusy(true);
+    try {
+      await moderateBroadcast(broadcast.broadcast_id, action, reason);
+      setModerationReason('');
+      await refreshModeration();
+    } catch (error) {
+      setModerationStatus(error instanceof Error ? error.message : 'Moderation action failed.');
+    } finally {
+      setModerationBusy(false);
+    }
+  };
 
   const permissions = useMemo(() => listEffectivePermissions(currentUser), [currentUser]);
   const overviewCardSet = overviewMetrics.filter((metric) => visibleOverviewMetrics.includes(metric.id));
@@ -1087,26 +1130,38 @@ export default function AdminConsole() {
               ))}
             </div>
           ) : activeSection === 'tdtv' ? (
-            <div className="admin-panel-grid">
-              {networkEntityDirectory.tdtv.map((item) => (
-                <article key={`${activeSection}-${item.name}-${item.identifier}`} className="admin-panel-card">
-                  <span className="admin-panel-card__label">{item.type}</span>
-                  <strong>{item.name}</strong>
-                  <small>{item.identifier}</small>
-                  <div className="admin-panel-card__footer">
-                    <span className="admin-entity-status admin-entity-status--small">{item.status}</span>
-                    <p>{item.detail}</p>
-                  </div>
-                  <div className="admin-panel-card__actions">
-                    {item.actions.map((action) => (
-                      <button key={`${item.name}-${action}`} type="button" className="ghost-btn ghost-btn--small">
-                        {action}
-                      </button>
-                    ))}
-                  </div>
-                </article>
+            <section>
+              <h3>Server broadcast moderation</h3>
+              <p>Restrictions block server publication and compliant relays; they cannot forcibly disconnect an established peer-to-peer stream.</p>
+              <label>
+                Reason for action
+                <input value={moderationReason} maxLength={1000} onChange={(event) => setModerationReason(event.target.value)} />
+              </label>
+              <button type="button" className="ghost-btn ghost-btn--small" disabled={moderationBusy} onClick={() => void refreshModeration()}>Refresh</button>
+              <p role="status">{moderationStatus}</p>
+              <div className="admin-panel-grid">
+                {moderatedBroadcasts.map((item) => (
+                  <article key={item.broadcast_id} className="admin-panel-card">
+                    <strong>{item.title}</strong>
+                    <small>Channel {item.channel_id} · Director {item.owner_id}</small>
+                    <p>Status: {item.status} · Channel: {item.channel_restriction ?? 'unrestricted'} · Director: {item.director_revoked ? 'revoked' : 'allowed'}</p>
+                    <div className="admin-panel-card__actions">
+                      {([
+                        ['INTERRUPT', 'Interrupt'], ['TERMINATE', 'Terminate'],
+                        ['SUSPEND_CHANNEL', 'Suspend channel'], ['RESTORE_CHANNEL', 'Restore channel'],
+                        ['REVOKE_DIRECTOR', 'Revoke director'], ['RESTORE_DIRECTOR', 'Restore director']
+                      ] as [ModerationAction, string][]).map(([action, label]) => (
+                        <button key={action} type="button" className="ghost-btn ghost-btn--small" disabled={moderationBusy} onClick={() => void handleModeration(item, action)}>{label}</button>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <h3>Server moderation audit (latest 50)</h3>
+              {moderationAudit.map((entry) => (
+                <p key={entry.id}>{new Date(entry.occurred_at).toLocaleString()} · {entry.action} · {entry.channel_id} · actor {entry.actor_id} · director {entry.director_id} · {entry.reason}</p>
               ))}
-            </div>
+            </section>
           ) : activeSection === 'billing' ? (
             <div className="admin-panel-grid">
               {networkEntityDirectory.billing.map((item) => (

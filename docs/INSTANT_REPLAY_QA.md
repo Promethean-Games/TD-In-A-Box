@@ -1,37 +1,90 @@
-# Instant Replay QA
+# Instant Replay and Local Highlight QA
 
-## Automated coverage
+## Automated checks completed
 
-`web/src/lib/instantReplay.test.ts` exercises bounded-window eviction, partial capture, historical metadata snapshots, and oversized segment handling. `web/src/lib/subscription.test.ts` verifies Basic/Pro exclusions and Pro+/Venue/internal access for replay and local-highlight entitlements.
-
-Run the focused checks from `web`:
+Run from `web`:
 
 ```powershell
-npm run test -- --run src/lib/instantReplay.test.ts src/lib/subscription.test.ts
+npm test -- --run
 npm run lint
 npm run build:directors
 npm run build:tdtv
+npm run build:admin
 ```
 
-## Manual browser matrix
+Latest run: **84 web tests passed**, lint passed, and the Directors, TDTV, and
+Admin production builds passed. Build output still reports a JavaScript chunk
+larger than 500 kB. The project-wide `npx --no-install tsc --noEmit` check remains
+blocked by existing type errors in unrelated app modules and tests; no diagnostics
+were reported for `instantReplay.ts`, `localHighlightReel.ts`, or
+`broadcastModeration.ts`.
 
-Run on every supported desktop/mobile browser and codec combination. Use an active Pro+ or Venue account and a published live channel.
+The Android implementation agent reported a successful Android compile and five
+unit tests. This environment has no Android Gradle wrapper or system Gradle
+available to reproduce that run, and no physical Android device was available.
 
-| Area | Procedure | Expected result |
+These are automated unit/build checks, not end-to-end media playback. No browser
+or Android physical playback, distinct spectator session, screenshot capture, or
+Supabase migration execution was performed.
+
+## Runtime-gated capture matrix
+
+There is no verified browser/OS matrix yet. The director detects codec support at
+runtime and requires `MediaStreamTrackProcessor` plus WebCodecs `VideoEncoder`.
+If the active camera has audio, `AudioEncoder` and a compatible pair are required.
+Air Replay also requires `captureStream()` or Firefox's `mozCaptureStream()`.
+
+| Output | Required encoding pair | Status |
 |---|---|---|
-| Buffer startup | Go live and observe the buffer indicator for 30 seconds | Available duration increases from zero and caps at 30 seconds; unsupported recording capability is stated |
-| Partial capture | Capture after 5 seconds | A short local preview opens and the live camera remains active |
-| Full capture | Capture after 30 seconds or longer | A replay editor opens with capture time, tournament/match/player metadata and the available clip range |
-| Repeated capture | Tap Capture repeatedly in quick succession | Only one capture is created per accepted tap window |
-| Preview edit | Scrub, pause, restart, set 5/10/15/30 seconds, and adjust both trim controls | Preview remains within the selected range; the editor reports selected and on-air duration |
-| Live preservation | Capture and preview during live play | Live viewers remain connected and continue receiving live media |
-| Air/return | Air at normal and half speed, then use Return to Live and let a replay reach its end | Existing relay switches to replay and back to the current live source; LIVE state is restored |
-| Historical scoreboard | Change entrants/scores during a recording, then scrub through the replay | Replay presentation shows the snapshot at the replay timestamp; returning live restores the current channel values |
-| Mid-replay join | Join the channel while a replay is airing | Viewer receives the current replay presentation state and historical overlay |
-| Stale signaling | Stop replay state heartbeats while the viewer remains open | The viewer expires the replay indicator after 15 seconds |
-| Local highlight | Save, reload, preview, rename, export, and delete a highlight | Highlight survives reload in the same browser profile, is account-scoped, and deletion requires confirmation |
-| Entitlements | Repeat with Basic/Pro and a Pro+ account after access expires | Replay actions remain unavailable without an active entitlement; existing local exports remain on device |
-| Shutdown | Return to standby with an unsaved captured replay | The director is asked before the unsaved temporary capture is discarded |
-| Resource limits | Run a long broadcast and inspect memory/storage, track state, and browser console | Buffer remains bounded and temporary media URLs/tracks are released on discard or page teardown |
+| MP4 | H.264/AVC + AAC, or AVC video only | Capability-gated; no browser playback verification |
+| WebM | VP9 + Opus, VP8 + Opus, or VP9/VP8 video only | Capability-gated; no browser playback verification |
+| Trimmed file | Input decodable by Mediabunny and compatible output encoders | Container/duration validation is implemented; media playback not verified |
+| Reel | MediaRecorder, canvas capture, AudioContext, and a supported MP4/WebM output type | Implemented; export and AV synchronization not verified |
 
-Record browser version, OS/device, codec, source resolution, frame rate, buffer bytes, dropped frames, audio/video sync, and relay transition/recovery observations with each run. Automated builds do not validate device thermals, codec keyframes, actual broadcast audio, or peer-to-peer behavior under network loss.
+## Director, spectator, and scoring procedure
+
+Use separate browser profiles/devices and eligible Pro+ or Venue test accounts.
+Record browser/OS/device, codec, resolution, frame rate, bitrate, output size,
+measured memory, dropped frames, audio/video sync, latency, and errors.
+
+| Test | Procedure | Expected result |
+|---|---|---|
+| Capability failure | Use a browser/device missing each required API or codec in turn | Replay actions report unavailable; live feed continues unchanged |
+| Ring startup/limits | Broadcast beyond 30 seconds; inspect packet bytes and memory | Ring covers at most 30 seconds/32 MiB of encoded packets; document all additional media memory separately |
+| Keyframes and capture | Capture partial buffer, then full 30-second buffer; repeat at least 20 cycles | Each saved capture parses and decodes from its beginning; no black/corrupt frame; live input continues buffering during aired replay |
+| Presets and editor | Capture, choose 5/10/15/30 seconds, scrub, adjust both ends, pause, restart, and preview | Preview stays within the selected range; no tournament state changes |
+| Air/return | Air at normal and 0.5x; return manually and let another clip end automatically | One relay switches to replay then the current live source; spectator pill follows playback without a second status pill |
+| Historical scoreboard | Begin race-to-five at 4–4, record the winning shot, update live score to 5–4, then scrub, trim, slow, pause, restart, air, and return live | Replay/export shows 4–4 until the historical winning point, then 5–4; live score returns to 5–4; bracket/tournament state is never changed by replay controls |
+| Join during replay | Join as a spectator while replay is already on air | Viewer receives the correct replay state and historical score and returns to live correctly |
+| Reconnection | Interrupt network during live and replay; restore connectivity | No unintended auto-return after termination; normal eligible broadcast recovery is explicit |
+| Trimmed export | Save a selected 10-second highlight and inspect/play it independently | Output duration is 10 seconds within the 250 ms code tolerance; audio/video remain synchronized; scoreboard history is burned into frames |
+| Reel | Select multiple clips, reorder, remove, use both speeds and optional intro/champion, cancel, then export | Local landscape 16:9 video plays in sequence, reflects scores and chosen speed, reports progress, cancels cleanly, and is never uploaded |
+| Cleanup/storage | Repeat captures, discard, save, reload, export, and delete | Temporary tracks, object URLs, encoder resources and temporary data are released; saved clips persist until explicitly deleted |
+| Moderation | On staging only, exercise interrupt, terminate, channel suspend, director revoke, restores, active replay, new viewer, reconnection, and failed/expired admin authorization | Server publication/authorization guards reject restricted activity and protected audit records identify actor/action/reason; separately document that a database flag cannot forcibly stop an established P2P stream |
+
+## Visual QA and acceptance status
+
+The required red LIVE, gold INSTANT REPLAY (including rewind and 0.5x), gray
+STANDBY, and blue UP NEXT styles are implemented in one spectator status pill.
+Responsive positioning has not been visually exercised. Screenshots of these
+states are **not available** because no browser session was run.
+
+The SQL moderation migration has not been applied. Run the staging procedure in
+`docs/TDTV_BROADCAST_MODERATION.md`; its read-only SQL verification checks
+structure and grants but does not prove behavioral enforcement. No live database
+was accessed.
+
+## Known blockers
+
+- Browser/device WebCodecs behavior, actual standalone playback, synchronization,
+  thermal load, repeated-cycle stability, and the 4–4 to 5–4 historical playback
+  scenario require real director and spectator devices.
+- Total memory including decoded surfaces, encoders, buffers, and simultaneous
+  temporary media is not measured by the ring's encoded-packet byte counter.
+- Native Android replay is not connected to the camera sender and has no end-user
+  controls or export parity.
+- The peer-to-peer relay has no server-controlled media path. Database restrictions
+  and compliant client polling cannot guarantee immediate termination of an
+  already-established or modified-client stream.
+- Reel testing with generated media and real browser audio playback is outstanding.
+- Sponsor graphics and vertical 9:16 reels are not implemented.

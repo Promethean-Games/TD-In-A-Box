@@ -5,6 +5,7 @@ import { getPublicAssetPath } from '@/lib/appPaths';
 import { isInfoChannelId, isInfoChannelName } from '@/lib/channel';
 import { getTdtvPublicChannelUrl } from '@/lib/tdtvDomain';
 import { getTdtvBroadcastDirectory } from '@/lib/broadcastDirectory';
+import { hasLiveBroadcastAuthorization } from '@/lib/broadcastModeration';
 
 export type BroadcastStatus = 'LIVE' | 'STANDBY' | 'UP_NEXT';
 
@@ -781,7 +782,7 @@ export function publishBroadcastLiveStream(channelId: string, stream: MediaStrea
 }
 
 export function getPublishedBroadcastLiveStream(channelId?: string | null): MediaStream | null {
-  if (!channelId) return null;
+  if (!channelId || !hasLiveBroadcastAuthorization(channelId)) return null;
   return getPublishedStreamRegistry()[channelId] ?? null;
 }
 

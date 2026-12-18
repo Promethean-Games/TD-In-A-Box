@@ -58,9 +58,9 @@ class DoubleEliminationSimulationTest {
     }
 
     @Test
-    fun allFieldsFromTwoThroughOneHundredCompleteAcrossDeterministicAndRandomOutcomes() {
+    fun allFieldsFromTwoThrough128CompleteAcrossDeterministicAndRandomOutcomes() {
         var simulations = 0
-        for (size in 2..100) {
+        for (size in 2..128) {
             listOf(
                 OutcomePolicy.HIGH_SEED,
                 OutcomePolicy.LOW_SEED,
@@ -71,7 +71,7 @@ class DoubleEliminationSimulationTest {
                 simulations += 1
             }
         }
-        assertEquals(396, simulations)
+        assertEquals(508, simulations)
     }
 
     @Test

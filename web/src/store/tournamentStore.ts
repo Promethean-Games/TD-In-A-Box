@@ -19,6 +19,7 @@ import {
   canUseModifiedElimination,
   canRegisterTournamentPlayer,
   getTierLimit,
+  getTournamentPayoutPositionLimit,
   getTournamentPlayerLimit
 } from '@/lib/subscription';
 
@@ -105,6 +106,12 @@ export const useTournamentStore = create<TournamentStore>()(
             const savedRecordCount = currentTournaments.filter((tournament) => !tournament.isTemplate).length;
             const templateLimit = getTierLimit(accessTier, 'templates');
             const savedRecordLimit = getTierLimit(accessTier, 'savedTournamentRecords');
+            const payoutLimit = getTournamentPayoutPositionLimit(accessTier);
+            if (config.payoutPositions !== undefined &&
+                (!Number.isInteger(config.payoutPositions) || config.payoutPositions < 1 ||
+                 (payoutLimit !== null && config.payoutPositions > payoutLimit))) {
+              throw new Error(`Payout positions must be a positive whole number${payoutLimit !== null ? ` (maximum ${payoutLimit})` : ''}.`);
+            }
 
             if (format === 'MODIFIED_ELIMINATION' && !canUseModifiedElimination(accessTier)) {
               throw new Error('Modified Elimination requires Pro, Pro+, Venue, or Internal access.');
@@ -210,6 +217,16 @@ export const useTournamentStore = create<TournamentStore>()(
             const tournament = db.getById(tournamentId);
             if (!tournament) throw new Error('Tournament not found');
 
+            if (updates.payoutPositions !== undefined) {
+              const limit = getTournamentPayoutPositionLimit(getEffectiveTier(getCurrentUser()));
+              if (!Number.isInteger(updates.payoutPositions) || updates.payoutPositions < 1 ||
+                  (limit !== null && updates.payoutPositions > limit)) {
+                throw new Error(`Invalid payout position count${limit !== null ? ` (maximum ${limit})` : ''}.`);
+              }
+              if (tournament.players.length > 0 && updates.payoutPositions > tournament.players.length) {
+                throw new Error('Payout positions cannot exceed registered players.');
+              }
+            }
             const merged = { ...tournament, ...updates, id: tournament.id };
             const nextPayoutPositions = Math.max(1, Number(merged.payoutPositions || 1));
             const recalculated = TournamentEngine.calculatePayouts(merged);

@@ -3526,6 +3526,63 @@
   color: rgba(255, 255, 255, 0.65);
 }
 
+.highlight-reel-builder {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgba(230, 184, 73, 0.32);
+  border-radius: 12px;
+  background: rgba(230, 184, 73, 0.06);
+}
+
+.highlight-reel-builder > input,
+.highlight-reel-row select {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  color: #fff;
+  background: #101923;
+}
+
+.highlight-reel-list {
+  display: grid;
+  gap: 6px;
+}
+
+.highlight-reel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  cursor: grab;
+}
+
+.highlight-reel-row label,
+.highlight-reel-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.highlight-reel-row label span {
+  overflow-wrap: anywhere;
+}
+
+.highlight-reel-row select {
+  flex: 0 0 auto;
+}
+
+.highlight-reel-builder progress {
+  flex: 1;
+  min-width: 100px;
+  accent-color: #e6b849;
+}
+
 .local-highlight-list {
   display: grid;
   gap: 8px;
@@ -3560,6 +3617,11 @@
 
   .instant-replay-heading,
   .local-highlight-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .highlight-reel-row {
     align-items: stretch;
     flex-direction: column;
   }

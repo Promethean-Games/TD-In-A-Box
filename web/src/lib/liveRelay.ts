@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { getTemporaryIceConfiguration } from '@/lib/turnIce';
+import { authorizeLiveBroadcast, clearLiveBroadcastAuthorization, markLiveBroadcastAuthorized } from '@/lib/broadcastModeration';
 import type { ReplayMetadata } from '@/lib/instantReplay';
 
 type RelayMessageType =
@@ -121,6 +122,7 @@ export async function createHostChannelRelay(
   initialStream: MediaStream,
   onError?: (message: string) => void
 ): Promise<HostChannelRelay> {
+  await authorizeLiveBroadcast(channelId);
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId));
   const peersByViewerId = new Map<string, RTCPeerConnection>();
   const pendingPeerSetupByViewerId = new Map<string, Promise<void>>();
@@ -128,6 +130,34 @@ export async function createHostChannelRelay(
   let currentStream = initialStream;
   let currentPresentation: ReplayPresentationState = { mode: 'LIVE', speed: 1, metadata: null };
   let isClosed = false;
+  const authorizationTimer: { id?: number } = {};
+
+  const stopRelay = async () => {
+    if (isClosed) return;
+    isClosed = true;
+    clearLiveBroadcastAuthorization(channelId);
+    if (authorizationTimer.id !== undefined) window.clearInterval(authorizationTimer.id);
+    peersByViewerId.forEach((peer) => peer.close());
+    peersByViewerId.clear();
+    await sendRelayMessage(relayChannel, { type: 'host-stop', ts: Date.now() }).catch(() => undefined);
+    await relayChannel.unsubscribe();
+  };
+  const reauthorize = async () => {
+    try {
+      await authorizeLiveBroadcast(channelId);
+      if (isClosed) throw new Error('Broadcast relay is closed.');
+    } catch (error) {
+      await stopRelay();
+      onError?.(relayErrorMessage(error, 'Broadcast authorization failed; relay stopped.'));
+      throw error;
+    }
+  };
+  // Recheck after subscribing so a restriction during setup fails closed.
+  await reauthorize();
+  markLiveBroadcastAuthorized(channelId);
+  authorizationTimer.id = window.setInterval(() => {
+    void reauthorize().catch(() => undefined);
+  }, 10_000);
 
   const closeViewerPeer = (viewerId: string) => {
     const peer = peersByViewerId.get(viewerId);
@@ -172,6 +202,8 @@ export async function createHostChannelRelay(
   };
 
   const createPeerForViewer = async (viewerId: string) => {
+    await reauthorize();
+    if (isClosed) return;
     const existingPeer = peersByViewerId.get(viewerId);
     if (existingPeer && !['failed', 'disconnected', 'closed'].includes(existingPeer.connectionState)) {
       if (existingPeer.signalingState === 'have-local-offer' && !existingPeer.remoteDescription) {
@@ -212,7 +244,9 @@ export async function createHostChannelRelay(
       };
 
       const offer = await peer.createOffer();
+      if (isClosed) return;
       await peer.setLocalDescription(offer);
+      if (isClosed) return;
       await sendPeerOffer(viewerId, peer);
     })();
 
@@ -280,6 +314,7 @@ export async function createHostChannelRelay(
   return {
     channelId,
     updateStream: async (stream: MediaStream) => {
+      await reauthorize();
       currentStream = stream;
       try {
         await sendRelayMessage(relayChannel, {
@@ -319,17 +354,7 @@ export async function createHostChannelRelay(
         ts: Date.now()
       });
     },
-    stop: async () => {
-      if (isClosed) return;
-      isClosed = true;
-      await sendRelayMessage(relayChannel, {
-        type: 'host-stop',
-        ts: Date.now()
-      }).catch(() => undefined);
-      peersByViewerId.forEach((peer) => peer.close());
-      peersByViewerId.clear();
-      await relayChannel.unsubscribe();
-    }
+    stop: stopRelay
   };
 }
 

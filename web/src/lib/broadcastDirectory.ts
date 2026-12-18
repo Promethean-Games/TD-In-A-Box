@@ -1,5 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { broadcastHostSession } from '@/lib/broadcastHostSession';
 
 export type TdtvBroadcastState =
   | 'SCHEDULED'
@@ -119,6 +120,10 @@ export function getOwnedTdtvBroadcastByTournamentId(tournamentId?: string | null
 }
 
 export function clearOwnedTdtvBroadcasts(): void {
+  if (broadcastHostSession.relay) {
+    void broadcastHostSession.relay.stop();
+    broadcastHostSession.relay = null;
+  }
   ownedDirectory = new Map();
   Array.from(heartbeatChannelIds).forEach((channelId) => {
     setTdtvBroadcastHeartbeatChannel(channelId, false);

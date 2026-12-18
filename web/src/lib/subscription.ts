@@ -6,7 +6,7 @@ const TOURNAMENT_PLAYER_LIMITS: Record<AccessTier, number | null> = {
   BASIC: 16,
   PRO: 32,
   PRO_PLUS: 48,
-  VENUE: 100,
+  VENUE: 128,
   INTERNAL: null
 };
 
@@ -244,6 +244,10 @@ export function getTierLimit(tier: AccessTier, key: TierLimitKey): number | null
 
 export function getTournamentPlayerLimit(tier: AccessTier): number | null {
   return TOURNAMENT_PLAYER_LIMITS[tier];
+}
+
+export function getTournamentPayoutPositionLimit(tier: AccessTier): number | null {
+  return tier === 'VENUE' ? 24 : null;
 }
 
 export function canRegisterTournamentPlayer(tier: AccessTier, currentPlayerCount: number): boolean {

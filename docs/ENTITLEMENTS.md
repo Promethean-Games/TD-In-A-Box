@@ -100,6 +100,10 @@ Roles describe who the user is in the system. Tiers describe what paid product a
 
 **Important:** active tournaments, saved tournament records, and templates are separate limits and must be enforced separately.
 
+Tournament participant limits are 16 for BASIC, 32 for PRO, 48 for PRO_PLUS,
+and 128 for VENUE. Internal platform administrators are not subject to these
+customer-tier participant limits.
+
 ## Broadcast Entitlements
 
 ### BASIC
