@@ -16,7 +16,7 @@ This is the status and operating guide for the TDTV administration portal. For d
 |---|---|---|
 | Operations | Overview | Existing broadcast and platform data only; service health is explicitly unknown where no health endpoint exists. |
 | Operations | Channels | Trusted-admin, read-only channel directory. |
-| Operations | Tournaments | Read-only shared tournament directory; the director tournament engine is not migrated to authoritative server storage. |
+| Operations | Tournaments | Read-only shared tournament directory. New director tournaments synchronize full snapshots and participants; existing browser-local records are not imported. |
 | Operations | Player Directory | Tournament participant rows; there is no verified cross-tournament player identity service. |
 | Business | Revenue | Financial totals remain unavailable without verified payment/invoice amounts. |
 | Business | Subscriptions | Read-only synchronized Stripe subscription status and entitlement data. |
@@ -30,6 +30,8 @@ Unavailable capabilities are not represented as fabricated zeroes or simulated d
 ## Database and security changes
 
 `supabase/migrations/20261218040000_platform_admin_audit.sql` adds the audit event table, indexes, trusted-admin read policy, a protected append helper, request/correlation ID capture, and update/delete rejection triggers. A trigger copies the existing moderation audit row into the platform audit table in the same transaction. The migration also grants trusted admins read-only channel access. Direct client inserts, updates, and deletes to the audit table are revoked.
+
+`supabase/migrations/20261218110000_shared_tournament_snapshots.sql` adds revisioned tournament snapshots and an owner-checked transactional save function. Deploy this migration before deploying the updated director and admin portals. Only new tournaments created after the update sync; previously saved browser-local tournaments remain local. Offline changes remain on the device until successfully synchronized, and conflicting copies require an explicit director choice. Deleted synced tournaments are retained as server tombstones so other devices can observe the deletion.
 
 The migration depends on `20261217020000_trusted_admin_rls.sql` (`public.is_platform_admin_user()`) and `20261218010000_tdtv_broadcast_moderation.sql` (`public.tdtv_moderation_audit`). The complete current migration set passed the repository's isolated PGlite compatibility harness in timestamp order. This does not constitute execution against a local Supabase stack.
 

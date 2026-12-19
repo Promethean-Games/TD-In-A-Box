@@ -30,10 +30,10 @@ export default function PrivacyPolicy() {
 
         <h2>Local Storage and Browser Data</h2>
         <p>
-          In the current browser-first implementation, some tournament data is stored locally in the browser using
-          local storage to keep the product fast, simple, and functional without a backend service. This means the
-          device running the browser may retain tournament records locally. Users should manage backups as needed,
-          especially before deleting or resetting data.
+          Tournament data may be retained locally in the browser for offline use. New director tournaments also
+          synchronize to the shared service when connected; older browser-local records are not automatically imported.
+          Unsynchronized changes remain on the device and may be lost if its browser data is cleared. Users should
+          manage backups as needed, especially before deleting or resetting data.
         </p>
 
         <h2>Third-Party Services</h2>
