@@ -1,0 +1,128 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { inviteDirector, listDirectors, updateDirector, type AdminDirector } from '@/lib/adminDirectors';
+
+export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
+  const [directors, setDirectors] = useState<AdminDirector[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [version, setVersion] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [mode, setMode] = useState<'invite' | 'edit' | null>(null);
+  const [selected, setSelected] = useState<AdminDirector | null>(null);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setPage(0); setQuery(search); }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    void listDirectors(page, query).then((result) => {
+      if (active) { setDirectors(result.rows); setTotal(result.total); }
+    }).catch((failure: unknown) => {
+      if (active) setError(failure instanceof Error ? failure.message : 'Unable to load directors.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [page, query, version, refreshKey]);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      if (mode === 'invite') {
+        setMessage(await inviteDirector(name, email, username));
+      } else if (selected && selected.status !== 'SUSPENDED') {
+        await updateDirector(selected.id, name, selected.status);
+        setMessage('Director account updated.');
+      }
+      setMode(null);
+      setVersion((value) => value + 1);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Unable to update the director account.');
+    } finally { setBusy(false); }
+  };
+
+  const changeStatus = async (director: AdminDirector) => {
+    const deactivate = director.status === 'ACTIVE';
+    if (director.status === 'SUSPENDED') return;
+    if (!window.confirm(deactivate
+      ? `Deactivate ${director.name}? They will lose access, but their account, tournaments, and billing records will remain. This does not cancel subscriptions.`
+      : `Reactivate ${director.name}?`)) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await updateDirector(director.id, director.name, deactivate ? 'INACTIVE' : 'ACTIVE');
+      setMessage(deactivate ? 'Director deactivated. Billing subscriptions were not canceled.' : 'Director reactivated.');
+      setVersion((value) => value + 1);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Unable to change director status.');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="admin-page-content">
+      <p className="admin-data-note">Deactivation preserves account and tournament records and does not cancel billing subscriptions.</p>
+      {error && <div className="admin-alert admin-alert--error" role="alert">{error}</div>}
+      {message && <div className="admin-alert admin-alert--warning" role="status">{message}</div>}
+      <div className="admin-toolbar">
+        <label className="admin-search"><span>Search directors</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name" /></label>
+        <button type="button" className="admin-button admin-button--primary" disabled={busy} onClick={() => {
+          setName(''); setEmail(''); setUsername(''); setSelected(null); setMode('invite'); setError(''); setMessage('');
+        }}>Invite director</button>
+      </div>
+      {mode && (
+        <form className="admin-card admin-director-form" onSubmit={(event) => void submit(event)}>
+          <h2>{mode === 'invite' ? 'Invite director' : 'Edit director'}</h2>
+          <label className="admin-dialog__field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required /></label>
+          {mode === 'invite' && <>
+            <label className="admin-dialog__field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required /></label>
+            <label className="admin-dialog__field"><span>TD username</span><input value={username} onChange={(event) => setUsername(event.target.value.toLowerCase())} pattern="[a-z0-9][a-z0-9._-]{2,29}" minLength={3} maxLength={30} required /></label>
+          </>}
+          <div className="admin-dialog__actions">
+            <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => setMode(null)}>Cancel</button>
+            <button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? 'Saving…' : mode === 'invite' ? 'Send invitation' : 'Save changes'}</button>
+          </div>
+        </form>
+      )}
+      {loading && <div role="status">Loading directors…</div>}
+      {!loading && !error && directors.length === 0 && <p>No directors found.</p>}
+      {!error && directors.length > 0 && (
+        <section className="admin-card">
+          <div className="admin-table-scroll"><table className="admin-table">
+            <thead><tr><th>Director</th><th>Username</th><th>Plan</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>{directors.map((director) => <tr key={director.id}>
+              <td><strong>{director.name}</strong><small>{director.email}</small></td>
+              <td>{director.username ?? 'Not set'}</td><td>{director.tier}</td><td>{director.status}</td>
+              <td>
+                <button type="button" className="admin-button admin-button--outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => {
+                  setSelected(director); setName(director.name); setMode('edit'); setError(''); setMessage('');
+                }}>Edit</button>{' '}
+                <button type="button" className="admin-button admin-button--danger-outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => void changeStatus(director)}>
+                  {director.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
+                </button>
+              </td>
+            </tr>)}</tbody>
+          </table></div>
+          <div className="admin-pagination"><span>{total} directors</span><div>
+            <button type="button" disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>Previous</button>
+            <span>Page {page + 1}</span>
+            <button type="button" disabled={(page + 1) * 25 >= total || loading} onClick={() => setPage(page + 1)}>Next</button>
+          </div></div>
+        </section>
+      )}
+    </div>
+  );
+}

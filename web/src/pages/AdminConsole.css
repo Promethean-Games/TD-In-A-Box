@@ -970,6 +970,18 @@ button.admin-stat:hover {
   color: #667085;
 }
 
+.admin-director-form {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-director-form input {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #d0d5dd;
+  border-radius: 7px;
+}
+
 .admin-select-label {
   display: flex;
   align-items: center;

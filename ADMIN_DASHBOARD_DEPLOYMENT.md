@@ -35,6 +35,11 @@ The checked-in sequence starts with persistent comments/broadcasts (`20261216000
 | `20261218050000_director_onboarding.sql` | Profiles, `auth.users` app metadata, and the subscription tier/role schema. |
 | `20261218060000_conversion_analytics.sql` | Profiles, `director_welcome`, Stripe checkout attempts and `stripe_apply_sync`, plus the trusted administrator predicate. |
 | `20261218070000_director_entitlement_enforcement.sql` | Auth/profile entitlement data, tournaments including `format` and `is_template`, broadcast configs, and `public.is_platform_admin_user()`. |
+| `20261218090000_admin_director_accounts.sql` | Trusted administrator predicate, audit helper, director profiles and Auth metadata. |
+
+Director management also requires the `invite-director` Edge Function. Set its server-side `DIRECTOR_INVITE_REDIRECT_URL` to the HTTPS director portal URL, add that URL to Supabase Auth's redirect allowlist, and configure invitation email delivery. Deploy the migration before the function and admin portal. Invitations require a unique username and ask recipients to set a password; edits currently cover the director's display name. Deactivation retains the Auth account, tournaments, and billing records; it does not cancel Stripe subscriptions. Reactivation restores any prior Auth ban and does not override separately suspended accounts.
+
+Invitation sending and audit recording are separate requests: if the interface reports an audit failure or an uncertain result, inspect the account and audit log before retrying. Test the complete email invitation flow and deactivation/reactivation in a disposable Supabase project before release.
 
 This dependency summary is based on the migration files and the isolated compatibility run; it is not a report of what is pending in any remote project's migration history. No down-migration scripts are supplied for the full sequence. Rollback of the audit extension is described below; rollback of other migrations needs a separate reviewed procedure that accounts for their downstream callers/data and must not be inferred from this ordering.
 

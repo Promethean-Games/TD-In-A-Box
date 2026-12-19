@@ -11,8 +11,17 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       create role authenticated;
       create role service_role;
       create schema auth;
+      create schema storage;
+      create table storage.buckets (
+        id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]
+      );
+      create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+      create function storage.foldername(text) returns text[] language sql immutable as $$
+        select string_to_array($1, '/')
+      $$;
       create type public.user_role as enum ('PLATFORM_ADMIN', 'VENUE_ADMIN', 'TD', 'USER');
       create type public.subscription_tier as enum ('BASIC', 'PRO', 'PRO_PLUS', 'VENUE');
+      create type public.account_status as enum ('ACTIVE', 'INACTIVE', 'SUSPENDED');
       create table auth.users (
         id uuid primary key,
         email text not null,
@@ -31,7 +40,7 @@ test('all pending migrations apply in order to an isolated compatible schema', a
         email text not null,
         role public.user_role not null default 'USER',
         tier public.subscription_tier not null default 'BASIC',
-        status text not null default 'ACTIVE',
+        status public.account_status not null default 'ACTIVE',
         verified boolean not null default false,
         venue_ids text[] not null default '{}',
         permissions text[] not null default '{}',
@@ -87,10 +96,26 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     `);
     assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, true);
     assert.equal((await db.query('select count(*)::int as count from public.channels')).rows[0].count, 1);
+    await db.exec(`select public.admin_update_director('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Updated Director', 'INACTIVE')`);
+    await db.exec('reset role');
+    const deactivated = (await db.query(`select p.name, p.status, u.banned_until = '9999-12-31 00:00:00+00'::timestamptz as banned,
+      u.raw_app_meta_data->>'status' as metadata_status from public.profiles p join auth.users u on u.id = p.id
+      where p.id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'`)).rows[0];
+    assert.deepEqual(deactivated, { name: 'Updated Director', status: 'INACTIVE', banned: true, metadata_status: 'INACTIVE' });
+    await db.exec('set role authenticated');
+    await db.exec(`select public.admin_update_director('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Updated Director', 'ACTIVE')`);
+    await db.exec('reset role');
+    assert.equal((await db.query(`select banned_until is null as restored from auth.users
+      where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'`)).rows[0].restored, true);
+    await db.exec('set role authenticated');
+    assert.equal((await db.query(`select count(*)::int as count from public.platform_admin_audit_events
+      where action = 'director_account_updated'`)).rows[0].count, 2);
+    await assert.rejects(db.exec(`select public.admin_update_director('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Admin', 'INACTIVE')`), /not found/);
     await db.exec(`
       select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', false);
     `);
     assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, false);
+    await assert.rejects(db.exec(`select public.admin_update_director('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Not allowed', 'ACTIVE')`), /administrator required/);
     assert.equal((await db.query('select count(*)::int as count from public.channels')).rows[0].count, 0);
     await db.exec(`
       select set_config('request.jwt.claim.sub', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', false);

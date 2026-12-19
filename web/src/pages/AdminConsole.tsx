@@ -24,12 +24,13 @@ import {
 } from '@/lib/broadcastDirectory';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
+import AdminDirectors from '@/components/AdminDirectors';
 import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './AdminConsole.css';
 
 type AdminPage =
-  | 'overview' | 'channels' | 'tournaments' | 'players'
+  | 'overview' | 'directors' | 'channels' | 'tournaments' | 'players'
   | 'revenue' | 'subscriptions' | 'advertisements'
   | 'moderation' | 'audit-logs' | 'settings';
 type ModerationReason =
@@ -45,6 +46,7 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
     label: 'Operations',
     pages: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'directors', label: 'Directors', icon: Users },
       { id: 'channels', label: 'Channels', icon: Radio },
       { id: 'tournaments', label: 'Tournaments', icon: Trophy },
       { id: 'players', label: 'Player Directory', icon: Users }
@@ -70,6 +72,7 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
 
 const pageTitles: Record<AdminPage, { title: string; subtitle: string }> = {
   overview: { title: 'Platform overview', subtitle: 'TD In A Box billiards livestream network' },
+  directors: { title: 'Directors', subtitle: 'Invite and manage director accounts.' },
   channels: { title: 'Channels', subtitle: 'Inspect the channels currently stored by the platform.' },
   tournaments: { title: 'Tournaments', subtitle: 'Global tournament records and progression status.' },
   players: { title: 'Player Directory', subtitle: 'Tournament participant records; these are not verified global identities.' },
@@ -273,7 +276,7 @@ export default function AdminConsole() {
     let active = true;
     setError('');
     setPartialErrors([]);
-    if (page === 'advertisements' || page === 'settings') {
+    if (page === 'advertisements' || page === 'settings' || page === 'directors') {
       setLoading(false);
       return () => { active = false; };
     }
@@ -656,6 +659,8 @@ export default function AdminConsole() {
             )}
           </div>
         )}
+
+        {page === 'directors' && <AdminDirectors refreshKey={refreshKey} />}
 
         {page === 'channels' && (
           <div className="admin-page-content">

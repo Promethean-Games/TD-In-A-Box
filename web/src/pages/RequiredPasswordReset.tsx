@@ -45,7 +45,7 @@ export default function RequiredPasswordReset() {
         <div className="login-copy">
           <span className="login-eyebrow">One-time setup</span>
           <h1>Choose a new password</h1>
-          <p>Update your temporary password before continuing to the tournament and broadcast tools.</p>
+          <p>Choose a password before continuing to the tournament and broadcast tools.</p>
         </div>
 
         {error && <div className="login-notice login-notice--error" role="alert">{error}</div>}
