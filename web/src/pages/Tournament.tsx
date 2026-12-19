@@ -930,7 +930,7 @@ export default function Tournament() {
   const remainingMatches = useMemo(
     () =>
       matches
-        .filter((match) => match.state !== 'COMPLETE')
+        .filter((match) => match.state !== 'COMPLETE' && match.state !== 'BYE')
         .sort((a, b) => (a.round === b.round ? a.slot - b.slot : a.round - b.round)),
     [matches]
   );
@@ -939,7 +939,7 @@ export default function Tournament() {
       remainingMatches.length > 0
         ? remainingMatches
         : currentTournament?.status === 'COMPLETED'
-          ? bracketRounds[bracketRounds.length - 1]?.matches ?? []
+          ? bracketRounds[bracketRounds.length - 1]?.matches.filter((match) => match.state !== 'BYE') ?? []
           : [],
     [bracketRounds, currentTournament?.status, remainingMatches]
   );
@@ -3149,10 +3149,7 @@ export default function Tournament() {
   const focusEntrants = focusMatch ? getDisplayEntrants(focusMatch) : [];
   const focusMatchIsActionable = Boolean(
     focusMatch &&
-    (
-      actionableMatchIds.has(focusMatch.id) ||
-      (focusMatch.state === 'BYE' && currentTournament.status === 'ACTIVE')
-    )
+    actionableMatchIds.has(focusMatch.id)
   );
   const focusByeEntrant = focusMatch && focusMatch.state === 'BYE'
     ? focusEntrants.find((entrant) => !entrant.isBye && entrant.playerId) ?? null
