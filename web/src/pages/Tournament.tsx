@@ -116,6 +116,7 @@ import { getPairingAvailabilityError } from '@/lib/webrtcPairing';
 import { createApplicationReport } from '@/lib/applicationReports';
 import { getTemporaryIceConfiguration } from '@/lib/turnIce';
 import { describeIceCandidate, describeSelectedCandidatePair } from '@/lib/webrtcDiagnostics';
+import { createCarouselScrollTracker, getCenteredCarouselScrollLeft } from '@/lib/matchCarousel';
 import './Tournament.css';
 
 const SEEDING_OPTIONS: { value: TournamentSeedMode; label: string }[] = [
@@ -328,8 +329,23 @@ export default function Tournament() {
   const pendingIncomingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const matchCarouselTrackRef = useRef<HTMLDivElement | null>(null);
   const matchCarouselCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const matchCarouselFrameRef = useRef<number | null>(null);
-  const matchCarouselScrollTimeoutRef = useRef<number | null>(null);
+  const [matchCarouselScrollTracker] = useState(createCarouselScrollTracker);
+
+  const setFocusedMatch = useCallback((matchId: string) => {
+    matchCarouselScrollTracker.cancel();
+    setActiveBracketMatchId(matchId);
+    const track = matchCarouselTrackRef.current;
+    const target = matchCarouselCardRefs.current[matchId];
+    if (!track || !target) return;
+    const trackBounds = track.getBoundingClientRect();
+    const targetBounds = target.getBoundingClientRect();
+    track.scrollTo({
+      left: getCenteredCarouselScrollLeft(
+        track.scrollLeft, trackBounds.left, trackBounds.width, targetBounds.left, targetBounds.width
+      ),
+      behavior: 'smooth'
+    });
+  }, [matchCarouselScrollTracker]);
 
   const reportHostConnectionEvent = useCallback(
     (stage: string, detail: string, severity: 'INFO' | 'WARN' | 'ERROR' | 'FATAL' = 'INFO', pairCodeOverride?: string) => {
@@ -948,24 +964,12 @@ export default function Tournament() {
       return;
     }
     if (!activeBracketMatchId || !carouselMatches.some((match) => match.id === activeBracketMatchId)) {
-      setActiveBracketMatchId(carouselMatches[0].id);
+      setFocusedMatch(carouselMatches[0].id);
     }
-  }, [activeBracketMatchId, carouselMatches]);
+  }, [activeBracketMatchId, carouselMatches, setFocusedMatch]);
   useEffect(() => {
-    const matchId = activeBracketMatchId ?? carouselMatches[0]?.id;
-    if (!matchId) return;
-    centerCarouselMatch(matchId);
-  }, [activeBracketMatchId, carouselMatches]);
-  useEffect(() => {
-    return () => {
-      if (matchCarouselFrameRef.current !== null && typeof window !== 'undefined') {
-        window.cancelAnimationFrame(matchCarouselFrameRef.current);
-      }
-      if (matchCarouselScrollTimeoutRef.current !== null && typeof window !== 'undefined') {
-        window.clearTimeout(matchCarouselScrollTimeoutRef.current);
-      }
-    };
-  }, []);
+    return () => matchCarouselScrollTracker.cancel();
+  }, [matchCarouselScrollTracker]);
   useEffect(() => {
     const latest = getBroadcastRuntimeConfig();
     const validChannel = allowedBroadcastChannels.some((channel) => channel.id === latest.channelId)
@@ -3211,57 +3215,29 @@ export default function Tournament() {
     if (currentTournament.format !== 'MODIFIED_ELIMINATION') return 'Race to 1';
     return `W ${focusedRacePlan.winnersRaceTo} • L ${focusedRacePlan.losersRaceTo}`;
   };
-  const centerCarouselMatch = (matchId: string) => {
-    const track = matchCarouselTrackRef.current;
-    const target = matchCarouselCardRefs.current[matchId];
-    if (!track || !target) return;
-    const targetLeft = target.offsetLeft - Math.max(0, (track.clientWidth - target.clientWidth) / 2);
-    track.scrollTo({
-      left: Math.max(0, targetLeft),
-      behavior: 'smooth'
-    });
-  };
-  const setFocusedMatch = (matchId: string) => {
-    setActiveBracketMatchId(matchId);
-    centerCarouselMatch(matchId);
-  };
   const handleCarouselScroll = () => {
-    if (typeof window === 'undefined') return;
-    if (matchCarouselFrameRef.current !== null) {
-      window.cancelAnimationFrame(matchCarouselFrameRef.current);
-      matchCarouselFrameRef.current = null;
-    }
-    if (matchCarouselScrollTimeoutRef.current !== null) {
-      window.clearTimeout(matchCarouselScrollTimeoutRef.current);
-    }
-    matchCarouselScrollTimeoutRef.current = window.setTimeout(() => {
-      matchCarouselScrollTimeoutRef.current = null;
-      matchCarouselFrameRef.current = window.requestAnimationFrame(() => {
-        matchCarouselFrameRef.current = null;
-        const track = matchCarouselTrackRef.current;
-        if (!track || carouselMatches.length === 0) return;
-        const trackBounds = track.getBoundingClientRect();
-        const trackCenter = trackBounds.left + (trackBounds.width / 2);
-        let nearestId: string | null = null;
-        let nearestDistance = Number.POSITIVE_INFINITY;
+    matchCarouselScrollTracker.onScroll(() => {
+      const track = matchCarouselTrackRef.current;
+      if (!track || carouselMatches.length === 0) return;
+      const trackBounds = track.getBoundingClientRect();
+      const trackCenter = trackBounds.left + (trackBounds.width / 2);
+      let nearestId: string | null = null;
+      let nearestDistance = Number.POSITIVE_INFINITY;
 
-        carouselMatches.forEach((match) => {
-          const card = matchCarouselCardRefs.current[match.id];
-          if (!card) return;
-          const bounds = card.getBoundingClientRect();
-          const cardCenter = bounds.left + (bounds.width / 2);
-          const distance = Math.abs(trackCenter - cardCenter);
-          if (distance < nearestDistance) {
-            nearestDistance = distance;
-            nearestId = match.id;
-          }
-        });
-
-        if (nearestId && nearestId !== activeBracketMatchId) {
-          setActiveBracketMatchId(nearestId);
+      carouselMatches.forEach((match) => {
+        const card = matchCarouselCardRefs.current[match.id];
+        if (!card) return;
+        const bounds = card.getBoundingClientRect();
+        const cardCenter = bounds.left + (bounds.width / 2);
+        const distance = Math.abs(trackCenter - cardCenter);
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestId = match.id;
         }
       });
-    }, 120);
+
+      if (nearestId) setActiveBracketMatchId(nearestId);
+    });
   };
   return (
     <div className="tournament-page">
@@ -4746,6 +4722,20 @@ export default function Tournament() {
                         role="list"
                         aria-label="Remaining match carousel"
                         onScroll={handleCarouselScroll}
+                        onTouchStart={matchCarouselScrollTracker.markUserInteraction}
+                        onWheel={(event) => {
+                          if (event.deltaX !== 0 || (event.shiftKey && event.deltaY !== 0)) {
+                            matchCarouselScrollTracker.markUserInteraction();
+                          }
+                        }}
+                        onPointerMove={(event) => {
+                          if (event.buttons !== 0) matchCarouselScrollTracker.markUserInteraction();
+                        }}
+                        onKeyDown={(event) => {
+                          if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+                            matchCarouselScrollTracker.markUserInteraction();
+                          }
+                        }}
                       >
                         {carouselMatches.map((match, index) => (
                           <button
