@@ -44,7 +44,7 @@ vi.mock('@/pages/BroadcastView', () => ({ default: () => null }));
 vi.mock('@/pages/TdtvViewer', () => ({ default: () => null }));
 vi.mock('@/pages/Login', () => ({ default: () => null }));
 vi.mock('@/pages/PrivacyPolicy', () => ({ default: () => null }));
-vi.mock('@/pages/TermsOfService', () => ({ default: () => null }));
+vi.mock('@/pages/TermsOfService', () => ({ default: () => <div>Terms document</div> }));
 vi.mock('@/pages/AdminConsole', () => ({ default: () => null }));
 vi.mock('@/pages/AccountPage', () => ({ default: () => null }));
 
@@ -69,6 +69,18 @@ describe('camera link routing', () => {
     const markup = renderPath('/camera-link/JB3RFM');
     expect(markup).toContain('Camera link: JB3RFM');
     expect(markup).not.toContain('Protected portal');
+    expect(markup).not.toContain('Navigation');
+  });
+
+  it('serves the terms document directly without director access or a password reset', () => {
+    vi.stubGlobal('window', { location: { hostname: 'app.watchtdtv.com' } });
+    state.portal = 'directors';
+    state.requiresPasswordReset = true;
+
+    const markup = renderPath('/terms-of-service');
+    expect(markup).toContain('Terms document');
+    expect(markup).not.toContain('Protected portal');
+    expect(markup).not.toContain('Password reset');
     expect(markup).not.toContain('Navigation');
   });
 

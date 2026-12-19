@@ -60,7 +60,13 @@ describe('camera presence lifecycle', () => {
     clearTournamentNetworkCameraPresence('tournament');
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.rpc).toHaveBeenLastCalledWith('report_tournament_camera_presence', expect.objectContaining({ p_camera_count: 0 }));
+    updateTournamentCameraPresence('tournament', 'owner', {
+      connectedIds: ['network'], selectedId: 'network', activeStream: null, networkPlaying: true
+    });
+    await vi.advanceTimersByTimeAsync(0);
     stopTournamentCameraPresenceForOtherUser('another-owner');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.rpc).toHaveBeenLastCalledWith('report_tournament_camera_presence', expect.objectContaining({ p_camera_count: 0 }));
     mocks.rpc.mockClear();
     await vi.advanceTimersByTimeAsync(40_000);
     expect(mocks.rpc).not.toHaveBeenCalled();

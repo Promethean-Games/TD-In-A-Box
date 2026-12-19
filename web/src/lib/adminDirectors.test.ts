@@ -22,23 +22,6 @@ describe('director complimentary access changes', () => {
     });
   });
 
-  describe('director password reset emails', () => {
-    beforeEach(() => { vi.resetAllMocks(); });
-
-    it('invokes the trusted reset function by director id and reports its email', async () => {
-      invoke.mockResolvedValue({ data: { success: true, email: 'td@example.com' }, error: null });
-      await expect(sendDirectorPasswordReset(director.id)).resolves.toBe('td@example.com');
-      expect(invoke).toHaveBeenCalledWith('admin-director-password-reset', { body: { userId: director.id } });
-    });
-
-    it('surfaces server errors and does not report uncertain responses as successful', async () => {
-      invoke.mockResolvedValue({ data: null, error: { message: 'forbidden' } });
-      await expect(sendDirectorPasswordReset(director.id)).rejects.toThrow('Unable to contact');
-      invoke.mockResolvedValue({ data: { success: false }, error: null });
-      await expect(sendDirectorPasswordReset(director.id)).rejects.toThrow('not confirmed');
-    });
-  });
-
   it('refuses to change access without verified billing', async () => {
     await expect(setDirectorComplimentaryTier({ ...director, paidTier: null, billingReady: false }, 'PRO'))
       .rejects.toThrow('Billing must be synchronized');
@@ -48,5 +31,22 @@ describe('director complimentary access changes', () => {
   it('surfaces stale or rejected updates', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'Director access changed.' } });
     await expect(setDirectorComplimentaryTier(director, 'VENUE')).rejects.toThrow('Director access changed.');
+  });
+});
+
+describe('director password reset emails', () => {
+  beforeEach(() => { vi.resetAllMocks(); });
+
+  it('invokes the trusted reset function by director id and reports its email', async () => {
+    invoke.mockResolvedValue({ data: { success: true, email: 'td@example.com' }, error: null });
+    await expect(sendDirectorPasswordReset(director.id)).resolves.toBe('td@example.com');
+    expect(invoke).toHaveBeenCalledWith('admin-director-password-reset', { body: { userId: director.id } });
+  });
+
+  it('surfaces server errors and does not report uncertain responses as successful', async () => {
+    invoke.mockResolvedValue({ data: null, error: { message: 'forbidden' } });
+    await expect(sendDirectorPasswordReset(director.id)).rejects.toThrow('Unable to contact');
+    invoke.mockResolvedValue({ data: { success: false }, error: null });
+    await expect(sendDirectorPasswordReset(director.id)).rejects.toThrow('not confirmed');
   });
 });

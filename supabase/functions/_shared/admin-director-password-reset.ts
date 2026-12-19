@@ -34,8 +34,7 @@ export function adminDirectorPasswordResetHandler(env: Environment, fetcher: Fet
         headers: { apikey: key, authorization, 'content-type': 'application/json' },
         body: JSON.stringify({ p_user_ids: [userId] })
       });
-      if (verified.status === 403) throw new HttpError(403, 'Trusted platform administrator required.');
-      if (!verified.ok) throw new HttpError(502, 'Unable to verify director account access.');
+      if (!verified.ok) throw new HttpError(403, 'Trusted platform administrator required.');
       const directors: unknown = await verified.json();
       if (!Array.isArray(directors) || directors.length !== 1 || directors[0]?.user_id !== userId) {
         throw new HttpError(404, 'Director account not found.');

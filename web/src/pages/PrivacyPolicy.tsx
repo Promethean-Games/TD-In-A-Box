@@ -13,19 +13,21 @@ export default function PrivacyPolicy() {
           how we handle data in the current architecture and what users should expect from the service.
         </p>
 
-        <h2>Information We May Collect</h2>
+        <h2>Information We Handle</h2>
         <p>
-          We may collect tournament names, player names, event dates, bracket settings, table counts, payout
-          configuration, venue details, and account-related profile information used to operate the product.
-          For live broadcast features, we may also process event metadata required to display current matches,
-          schedules, and stream information.
+          We do not sell personal data or collect it beyond what is needed to provide, secure, support, and
+          maintain TD in a Box. This may include account and sign-in information, subscription status when
+          applicable, support requests, and service diagnostics. Tournament directors may enter event details,
+          player names, brackets, results, payouts, and venue information; we process this information to
+          provide the tournament and broadcast features they choose to use.
         </p>
 
         <h2>How We Use Data</h2>
         <p>
           Tournament and player data is used to generate brackets, manage entrants, track match results, calculate
-          payouts, support broadcast workflows, and provide operational tools for tournament directors. Account data
-          may be used to identify the user, manage subscription access, and personalize the experience.
+          payouts, support broadcast workflows, and provide operational tools for tournament directors. Account
+          information is used to authenticate users, manage access and subscriptions, protect the service, and
+          respond to support requests. We do not use personal data for unrelated advertising.
         </p>
 
         <h2>Local Storage and Browser Data</h2>
@@ -38,9 +40,9 @@ export default function PrivacyPolicy() {
 
         <h2>Third-Party Services</h2>
         <p>
-          The product may integrate with external hosting, analytics, payment, or streaming services in the future.
-          Where those services are used, they may process information under their own privacy policies. We do not
-          use customer tournament data for unrelated advertising or resale.
+          Service providers may process information on our behalf when needed to host the product, authenticate
+          accounts, synchronize tournament data, process subscriptions, or deliver support. Those providers may
+          handle information under their own privacy policies and service terms. We do not sell personal data.
         </p>
 
         <h2>Retention</h2>

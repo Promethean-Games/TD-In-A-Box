@@ -114,7 +114,7 @@ import {
   stopRemotePhoneCameraSession,
   type RemotePhoneCameraSession
 } from '@/lib/remoteCameraPairing';
-import { clearTournamentNetworkCameraPresence, updateTournamentCameraPresence } from '@/lib/tournamentCameraPresence';
+import { clearTournamentNetworkCameraPresence, stopTournamentCameraPresence, updateTournamentCameraPresence } from '@/lib/tournamentCameraPresence';
 import { getAppRouteUrl } from '@/lib/appPaths';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getPairingAvailabilityError } from '@/lib/webrtcPairing';
@@ -1415,7 +1415,11 @@ export default function Tournament() {
   }, [broadcastConfig.streamStatus, cameraConnectionState, cameraInputMode, previewSelectedSource, selectedCameraSource]);
 
   useEffect(() => {
-    if (!id || currentTournament.id !== id || !isPayingMember || currentUser.id === 'guest-user') return;
+    if (!id || currentTournament.id !== id) return;
+    if (!isPayingMember || currentUser.id === 'guest-user') {
+      stopTournamentCameraPresence();
+      return;
+    }
     updateTournamentCameraPresence(id, currentUser.id, {
       connectedIds: connectedCameraIds,
       selectedId: selectedCameraSource?.id ?? '',
@@ -1427,6 +1431,10 @@ export default function Tournament() {
   useEffect(() => () => {
     if (id) clearTournamentNetworkCameraPresence(id);
   }, [id]);
+
+  useEffect(() => {
+    if (workflowTab !== 'BROADCAST') setPreviewVideoActive(false);
+  }, [workflowTab]);
 
   const hasEligibleBroadcastChannel = Boolean(
     selectedBroadcastChannel &&
@@ -3761,6 +3769,8 @@ export default function Tournament() {
                         playsInline
                         onPlaying={() => setPreviewVideoActive(true)}
                         onWaiting={() => setPreviewVideoActive(false)}
+                        onPause={() => setPreviewVideoActive(false)}
+                        onEnded={() => setPreviewVideoActive(false)}
                         onError={() => setPreviewVideoActive(false)}
                       />
                       {!previewVideoActive ? (

@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { StaticRouter } from 'react-router-dom/server';
 import type { AdminTournament } from '@/lib/adminDashboard';
-import { TournamentTable } from './AdminConsole';
+import AdminConsole, { TournamentTable } from './AdminConsole';
 
 const tournament: AdminTournament = {
   id: 'tournament-1',
@@ -26,6 +27,13 @@ const columns = {
 };
 
 describe('admin tournament table', () => {
+  it('offers the Director ID column toggle, enabled by default', () => {
+    const markup = renderToStaticMarkup(
+      <StaticRouter location="/admin/tournaments"><AdminConsole /></StaticRouter>
+    );
+    expect(markup).toMatch(/<input type="checkbox" checked=""\/>Director ID/);
+  });
+
   it('renders the camera count, including zero, and the optional director ID', () => {
     const markup = renderToStaticMarkup(
       <TournamentTable tournaments={[tournament]} visibleColumns={columns} cameraCounts={{ 'tournament-1': 0 }} />

@@ -127,9 +127,12 @@ export function AppLayout() {
   );
   const isPublicTdtvSite = portalTarget === 'tdtv';
   const isAdminPortal = portalTarget === 'admin';
+  const isStandaloneDocument = location.pathname === '/terms-of-service' ||
+    location.pathname === '/privacy-policy';
   const isCameraLink = !isPublicTdtvSite && !isAdminPortal &&
     Boolean(matchPath('/camera-link/:pairCode', location.pathname));
   const isViewerOnly = isPublicTdtvSite ||
+    isStandaloneDocument ||
     location.pathname.startsWith('/tdtv') ||
     location.pathname.startsWith('/tv-guide') ||
     location.pathname.startsWith('/camera-link');
@@ -145,7 +148,7 @@ export function AppLayout() {
         </div>
       )}
       {portalTarget === 'directors' && <TournamentSyncStatus />}
-      {!isPublicTdtvSite && !isCameraLink && currentUser.requiresPasswordReset ? (
+      {!isPublicTdtvSite && !isCameraLink && !isStandaloneDocument && currentUser.requiresPasswordReset ? (
         <RequiredPasswordReset />
       ) : (
         <>
@@ -175,6 +178,8 @@ export function AppLayout() {
                 <Route path="/login" element={<Login portalTarget="directors" />} />
                 <Route path="/camera-link/:pairCode" element={<CameraSender />} />
                 <Route path="/password-reset" element={<RequiredPasswordReset />} />
+                <Route path="/terms-of-service" element={<TermsOfService />} />
+                <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                 <Route element={<PortalRouteGuard portal="directors" />}>
                   <Route path="/" element={<Dashboard />} />
                   <Route path="/account" element={<AccountPage />} />

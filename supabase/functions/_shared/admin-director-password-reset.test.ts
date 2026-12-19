@@ -19,7 +19,7 @@ function fakeFetch(authorized = true, directorExists = true) {
     const url = String(input);
     if (url.endsWith('/auth/v1/user')) return json({ id: userId });
     if (url.endsWith('/rpc/admin_director_tier_details')) {
-      return authorized ? json(directorExists ? [{ user_id: userId }] : []) : json({}, 403);
+      return authorized ? json(directorExists ? [{ user_id: userId }] : []) : json({}, 400);
     }
     if (url.endsWith(`/auth/v1/admin/users/${userId}`)) return json({ id: userId, email: 'td@example.com' });
     if (url.includes('/auth/v1/recover?')) return json({});
