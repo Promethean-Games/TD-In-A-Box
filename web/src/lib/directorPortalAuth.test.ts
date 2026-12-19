@@ -96,6 +96,7 @@ describe('director portal session provisioning', () => {
       removeItem: (key: string) => values.delete(key)
     };
     vi.stubGlobal('window', { localStorage: storage });
+    vi.stubGlobal('localStorage', storage);
     vi.stubGlobal('navigator', { onLine: true });
     supabaseMock.auth.getUser.mockResolvedValue({ data: { user: account('TD') }, error: null });
     const verified = await getDirectorPortalUser();

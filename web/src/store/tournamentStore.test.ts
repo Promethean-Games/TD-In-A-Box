@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/lib/supabase', () => ({ isSupabaseConfigured: false, supabase: null }));
+
 class MemoryStorage implements Storage {
   private values = new Map<string, string>();
   failWrites = false;

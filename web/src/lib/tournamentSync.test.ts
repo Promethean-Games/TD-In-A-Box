@@ -96,11 +96,46 @@ describe('shared tournament synchronization', () => {
   it('retains failed uploads locally and retries them', async () => {
     const created = tournament.db.create('Offline', 'SINGLE_ELIMINATION');
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'Network unavailable' } });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await sync.syncTournaments();
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
     expect(sync.getTournamentSyncStatus().error).toContain('Network unavailable');
     expect(tournament.db.getById(created.id)?.sync?.dirty).toBe(true);
     await sync.syncTournaments();
     expect(remote.has(created.id)).toBe(true);
+    expect(tournament.db.getById(created.id)?.sync?.dirty).toBe(false);
+  });
+
+  it('restores a full server snapshot on another device and observes its deletion', async () => {
+    const created = tournament.db.create('Device one', 'SINGLE_ELIMINATION');
+    const withPlayer = tournament.TournamentEngine.addPlayer(created, 'A player');
+    await sync.syncTournaments();
+    storage.clear();
+    tournament.db.refreshFromStorage();
+    await sync.syncTournaments();
+    expect(tournament.db.getById(created.id)?.players).toEqual(withPlayer.players);
+    expect(tournament.db.getById(created.id)?.sync?.dirty).toBe(false);
+    const server = remote.get(created.id)!;
+    server.sync_revision += 1;
+    server.sync_deleted_at = 'deleted';
+    await sync.syncTournaments();
+    expect(tournament.db.getById(created.id)).toBeUndefined();
+  });
+
+  it('accepts a retried upload whose response was lost without a false conflict', async () => {
+    const created = tournament.db.create('Lost acknowledgement', 'SINGLE_ELIMINATION');
+    const save = mocks.rpc.getMockImplementation()!;
+    mocks.rpc.mockImplementationOnce(async (...args) => {
+      await save(...args);
+      return { data: null, error: { message: 'Connection lost' } };
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await sync.syncTournaments();
+    log.mockRestore();
+    expect(tournament.db.getById(created.id)?.sync?.dirty).toBe(true);
+    await sync.syncTournaments();
+    expect(tournament.db.getById(created.id)?.sync?.conflict).toBeUndefined();
     expect(tournament.db.getById(created.id)?.sync?.dirty).toBe(false);
   });
 

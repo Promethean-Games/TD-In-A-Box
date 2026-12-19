@@ -84,7 +84,7 @@ function applyRemote(ownerId: string, row: RemoteRecord): void {
   const sync = local.sync!;
   if (sync.revision === row.sync_revision) return;
   if (sync.dirty) {
-    if (sync.deleted === deleted && (deleted || (remote && canonical(snapshot(local)) === canonical(remote)))) {
+    if (sync.deleted === deleted && (deleted || (remote && canonical(normalizeTournament(snapshot(local))) === canonical(remote)))) {
       if (deleted) replace(ownerId, null, row.id);
       else replace(ownerId, { ...local, sync: { ...sync, revision: row.sync_revision, dirty: false, conflict: undefined } }, row.id);
       return;
