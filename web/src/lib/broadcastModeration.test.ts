@@ -122,4 +122,53 @@ describe('broadcast moderation authorization', () => {
     }));
     await relay.stop();
   });
+
+  it('signals replay transitions once and switches video after the stinger sweeps in', async () => {
+    let receiver: ((message: { payload: unknown }) => void) | undefined;
+    const channel = {
+      subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
+      on: (_type: string, _filter: unknown, callback: typeof receiver) => { receiver = callback; return channel; },
+      send: vi.fn().mockResolvedValue('ok'),
+      unsubscribe: vi.fn().mockResolvedValue('ok')
+    };
+    mocks.channel.mockReturnValue(channel);
+    const replaceTrack = vi.fn().mockResolvedValue(undefined);
+    class FakePeer {
+      connectionState = 'new';
+      localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
+      close = vi.fn();
+      addTrack = vi.fn();
+      createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
+      setLocalDescription = vi.fn().mockResolvedValue(undefined);
+      getTransceivers = () => [{ sender: { track: { kind: 'video' }, replaceTrack }, receiver: { track: { kind: 'video' } } }];
+    }
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    vi.useFakeTimers();
+    const liveTrack = { kind: 'video', id: 'live' };
+    const replayTrack = { kind: 'video', id: 'replay' };
+    const stream = (track: object) => ({ getVideoTracks: () => [track], getAudioTracks: () => [] } as unknown as MediaStream);
+    const live = stream(liveTrack);
+    const replay = stream(replayTrack);
+    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', live);
+    await relay.updatePresentation({ mode: 'LIVE', speed: 1, metadata: null });
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'viewer-1' } });
+    await vi.advanceTimersByTimeAsync(0);
+    await relay.updatePresentation({ mode: 'REPLAY', speed: 1, metadata: null });
+    const first = relay.updateStream(replay);
+    const duplicate = relay.updateStream(replay);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(channel.send.mock.calls.filter(([message]) => message.payload.type === 'host-replay-transition')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(219);
+    expect(replaceTrack).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all([first, duplicate]);
+    expect(replaceTrack).toHaveBeenCalledWith(replayTrack);
+    await relay.updatePresentation({ mode: 'LIVE', speed: 1, metadata: null });
+    const returning = relay.updateStream(live);
+    await vi.advanceTimersByTimeAsync(220);
+    await returning;
+    expect(channel.send.mock.calls.filter(([message]) => message.payload.type === 'host-replay-transition')).toHaveLength(2);
+    expect(replaceTrack).toHaveBeenLastCalledWith(liveTrack);
+    await relay.stop();
+  });
 });

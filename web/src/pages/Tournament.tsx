@@ -712,7 +712,6 @@ export default function Tournament() {
     replayVideoRef.current?.pause();
     const outgoing = replayOutputStreamRef.current;
     replayOutputStreamRef.current = null;
-    outgoing?.getTracks().forEach((track) => track.stop());
     setReplayOutputStream(null);
     setIsReplayAiring(false);
     setReplayPreviewPlaying(false);
@@ -720,7 +719,11 @@ export default function Tournament() {
     if (activePreviewStream && liveRelayRef.current) {
       void liveRelayRef.current.updateStream(activePreviewStream).catch((error) => {
         setCameraError(error instanceof Error ? error.message : 'Unable to restore the live camera feed.');
+      }).finally(() => {
+        outgoing?.getTracks().forEach((track) => track.stop());
       });
+    } else {
+      outgoing?.getTracks().forEach((track) => track.stop());
     }
   }, [activePreviewStream, publishReplayPresentation]);
 

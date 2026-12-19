@@ -18,6 +18,7 @@ import {
   type ViewerChannelRelay
 } from '@/lib/liveRelay';
 import { useTournamentStore } from '@/store/tournamentStore';
+import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import './BroadcastView.css';
 
 type FullscreenDoc = Document & {
@@ -48,6 +49,7 @@ export default function BroadcastView() {
   const playerRef = useRef<HTMLDivElement | null>(null);
   const liveVideoRef = useRef<HTMLVideoElement | null>(null);
   const relayRef = useRef<ViewerChannelRelay | null>(null);
+  const { state: stingerState, start: startStinger, reset: resetStinger, finish: finishStinger } = useReplayStinger();
   const replayPresentationRef = useRef<ReplayPresentationState>({
     mode: 'LIVE',
     speed: 1,
@@ -68,7 +70,7 @@ export default function BroadcastView() {
   const activePublication = getBroadcastPublicationByChannelId(channel?.id);
   const publishedStream = getPublishedBroadcastLiveStream(channel?.id);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
-  const effectiveStream = publishedStream ?? relayStream;
+  const effectiveStream = relayStream ?? publishedStream;
   const cameraTransitionTimerRef = useRef<number | null>(null);
   const sourceTrackIdRef = useRef('');
   const triggerCameraTransition = useCallback(() => {
@@ -107,6 +109,7 @@ export default function BroadcastView() {
 
   useEffect(() => {
     const channelKey = channel?.id ?? '';
+    resetStinger();
     if (!channelKey) {
       if (relayRef.current) {
         void relayRef.current.stop();
@@ -130,6 +133,7 @@ export default function BroadcastView() {
         }
         const relay = await createViewerChannelRelay(channelKey, (stream) => {
           if (!cancelled) {
+            if (!stream) resetStinger();
             setRelayStream(stream);
           }
         }, undefined, triggerCameraTransition, undefined, (presentation) => {
@@ -138,7 +142,9 @@ export default function BroadcastView() {
             replayPresentationLastSeenAtRef.current = Date.now();
             setReplayPresentation(presentation);
           }
-        }, activePublication?.relaySessionId);
+        }, activePublication?.relaySessionId, () => {
+          if (!cancelled) startStinger();
+        });
         if (cancelled) {
           await relay.stop();
           return;
@@ -152,7 +158,7 @@ export default function BroadcastView() {
     return () => {
       cancelled = true;
     };
-  }, [channel?.id, activePublication?.relaySessionId, triggerCameraTransition]);
+  }, [channel?.id, activePublication?.relaySessionId, resetStinger, startStinger, triggerCameraTransition]);
 
   useEffect(() => {
     return () => {
@@ -174,10 +180,11 @@ export default function BroadcastView() {
         replayPresentationRef.current = livePresentation;
         replayPresentationLastSeenAtRef.current = Date.now();
         setReplayPresentation(livePresentation);
+        resetStinger();
       }
     }, 3_000);
     return () => window.clearInterval(stalePresentationTimer);
-  }, []);
+  }, [resetStinger]);
 
   useEffect(() => {
     const syncFullscreenState = () => {
@@ -307,6 +314,7 @@ export default function BroadcastView() {
 
         <section className="broadcast-player">
           <div className="player-surface" ref={playerRef}>
+            <ReplayStinger state={stingerState} onFinish={finishStinger} />
             {shouldAttemptLiveVideo ? (
               <video
                 ref={liveVideoRef}

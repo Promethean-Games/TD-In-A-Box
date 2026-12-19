@@ -10,10 +10,12 @@ import {
   getTdtvLobbySlides,
   TDTV_LOOP_CHANNEL_ID
 } from '@/lib/broadcast';
-import { createViewerChannelRelay, type ViewerChannelRelay } from '@/lib/liveRelay';
+import { createViewerChannelRelay, type ReplayPresentationState, type ViewerChannelRelay } from '@/lib/liveRelay';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
 import TdtvChat from '@/components/TdtvChat';
+import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
+import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
 import './TdtvViewer.css';
@@ -50,6 +52,11 @@ export default function TdtvViewer() {
   const playerRef = useRef<HTMLDivElement | null>(null);
   const liveVideoRef = useRef<HTMLVideoElement | null>(null);
   const relayRef = useRef<ViewerChannelRelay | null>(null);
+  const replayLastSeenAtRef = useRef(0);
+  const { state: stingerState, start: startStinger, reset: resetStinger, finish: finishStinger } = useReplayStinger();
+  const [replayState, setReplayState] = useState<{ channelId: string; sessionId: string | undefined; mode: 'LIVE' | 'REPLAY' }>({
+    channelId: '', sessionId: undefined, mode: 'LIVE'
+  });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [isVideoPaused, setIsVideoPaused] = useState(false);
@@ -138,7 +145,9 @@ export default function TdtvViewer() {
   );
   const activeOverlay = overlayFrames[overlayIndex % Math.max(1, overlayFrames.length)] ?? null;
   const publishedStream = getPublishedBroadcastLiveStream(activeChannel.id);
-  const effectiveStream = publishedStream ?? relayStream;
+  const effectiveStream = relayStream ?? publishedStream;
+  const isReplay = replayState.channelId === activeChannel.id &&
+    replayState.sessionId === activePublication?.relaySessionId && replayState.mode === 'REPLAY';
   const liveStreamUrl = isLobbyChannel ? '' : (activePublication?.streamUrl ?? '');
   const streamHasLiveVideoTrack = useMemo(
     () => Boolean(effectiveStream?.getVideoTracks().some((track) => track.readyState === 'live')),
@@ -166,6 +175,13 @@ export default function TdtvViewer() {
 
   useEffect(() => {
     const channelKey = activeChannel.id;
+    const relaySessionId = activePublication?.relaySessionId;
+    const updatePresentation = (presentation: ReplayPresentationState) => {
+      replayLastSeenAtRef.current = Date.now();
+      setReplayState({ channelId: channelKey, sessionId: relaySessionId, mode: presentation.mode });
+    };
+    resetStinger();
+    updatePresentation({ mode: 'LIVE', speed: 1, metadata: null });
     if (!channelKey || isLobbyChannel) {
       if (relayRef.current) {
         void relayRef.current.stop();
@@ -190,6 +206,7 @@ export default function TdtvViewer() {
       try {
         const relay = await createViewerChannelRelay(channelKey, (stream) => {
           if (!cancelled) {
+            if (!stream) resetStinger();
             setRelayStream(stream);
             if (stream) {
               setRelayError(null);
@@ -200,7 +217,13 @@ export default function TdtvViewer() {
           if (!cancelled) setRelayError(message);
         }, triggerCameraTransition, (message) => {
           if (!cancelled) setRelayNotice(message);
-        }, undefined, activePublication?.relaySessionId);
+        }, (presentation) => {
+          if (!cancelled) {
+            updatePresentation(presentation);
+          }
+        }, relaySessionId, () => {
+          if (!cancelled) startStinger();
+        });
         if (cancelled) {
           await relay.stop();
           return;
@@ -226,7 +249,18 @@ export default function TdtvViewer() {
         void relay.stop();
       }
     };
-  }, [activeChannel.id, activePublication?.relaySessionId, isLobbyChannel, triggerCameraTransition]);
+  }, [activeChannel.id, activePublication?.relaySessionId, isLobbyChannel, resetStinger, startStinger, triggerCameraTransition]);
+
+  useEffect(() => {
+    if (!isReplay) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - replayLastSeenAtRef.current > 15_000) {
+        setReplayState((current) => ({ ...current, mode: 'LIVE' }));
+        resetStinger();
+      }
+    }, 3_000);
+    return () => window.clearInterval(timer);
+  }, [isReplay, resetStinger]);
 
   useEffect(() => {
     return () => {
@@ -427,6 +461,7 @@ export default function TdtvViewer() {
       <div className="viewer-layout">
         <main className="viewer-main">
           <section className="viewer-player" ref={playerRef}>
+            <ReplayStinger state={stingerState} onFinish={finishStinger} />
             {shouldAttemptLiveVideo ? (
               <video
                 ref={liveVideoRef}
@@ -452,9 +487,7 @@ export default function TdtvViewer() {
             ) : null}
             <BroadcastPlatformLogos />
             <div className="player-head">
-              <span className={`live-pill ${!isLobbyChannel && !isVideoReady ? 'live-pill--standby' : ''}`}>
-                {isLobbyChannel ? 'TDTV LOOP' : isVideoReady ? <><Radio size={16} /> LIVE</> : 'WAITING FOR LIVE'}
-              </span>
+              <TdtvPlaybackPill isLobbyChannel={isLobbyChannel} isVideoReady={isVideoReady} isReplay={isReplay} />
               <button type="button" className="fullscreen-btn" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
                 <Maximize size={20} />
               </button>
@@ -530,9 +563,7 @@ export default function TdtvViewer() {
                 {isMuted ? <VolumeX size={22} /> : <Volume2 size={22} />}
               </button>
               <div className="player-control-track" aria-hidden="true"><span /></div>
-              <span className={`player-live-label ${isVideoReady ? 'is-live' : ''}`}>
-                <i /> {isVideoReady ? 'LIVE' : 'STANDBY'}
-              </span>
+              <TdtvPlaybackControlLabel isLobbyChannel={isLobbyChannel} isVideoReady={isVideoReady} isReplay={isReplay} />
               <button
                 type="button"
                 className="player-control-button"

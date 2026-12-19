@@ -12,6 +12,7 @@ type RelayMessageType =
   | 'host-offer'
   | 'host-ice'
   | 'host-camera-transition'
+  | 'host-replay-transition'
   | 'host-presentation-state'
   | 'host-stop';
 
@@ -62,7 +63,7 @@ function isReplayPresentationState(value: unknown): value is ReplayPresentationS
     (presentation.mode !== 'LIVE' && presentation.mode !== 'REPLAY') ||
     (presentation.speed !== 1 && presentation.speed !== 0.5)
   ) return false;
-  if (presentation.mode === 'LIVE' && presentation.metadata === null) return true;
+  if (presentation.metadata === null) return true;
   if (!presentation.metadata || typeof presentation.metadata !== 'object') return false;
   const metadata = presentation.metadata as Record<string, unknown>;
   if (!Array.isArray(metadata.players) || metadata.players.length !== 2) return false;
@@ -133,7 +134,10 @@ export async function createHostChannelRelay(
   const pendingPeerSetupByViewerId = new Map<string, Promise<void>>();
   const pendingIceByViewerId = new Map<string, RTCIceCandidateInit[]>();
   let currentStream = initialStream;
+  let pendingStreamSwitch: { stream: MediaStream; promise: Promise<void> } | null = null;
   let currentPresentation: ReplayPresentationState = { mode: 'LIVE', speed: 1, metadata: null };
+  let streamPresentationMode: ReplayPresentationState['mode'] = 'LIVE';
+  let hasInitialPresentation = false;
   let isClosed = false;
   let unsubscribeDirectory: () => void = () => undefined;
   const authorizationTimer: { id?: number } = {};
@@ -332,39 +336,66 @@ export async function createHostChannelRelay(
     relaySessionId,
     updateStream: async (stream: MediaStream) => {
       await reauthorize();
-      currentStream = stream;
-      try {
-        await sendRelayMessage(relayChannel, {
-          type: 'host-camera-transition',
-          ts: Date.now()
-        });
-      } catch (error) {
-        onError?.(relayErrorMessage(error, 'Failed to notify viewers about the camera transition.'));
+      if (currentStream === stream) {
+        if (pendingStreamSwitch?.stream === stream) await pendingStreamSwitch.promise;
+        return;
       }
+      const previousStream = currentStream;
+      const previousPresentationMode = streamPresentationMode;
+      currentStream = stream;
+      const nextPresentationMode = currentPresentation.mode;
+      const isReplayTransition = streamPresentationMode !== nextPresentationMode;
+      streamPresentationMode = nextPresentationMode;
+      const switching = (async () => {
+        try {
+          await sendRelayMessage(relayChannel, {
+            type: isReplayTransition ? 'host-replay-transition' : 'host-camera-transition',
+            ts: Date.now()
+          });
+        } catch (error) {
+          onError?.(relayErrorMessage(error, 'Failed to notify viewers about the camera transition.'));
+        }
 
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 220));
-      if (isClosed || currentStream !== stream) return;
-      const nextVideoTrack = stream.getVideoTracks()[0] ?? null;
-      const nextAudioTrack = stream.getAudioTracks()[0] ?? null;
-      const replacements: Promise<void>[] = [];
-      peersByViewerId.forEach((peer) => {
-        peer.getTransceivers().forEach((transceiver) => {
-          const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track.kind;
-          const track = kind === 'video' ? nextVideoTrack : kind === 'audio' ? nextAudioTrack : undefined;
-          if (track === undefined) return;
-          replacements.push(transceiver.sender.replaceTrack(track).catch((error) => {
-            onError?.(relayErrorMessage(
-              error,
-              kind === 'video' ? 'Failed to switch the live video track.' : 'Failed to switch the live audio track.'
-            ));
-            throw error;
-          }));
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 220));
+        if (isClosed || currentStream !== stream) return;
+        const nextVideoTrack = stream.getVideoTracks()[0] ?? null;
+        const nextAudioTrack = stream.getAudioTracks()[0] ?? null;
+        const replacements: Promise<void>[] = [];
+        peersByViewerId.forEach((peer) => {
+          peer.getTransceivers().forEach((transceiver) => {
+            const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track.kind;
+            const track = kind === 'video' ? nextVideoTrack : kind === 'audio' ? nextAudioTrack : undefined;
+            if (track === undefined) return;
+            replacements.push(transceiver.sender.replaceTrack(track).catch((error) => {
+              onError?.(relayErrorMessage(
+                error,
+                kind === 'video' ? 'Failed to switch the live video track.' : 'Failed to switch the live audio track.'
+              ));
+              throw error;
+            }));
+          });
         });
-      });
-      await Promise.all(replacements);
+        await Promise.all(replacements);
+      })();
+      pendingStreamSwitch = { stream, promise: switching };
+      try {
+        await switching;
+      } catch (error) {
+        if (currentStream === stream) {
+          currentStream = previousStream;
+          streamPresentationMode = previousPresentationMode;
+        }
+        throw error;
+      } finally {
+        if (pendingStreamSwitch?.promise === switching) pendingStreamSwitch = null;
+      }
     },
     updatePresentation: async (presentation: ReplayPresentationState) => {
       currentPresentation = presentation;
+      if (!hasInitialPresentation) {
+        streamPresentationMode = presentation.mode;
+        hasInitialPresentation = true;
+      }
       await sendRelayMessage(relayChannel, {
         type: 'host-presentation-state',
         payload: presentation,
@@ -382,7 +413,8 @@ export async function createViewerChannelRelay(
   onCameraTransition?: () => void,
   onDiagnostic?: (message: string) => void,
   onPresentation?: (presentation: ReplayPresentationState) => void,
-  relaySessionId?: string
+  relaySessionId?: string,
+  onReplayTransition?: () => void
 ): Promise<ViewerChannelRelay> {
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId, relaySessionId));
   const viewerId = randomRelayId();
@@ -482,8 +514,13 @@ export async function createViewerChannelRelay(
       return;
     }
 
+    if (message.type === 'host-replay-transition') {
+      if (!isClosed) onReplayTransition?.();
+      return;
+    }
+
     if (message.type === 'host-presentation-state' && message.payload) {
-      if (isReplayPresentationState(message.payload)) {
+      if ((!message.viewerId || message.viewerId === viewerId) && isReplayPresentationState(message.payload)) {
         const presentation = message.payload;
         onPresentation?.(presentation);
       }

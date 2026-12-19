@@ -1,0 +1,45 @@
+.replay-stinger {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.replay-stinger__sweep {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #08090b;
+  visibility: hidden;
+}
+
+.replay-stinger__sweep img {
+  display: block;
+  width: 92%;
+  max-height: 85%;
+  object-fit: contain;
+}
+
+.replay-stinger__sweep--active {
+  visibility: visible;
+  animation: replay-stinger-sweep 940ms linear both;
+}
+
+@keyframes replay-stinger-sweep {
+  0% { transform: translateX(100%); }
+  23.404%, 76.596% { transform: translateX(0); }
+  100% { transform: translateX(-100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .replay-stinger__sweep--active {
+    animation-name: replay-stinger-reduced;
+  }
+
+  @keyframes replay-stinger-reduced {
+    0%, 100% { opacity: 0; }
+    23.404%, 76.596% { opacity: 1; }
+  }
+}

@@ -458,6 +458,10 @@
   color: rgba(255, 255, 255, 0.9);
 }
 
+.live-pill--replay {
+  background: #a76412;
+}
+
 .player-overlay--compact {
   position: absolute;
   left: 18px;
@@ -562,6 +566,10 @@
 
 .player-live-label.is-live i {
   background: #ff2638;
+}
+
+.player-live-label.is-replay i {
+  background: #ffb745;
 }
 
 .viewer-info {

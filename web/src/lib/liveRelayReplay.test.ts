@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ channel: vi.fn(), ice: vi.fn() }));
+vi.mock('@/lib/supabase', () => ({ isSupabaseConfigured: true, supabase: { channel: mocks.channel } }));
+vi.mock('@/lib/turnIce', () => ({ getTemporaryIceConfiguration: mocks.ice }));
+vi.mock('@/lib/broadcastDirectory', () => ({
+  getTdtvBroadcastByChannelId: vi.fn(),
+  subscribeToTdtvBroadcastDirectory: vi.fn()
+}));
+import { createViewerChannelRelay } from './liveRelay';
+import { initialStingerState, replayStingerReducer } from '@/components/ReplayStinger';
+
+describe('viewer replay presentation signaling', () => {
+  let receiver: (message: { payload: unknown }) => void;
+  const channel = {
+    subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
+    on: (_type: string, _filter: unknown, callback: typeof receiver) => { receiver = callback; return channel; },
+    send: vi.fn().mockResolvedValue('ok'),
+    unsubscribe: vi.fn().mockResolvedValue('ok')
+  };
+  beforeEach(() => {
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('RTCPeerConnection', class { close = vi.fn(); });
+    mocks.channel.mockReturnValue(channel);
+    mocks.ice.mockResolvedValue({ iceServers: [] });
+    channel.send.mockClear();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('handles replay, targeted snapshots, return to live and host stop', async () => {
+    const onPresentation = vi.fn();
+    const onStream = vi.fn();
+    const relay = await createViewerChannelRelay('table', onStream, undefined, undefined, undefined, onPresentation, 'session');
+    const viewerId = channel.send.mock.calls[0][0].payload.viewerId as string;
+    const replay = { mode: 'REPLAY', speed: 0.5, metadata: null };
+    receiver({ payload: { type: 'host-presentation-state', viewerId: 'another-viewer', payload: replay } });
+    expect(onPresentation).not.toHaveBeenCalled();
+    receiver({ payload: { type: 'host-presentation-state', viewerId, payload: replay } });
+    receiver({ payload: { type: 'host-presentation-state', payload: { mode: 'LIVE', speed: 1, metadata: null } } });
+    receiver({ payload: { type: 'host-presentation-state', payload: replay } });
+    receiver({ payload: { type: 'host-presentation-state', payload: { mode: 'REPLAY', speed: 3, metadata: null } } });
+    receiver({ payload: { type: 'host-stop' } });
+    expect(onPresentation.mock.calls.map(([state]) => state.mode)).toEqual(['REPLAY', 'LIVE', 'REPLAY', 'LIVE']);
+    expect(onStream).toHaveBeenCalledWith(null);
+    await relay.stop();
+  });
+
+  it('starts the stinger only on relay switch messages, not presentation snapshots or heartbeats', async () => {
+    let stinger = initialStingerState;
+    const relay = await createViewerChannelRelay(
+      'table',
+      (stream) => { if (!stream) stinger = replayStingerReducer(stinger, { type: 'reset' }); },
+      undefined, undefined, undefined, undefined, undefined,
+      () => { stinger = replayStingerReducer(stinger, { type: 'start' }); }
+    );
+    const send = (mode: 'LIVE' | 'REPLAY') => receiver({
+      payload: { type: 'host-presentation-state', payload: { mode, speed: 1, metadata: null } }
+    });
+    send('LIVE');
+    expect(stinger.active).toBe(false);
+    send('REPLAY');
+    send('REPLAY');
+    expect(stinger.active).toBe(false);
+    receiver({ payload: { type: 'host-replay-transition' } });
+    expect(stinger.active).toBe(true);
+    expect(stinger.sequence).toBe(1);
+    send('LIVE');
+    receiver({ payload: { type: 'host-replay-transition' } });
+    expect(stinger.sequence).toBe(2);
+    receiver({ payload: { type: 'host-stop' } });
+    expect(stinger.active).toBe(false);
+    await relay.stop();
+  });
+});
