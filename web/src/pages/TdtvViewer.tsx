@@ -13,6 +13,8 @@ import {
 import { createViewerChannelRelay, type ReplayPresentationState, type ViewerChannelRelay } from '@/lib/liveRelay';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
+import TdBroadcastLogos from '@/components/TdBroadcastLogos';
+import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
 import TdtvChat from '@/components/TdtvChat';
 import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
@@ -130,6 +132,10 @@ export default function TdtvViewer() {
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id, isPublicTdtvSite);
+  const tdLogos = useTdBroadcastLogos(
+    isLobbyChannel ? undefined : activePublication?.broadcastId,
+    isLobbyChannel ? undefined : activePublication?.tournamentId
+  );
   const activeTournament = tournaments.find((tournament) =>
     tournament.id === (activePublication?.tournamentId ?? activeChannel.id)
   ) ?? null;
@@ -460,7 +466,7 @@ export default function TdtvViewer() {
 
       <div className="viewer-layout">
         <main className="viewer-main">
-          <section className="viewer-player" ref={playerRef}>
+          <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''}`} ref={playerRef}>
             <ReplayStinger state={stingerState} onFinish={finishStinger} />
             {shouldAttemptLiveVideo ? (
               <video
@@ -486,6 +492,7 @@ export default function TdtvViewer() {
               />
             ) : null}
             <BroadcastPlatformLogos />
+            <TdBroadcastLogos logos={tdLogos} />
             <div className="player-head">
               <TdtvPlaybackPill isLobbyChannel={isLobbyChannel} isVideoReady={isVideoReady} isReplay={isReplay} />
               <button type="button" className="fullscreen-btn" onClick={toggleFullscreen} aria-label="Toggle fullscreen">

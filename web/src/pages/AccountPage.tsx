@@ -23,6 +23,7 @@ import {
 } from '@/lib/channel';
 import { loadBillingPricing, openBilling, reconcileBilling, type BillingPricing } from '@/lib/billing';
 import PlanComparison from '@/components/PlanComparison';
+import TdLogoManager from '@/components/TdLogoManager';
 import { trackConversion, type ConversionFeature, type ConversionPage } from '@/lib/conversionAnalytics';
 import './AccountPage.css';
 
@@ -296,6 +297,11 @@ export default function AccountPage() {
               {savingProfile ? 'Saving...' : 'Save Profile'}
             </button>
           </div>
+        )}
+
+        {currentSection === 'profile' && user.id !== 'guest-user' &&
+          (user.role === 'TD' || user.role === 'VENUE_ADMIN' || isPlatformAdmin) && (
+          <TdLogoManager ownerId={user.id} />
         )}
 
         {currentSection === 'billing' && (

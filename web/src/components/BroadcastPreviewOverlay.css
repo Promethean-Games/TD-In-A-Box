@@ -68,3 +68,7 @@
   background: transparent;
   box-shadow: none;
 }
+
+.broadcast-preview-overlay--with-td-logo {
+  max-width: 77%;
+}

@@ -19,6 +19,8 @@ import {
 } from '@/lib/liveRelay';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
+import TdBroadcastLogos from '@/components/TdBroadcastLogos';
+import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
 import './BroadcastView.css';
 
 type FullscreenDoc = Document & {
@@ -68,6 +70,7 @@ export default function BroadcastView() {
   });
   const [runtimeConfig] = useState<BroadcastRuntimeConfig>(() => getBroadcastRuntimeConfig());
   const activePublication = getBroadcastPublicationByChannelId(channel?.id);
+  const tdLogos = useTdBroadcastLogos(activePublication?.broadcastId, activePublication?.tournamentId);
   const publishedStream = getPublishedBroadcastLiveStream(channel?.id);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
   const effectiveStream = relayStream ?? publishedStream;
@@ -313,7 +316,7 @@ export default function BroadcastView() {
         </header>
 
         <section className="broadcast-player">
-          <div className="player-surface" ref={playerRef}>
+          <div className={`player-surface ${tdLogos?.bottom_right_path ? 'player-surface--td-bottom-logo' : ''}`} ref={playerRef}>
             <ReplayStinger state={stingerState} onFinish={finishStinger} />
             {shouldAttemptLiveVideo ? (
               <video
@@ -329,6 +332,7 @@ export default function BroadcastView() {
                 onError={() => setIsVideoReady(false)}
               />
             ) : null}
+            <TdBroadcastLogos logos={tdLogos} />
             <div className="player-topbar">
               <div className="stream-meta">
                 <span className={`player-live ${statusClass}`} aria-live="polite">

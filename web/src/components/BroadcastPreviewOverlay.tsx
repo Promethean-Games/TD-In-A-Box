@@ -1,18 +1,21 @@
 import type { BroadcastOverlayFrame } from '@/lib/broadcast';
 import BroadcastLowerThird from './BroadcastLowerThird';
 import BroadcastPlatformLogos from './BroadcastPlatformLogos';
+import TdBroadcastLogos from './TdBroadcastLogos';
+import type { TdBroadcastLogos as TdLogos } from '@/lib/tdBroadcastLogos';
 import './BroadcastPreviewOverlay.css';
 
-export default function BroadcastPreviewOverlay({ frame }: { frame: BroadcastOverlayFrame | null }) {
+export default function BroadcastPreviewOverlay({ frame, tdLogos = null }: { frame: BroadcastOverlayFrame | null; tdLogos?: TdLogos | null }) {
   return (
     <>
       <BroadcastPlatformLogos />
+      <TdBroadcastLogos logos={tdLogos} />
       {frame?.kind === 'RACE' ? (
-        <div className="broadcast-preview-overlay broadcast-preview-overlay--lower-third" aria-live="polite">
+        <div className={`broadcast-preview-overlay broadcast-preview-overlay--lower-third ${tdLogos?.bottom_right_path ? 'broadcast-preview-overlay--with-td-logo' : ''}`} aria-live="polite">
           <BroadcastLowerThird frame={frame} />
         </div>
       ) : frame ? (
-        <div className="broadcast-preview-overlay" aria-live="polite">
+        <div className={`broadcast-preview-overlay ${tdLogos?.bottom_right_path ? 'broadcast-preview-overlay--with-td-logo' : ''}`} aria-live="polite">
           {frame.logoDataUrl ? (
             <div className="broadcast-preview-overlay__logo">
               <img src={frame.logoDataUrl} alt={`${frame.title} logo`} />

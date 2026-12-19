@@ -1,0 +1,26 @@
+.td-broadcast-logos {
+  position: absolute;
+  inset: 3%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.td-broadcast-logo {
+  position: absolute;
+  width: 13%;
+  max-height: 12%;
+  object-fit: contain;
+}
+
+.td-broadcast-logo--top {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  object-position: top;
+}
+
+.td-broadcast-logo--bottom {
+  right: 0;
+  bottom: 0;
+  object-position: bottom right;
+}

@@ -35,7 +35,10 @@ describe('remote camera preview synchronization', () => {
     } as unknown as RTCDataChannel;
     const send = createPreviewStateSender(channel);
     const first = state({ frame: { ...state().frame!, logoDataUrl: `data:image/png;base64,${'a'.repeat(25000)}` } });
-    const second = state({ frame: null, aspectRatio: 16 / 10, isSelected: false });
+    const second = state({
+      frame: null, aspectRatio: 16 / 10, isSelected: false,
+      tdLogos: { top_center_path: 'director/top.png', bottom_right_path: null }
+    });
 
     send(first);
     send(first);

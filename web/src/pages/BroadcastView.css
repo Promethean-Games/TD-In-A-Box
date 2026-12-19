@@ -244,6 +244,11 @@
   z-index: 2;
 }
 
+.player-surface--td-bottom-logo .player-scorebar,
+.player-surface--td-bottom-logo .player-id-bar {
+  margin-right: 17%;
+}
+
 .player-surface:fullscreen,
 .player-surface:-webkit-full-screen {
   border-radius: 0;

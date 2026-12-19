@@ -1168,7 +1168,7 @@ export default function CameraSender() {
                           '--broadcast-viewport-unit': `${broadcastPreview.viewportWidth / 100}px`
                         } as CSSProperties}
                       >
-                        <BroadcastPreviewOverlay frame={broadcastPreview.frame} />
+                        <BroadcastPreviewOverlay frame={broadcastPreview.frame} tdLogos={broadcastPreview.tdLogos} />
                       </div>
                     ) : (
                       <BroadcastPreviewOverlay frame={null} />

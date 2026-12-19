@@ -514,6 +514,11 @@
   background: linear-gradient(0deg, rgba(0, 8, 5, 0.76), transparent);
 }
 
+.viewer-player--td-bottom-logo .player-controls,
+.viewer-player--td-bottom-logo .player-overlay--compact {
+  right: 18%;
+}
+
 .player-control-button {
   display: grid;
   place-items: center;

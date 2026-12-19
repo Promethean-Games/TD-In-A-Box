@@ -1,0 +1,14 @@
+.td-logo-manager {
+  padding: 18px;
+  border: 1px solid #d0d5dd;
+  border-radius: 12px;
+}
+
+.td-logo-manager h3 { margin: 0 0 8px; }
+.td-logo-manager p { margin: 0 0 12px; }
+.td-logo-manager__error { color: #b42318; }
+.td-logo-manager__placements { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0; }
+.td-logo-manager__placement { display: grid; align-content: start; gap: 8px; flex: 1 1 210px; min-width: 0; }
+.td-logo-manager__placement img { width: 120px; height: 60px; object-fit: contain; background: #e8ebef; }
+.td-logo-manager__placement input { display: block; max-width: 100%; }
+.td-logo-manager__placement button { justify-self: start; }

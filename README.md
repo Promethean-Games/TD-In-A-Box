@@ -92,6 +92,16 @@ registrations globally to 30 attempts per minute; monitor and adjust this limit
 for expected traffic and abuse. TD accounts continue to use their existing
 registration and confirmation flow.
 
+TD broadcast logo placements require the migrations through
+`20261219170000_td_broadcast_logos.sql` and updated director and TDTV builds.
+Directors can set default top-center and lower-right logos in Account settings,
+then manage each tournament's copies in its Broadcast tab. Defaults are copied
+when the tournament's broadcast settings are first opened; later changes to
+defaults do not replace tournament-specific logos. Logos are public broadcast
+assets, limited to PNG or WebP images of at most 1 MB and 2048 × 2048 pixels.
+Removing a logo from a placement does not delete its public file because other
+tournaments may still use it. Viewer updates can take up to 15 seconds.
+
 The bootstrap does not alter `application_reports`, existing Auth credentials,
 or other user accounts' Auth metadata.
 

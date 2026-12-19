@@ -1,4 +1,5 @@
 import type { BroadcastOverlayFrame } from '@/lib/broadcast';
+import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
 
 export const REMOTE_PREVIEW_CHANNEL = 'broadcast-preview';
 
@@ -7,6 +8,7 @@ export interface RemoteCameraPreviewState {
   stageWidth: number;
   viewportWidth: number;
   frame: BroadcastOverlayFrame | null;
+  tdLogos?: TdBroadcastLogos | null;
   isSelected: boolean;
   available: boolean;
 }
@@ -61,6 +63,13 @@ function isPreviewState(value: unknown): value is RemoteCameraPreviewState {
       typeof state.viewportWidth !== 'number' || !Number.isFinite(state.viewportWidth) ||
       state.viewportWidth <= 0 || state.viewportWidth > 10000 ||
       typeof state.isSelected !== 'boolean' || typeof state.available !== 'boolean') return false;
+  if (state.tdLogos !== undefined && state.tdLogos !== null) {
+    if (typeof state.tdLogos !== 'object') return false;
+    const logos = state.tdLogos as Record<string, unknown>;
+    if (![logos.top_center_path, logos.bottom_right_path].every(
+      (path) => path === null || (typeof path === 'string' && path.length <= 100)
+    )) return false;
+  }
   if (state.frame === null) return true;
   if (!state.frame || typeof state.frame !== 'object') return false;
   const frame = state.frame as Record<string, unknown>;

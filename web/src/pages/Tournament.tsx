@@ -103,6 +103,8 @@ import {
 } from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
+import TdLogoManager from '@/components/TdLogoManager';
+import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
 import { getBroadcastMatchPlayers, getBroadcastTableMatch } from '@/lib/broadcastMatch';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
 import {
@@ -251,6 +253,7 @@ export default function Tournament() {
   const [isPayoutOverrideOpen, setIsPayoutOverrideOpen] = useState(false);
   const [isBracketExpanded, setIsBracketExpanded] = useState(false);
   const [broadcastConfig, setBroadcastConfig] = useState<BroadcastRuntimeConfig>(() => getBroadcastRuntimeConfig());
+  const [tdLogos, setTdLogos] = useState<TdBroadcastLogos | null>(null);
   const [cameraSourceId, setCameraSourceId] = useState('');
   const [cameraInputMode, setCameraInputMode] = useState<CameraInputMode>('QR');
   const [cameraConnectionState, setCameraConnectionState] = useState<'DISCONNECTED' | 'CONNECTED'>('DISCONNECTED');
@@ -1257,10 +1260,11 @@ export default function Tournament() {
       stageWidth: previewStageWidth,
       viewportWidth: previewViewportWidth,
       frame: workflowTab === 'BROADCAST' && previewVideoActive ? activePreviewOverlay : null,
+      tdLogos: workflowTab === 'BROADCAST' ? tdLogos : null,
       isSelected: selectedCameraSource?.id === session.cameraId,
       available: workflowTab === 'BROADCAST'
     }));
-  }, [activePreviewOverlay, phoneCameraSessions, previewAspectRatio, previewStageWidth, previewVideoActive, previewViewportWidth, selectedCameraSource?.id, workflowTab]);
+  }, [activePreviewOverlay, phoneCameraSessions, previewAspectRatio, previewStageWidth, previewVideoActive, previewViewportWidth, selectedCameraSource?.id, tdLogos, workflowTab]);
 
   useEffect(() => () => {
     getRemotePhoneCameraSessions().forEach((session) => session.setPreviewState({
@@ -3843,7 +3847,7 @@ export default function Tournament() {
                           </span>
                         </div>
                       ) : null}
-                      <BroadcastPreviewOverlay frame={previewVideoActive ? activePreviewOverlay : null} />
+                      <BroadcastPreviewOverlay frame={previewVideoActive ? activePreviewOverlay : null} tdLogos={tdLogos} />
                     </div>
                     <div className="broadcast-preview-meta">
                       <span>
@@ -3859,6 +3863,8 @@ export default function Tournament() {
                       ))}
                     </div>
                   </article>
+
+                  <TdLogoManager key={currentTournament.id} ownerId={currentUser.id} tournamentId={currentTournament.id} onChange={setTdLogos} />
 
                   <div className="broadcast-grid">
                     <article className="broadcast-panel">
