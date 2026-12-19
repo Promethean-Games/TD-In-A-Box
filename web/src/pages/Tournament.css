@@ -764,6 +764,51 @@
   gap: 14px;
 }
 
+.bracket-accordion {
+  display: block;
+}
+
+.bracket-accordion-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.bracket-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.bracket-accordion-summary:focus-visible {
+  outline: 2px solid #74d9ff;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.bracket-accordion-summary > svg {
+  flex: none;
+  transition: transform 150ms ease;
+}
+
+.bracket-accordion[open] > .bracket-accordion-summary > svg {
+  transform: rotate(180deg);
+}
+
+.bracket-accordion-title {
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.bracket-accordion-content {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+}
+
 .bracket-setup-card {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 20px;
@@ -980,6 +1025,11 @@
     radial-gradient(circle at 0% 0%, rgba(255, 77, 89, 0.14), transparent 30%),
     radial-gradient(circle at 100% 100%, rgba(59, 130, 246, 0.14), transparent 32%),
     rgba(8, 12, 18, 0.94);
+}
+
+.bracket-setup-card.bracket-accordion,
+.bracket-stage-card.bracket-accordion {
+  display: block;
 }
 
 .bracket-stage-head {

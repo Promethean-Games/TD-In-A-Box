@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BarChart3,
   Camera,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Coins,
@@ -4548,367 +4549,377 @@ export default function Tournament() {
 
           {workflowTab === 'BRACKET' && (
             <div className="bracket-tab">
-              <section className={`bracket-setup-card ${!canCreateBracket ? 'bracket-setup-card--locked' : ''}`} aria-disabled={!canCreateBracket}>
-                <div className="bracket-setup-head">
+              <section className="bracket-controls bracket-controls--spotlight">
+                <div className="bracket-controls-head">
                   <div>
-                    <div className="bracket-setup-head-line">
-                      <h3>Bracket Setup</h3>
-                      <span className={`bracket-lock-pill ${!canCreateBracket ? 'locked' : 'editable'}`}>
-                        {canCreateBracket ? 'Editable' : 'Locked'}
-                      </span>
-                    </div>
-                    <p>
-                      {canCreateBracket
-                        ? 'Choose how the field should be seeded before the bracket is generated. Manual seeding opens a saved seed board so you can drag players into place.'
-                        : 'Bracket is locked after generation. Seeding and bracket structure are now fixed to keep tournament flow consistent.'}
-                    </p>
+                    <h3>Match Control</h3>
+                    <span>Swipe the full queue or tap any match to inspect how many are ahead.</span>
                   </div>
-                  <div className="bracket-setup-actions">
-                    {seedingMode === 'MANUAL' && canCreateBracket && (
-                      <button type="button" className="secondary-action bracket-setup-btn" onClick={openManualSeedModal}>
-                        Edit Manual Seeds
-                      </button>
-                    )}
-                    {canCreateBracket && (
-                      <button type="button" className="primary-action bracket-setup-btn" onClick={handleCreateBracket} disabled={players.length < 2}>
-                        Create Bracket
-                      </button>
-                    )}
-                  </div>
+                  <span>{focusMatch ? `${carouselMatches.length} match${carouselMatches.length === 1 ? '' : 'es'} remaining` : 'Waiting'}</span>
                 </div>
 
-                {currentTournament.format === 'DOUBLE_ELIMINATION' && (
-                  <div className="bracket-bye-summary" role="status">
-                    <strong>{players.length} Registered Players</strong>
-                    <span>{doubleEliminationBracketSize || '—'}-Player Bracket</span>
-                    <span>{automaticByeCount} Automatic Byes</span>
+                {carouselMatches.length > 0 && (
+                  <div className="match-carousel-shell">
+                    <button
+                      type="button"
+                      className="carousel-nav-btn"
+                      onClick={() => {
+                        const currentIndex = carouselMatches.findIndex((match) => match.id === focusMatch?.id);
+                        const nextIndex = currentIndex <= 0 ? carouselMatches.length - 1 : currentIndex - 1;
+                        const nextMatchId = carouselMatches[nextIndex]?.id ?? null;
+                        if (nextMatchId) setFocusedMatch(nextMatchId);
+                      }}
+                      aria-label="Show previous active match"
+                    >
+                      <ChevronLeft size={20} strokeWidth={2.6} />
+                    </button>
+                    <div
+                      ref={matchCarouselTrackRef}
+                      className="match-carousel-track"
+                      role="list"
+                      aria-label="Remaining match carousel"
+                      onScroll={handleCarouselScroll}
+                      onTouchStart={matchCarouselScrollTracker.markUserInteraction}
+                      onWheel={(event) => {
+                        if (event.deltaX !== 0 || (event.shiftKey && event.deltaY !== 0)) {
+                          matchCarouselScrollTracker.markUserInteraction();
+                        }
+                      }}
+                      onPointerMove={(event) => {
+                        if (event.buttons !== 0) matchCarouselScrollTracker.markUserInteraction();
+                      }}
+                      onKeyDown={(event) => {
+                        if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+                          matchCarouselScrollTracker.markUserInteraction();
+                        }
+                      }}
+                    >
+                      {carouselMatches.map((match, index) => (
+                        <button
+                          key={`live-card-${match.id}`}
+                          type="button"
+                          className={`match-carousel-card ${focusMatch?.id === match.id ? 'active' : ''}`}
+                          onClick={() => setFocusedMatch(match.id)}
+                          ref={(node) => {
+                            matchCarouselCardRefs.current[match.id] = node;
+                          }}
+                        >
+                          <div className="match-carousel-card-head">
+                            <strong>{getDisplayTableForMatch(match.id) ? `Table ${getDisplayTableForMatch(match.id)}` : `Match ${index + 1}`}</strong>
+                            <div className="match-carousel-head-pills">
+                              {isBroadcastLiveTable(match.id) ? <span className="tdtv-live-pill">TDTV</span> : null}
+                              <span className={`match-carousel-state match-carousel-state--${getCarouselMatchStatusTone(getCarouselMatchStatusLabel(match.id, match.state))}`}>
+                                {getCarouselMatchStatusLabel(match.id, match.state)}
+                              </span>
+                            </div>
+                          </div>
+                          <small>Round {match.round} • Match {match.slot + 1}</small>
+                          {getDisplayEntrants(match).map((entrant, entrantIndex) => (
+                            <span
+                              key={`live-${entrant.key}`}
+                              className={`match-carousel-player ${
+                                actionableMatchIds.has(match.id)
+                                  ? `match-carousel-player--${entrantIndex === 0 ? 'red' : 'blue'}`
+                                  : `match-carousel-player--queued-${entrantIndex === 0 ? 'dark' : 'light'}`
+                              }`}
+                            >
+                              <span>{entrant.label}</span>
+                              {entrant.isBye && <span className="bye-pill">BYE</span>}
+                            </span>
+                          ))}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="carousel-nav-btn"
+                      onClick={() => {
+                        const currentIndex = carouselMatches.findIndex((match) => match.id === focusMatch?.id);
+                        const nextIndex = currentIndex >= carouselMatches.length - 1 ? 0 : currentIndex + 1;
+                        const nextMatchId = carouselMatches[nextIndex]?.id ?? null;
+                        if (nextMatchId) setFocusedMatch(nextMatchId);
+                      }}
+                      aria-label="Show next active match"
+                    >
+                      <ChevronRight size={20} strokeWidth={2.6} />
+                    </button>
                   </div>
                 )}
 
-                <div className="bracket-setup-stack">
-                  <label className="control-group bracket-seeding-control">
-                    <span>Seed type</span>
-                    <select
-                      value={seedingMode}
-                      onChange={(event) => handleSeedingModeChange(event.target.value as TournamentSeedMode)}
-                      disabled={!canCreateBracket}
-                    >
-                      {SEEDING_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <small>
-                      {seedingMode === 'MANUAL'
-                        ? 'Manual seeding uses the saved order from your seed board.'
-                        : 'This seed type will be applied when the bracket is generated.'}
-                    </small>
-                  </label>
-                  <div className="bracket-seeding-preview">
-                    <div className="bracket-seeding-preview-head">
-                      <strong>Seed preview</strong>
-                      <span>{seedingPreviewIds.length} players</span>
-                    </div>
-                    {seedingPreviewIds.length === 0 ? (
-                      <p className="bracket-empty-copy">Add at least two players to build a seeded bracket.</p>
-                    ) : (
-                      <div className="bracket-seeding-list">
-                        {seedingPreviewIds.map((playerId, index) => {
-                          const player = players.find((entry) => entry.id === playerId);
-                          if (!player) return null;
-                          return (
-                            <div key={`seed-preview-${player.id}`} className="bracket-seeding-row">
-                              <span className="seed-index">#{index + 1}</span>
-                              <strong>{player.displayName}</strong>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              <div className="bracket-command-grid">
-                <section className="bracket-stage-card">
-                  <div className="bracket-stage-head">
-                    <div>
-                      <h3>Tournament Bracket</h3>
-                      <p>
-                        {currentTournament.bracketGenerated
-                          ? currentTournament.status === 'ACTIVE'
-                            ? 'Tournament is active. Swipe through the queue and score only the matches that are on table.'
-                            : 'Bracket is built. Review the draw, then start the tournament when players are ready.'
-                          : 'Select a seed type above, then generate the bracket from that saved order.'}
-                      </p>
-                    </div>
-                    <div className="bracket-stage-actions">
-                      <span className="bracket-stage-pill bracket-stage-pill--active">
-                        <Trophy size={14} strokeWidth={2.2} />
-                        Main Bracket
-                      </span>
-                      <button type="button" className="bracket-stage-pill" onClick={() => setIsBracketExpanded(true)}>
-                        <Expand size={14} strokeWidth={2.2} />
-                        Full Screen
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="bracket-hero-wrap">
-                    <button type="button" className="bracket-hero" onClick={() => setIsBracketExpanded(true)}>
-                      <div className="bracket-board bracket-board--mini">
-                        {bracketRounds.length === 0 ? (
-                          <div className="bracket-empty">Generate and start tournament to view bracket flow.</div>
-                        ) : (
-                          bracketRounds.map((round) => (
-                            <div key={`round-mini-${round.stage}-${round.round}`} className="bracket-round">
-                              <h4>{bracketGroupTitle(round.stage, round.round)}</h4>
-                              {round.matches.map((match) => (
-                                <div key={match.id} className="bracket-match-card">
-                                  {match.state === 'BYE' && match.entrants.length === 0 && (
-                                    <span className="bracket-empty-position">BYE · Empty position</span>
-                                  )}
-                                  {(match.entrants || []).slice(0, 2).map((entrantId, entrantIndex) => {
-                                    const isWinner = match.winnerId === entrantId;
-                                    const showByePill = entrantHasBye(match.id, entrantId);
-                                    return (
-                                      <span
-                                        key={`${match.id}-${entrantId}`}
-                                        className={`bracket-entrant bracket-entrant--${entrantIndex === 0 ? 'red' : 'blue'} ${isWinner ? 'winner' : ''}`}
-                                      >
-                                        <span>{getPlayerName(entrantId)}</span>
-                                        {showByePill && <span className="bye-pill">BYE</span>}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              ))}
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </button>
-                  </div>
-                </section>
-
-                <section className="bracket-controls bracket-controls--spotlight">
-                  <div className="bracket-controls-head">
-                    <div>
-                      <h3>Match Control</h3>
-                      <span>Swipe the full queue or tap any match to inspect how many are ahead.</span>
-                    </div>
-                    <span>{focusMatch ? `${carouselMatches.length} match${carouselMatches.length === 1 ? '' : 'es'} remaining` : 'Waiting'}</span>
-                  </div>
-
-                  {carouselMatches.length > 0 && (
-                    <div className="match-carousel-shell">
+                {carouselMatches.length > 1 && (
+                  <div className="match-carousel-dots" role="tablist" aria-label="Match carousel pagination">
+                    {carouselMatches.map((match, index) => (
                       <button
+                        key={`match-dot-${match.id}`}
                         type="button"
-                        className="carousel-nav-btn"
-                        onClick={() => {
-                          const currentIndex = carouselMatches.findIndex((match) => match.id === focusMatch?.id);
-                          const nextIndex = currentIndex <= 0 ? carouselMatches.length - 1 : currentIndex - 1;
-                          const nextMatchId = carouselMatches[nextIndex]?.id ?? null;
-                          if (nextMatchId) setFocusedMatch(nextMatchId);
-                        }}
-                        aria-label="Show previous active match"
-                      >
-                        <ChevronLeft size={20} strokeWidth={2.6} />
-                      </button>
-                      <div
-                        ref={matchCarouselTrackRef}
-                        className="match-carousel-track"
-                        role="list"
-                        aria-label="Remaining match carousel"
-                        onScroll={handleCarouselScroll}
-                        onTouchStart={matchCarouselScrollTracker.markUserInteraction}
-                        onWheel={(event) => {
-                          if (event.deltaX !== 0 || (event.shiftKey && event.deltaY !== 0)) {
-                            matchCarouselScrollTracker.markUserInteraction();
-                          }
-                        }}
-                        onPointerMove={(event) => {
-                          if (event.buttons !== 0) matchCarouselScrollTracker.markUserInteraction();
-                        }}
-                        onKeyDown={(event) => {
-                          if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
-                            matchCarouselScrollTracker.markUserInteraction();
-                          }
-                        }}
-                      >
-                        {carouselMatches.map((match, index) => (
+                        className={`match-carousel-dot ${focusMatch?.id === match.id ? 'active' : ''}`}
+                        aria-label={`Focus ${getDisplayTableForMatch(match.id) ? `table ${getDisplayTableForMatch(match.id)}` : `match ${index + 1}`}`}
+                        aria-pressed={focusMatch?.id === match.id}
+                        onClick={() => setFocusedMatch(match.id)}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {focusMatch ? (
+                  <>
+                    <div className="match-control-hero">
+                      <div className="match-control-hero-copy">
+                        <div className="match-control-kicker-row">
+                          <strong>{getDisplayTableForMatch(focusMatch.id) ? `Table ${getDisplayTableForMatch(focusMatch.id)}` : `Match ${focusMatch.slot + 1}`}</strong>
+                          <span className={`bracket-live-pill ${focusMatchIsActionable ? 'active' : ''}`}>
+                            <Play size={13} strokeWidth={2.4} />
+                            {getCarouselMatchStatusLabel(focusMatch.id, focusMatch.state)}
+                          </span>
+                          {isBroadcastLiveTable(focusMatch.id) ? <span className="tdtv-live-pill">TDTV</span> : null}
+                        </div>
+                        <span className="match-control-round-copy">Round {focusMatch.round} • Match {focusMatch.slot + 1}</span>
+                      </div>
+                      <div className="match-race-pill">
+                        <Info size={15} strokeWidth={2.2} />
+                        <span>{getFocusedRaceLabel()}</span>
+                      </div>
+                    </div>
+                    <div className="match-score-stage">
+                      {focusEntrants[0] ? (
+                        <div className={`match-player-card ${
+                          focusMatchIsActionable
+                            ? 'match-player-card--red'
+                            : focusEntrants[0].isBye
+                              ? 'match-player-card--bye'
+                              : 'match-player-card--queued'
+                        }`}>
+                          <span className="match-player-label">Player A</span>
+                          <strong>{focusEntrants[0].label}</strong>
+                          <span className="match-player-stat">
+                            {focusEntrants[0].playerId ? (players.find((entry) => entry.id === focusEntrants[0].playerId)?.wins ?? 0) : 0} tournament wins
+                          </span>
+                          {focusEntrants[0].isBye && <span className="bye-pill bye-pill--inline">BYE</span>}
+                        </div>
+                      ) : null}
+                      <div className="match-score-versus" aria-hidden="true">VS</div>
+                      {focusEntrants[1] ? (
+                        <div className={`match-player-card ${
+                          focusEntrants[1].isBye
+                            ? 'match-player-card--bye'
+                            : focusMatchIsActionable
+                              ? 'match-player-card--blue'
+                              : 'match-player-card--queued'
+                        }`}>
+                          <span className="match-player-label">Player B</span>
+                          <strong>{focusEntrants[1].label}</strong>
+                          <span className="match-player-stat">
+                            {focusEntrants[1].playerId ? (players.find((entry) => entry.id === focusEntrants[1].playerId)?.wins ?? 0) : 0} tournament wins
+                          </span>
+                          {focusEntrants[1].isBye && <span className="bye-pill bye-pill--inline">BYE</span>}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="match-race-note">
+                      <Info size={16} strokeWidth={2.2} />
+                      <span>
+                        {currentTournament.format === 'MODIFIED_ELIMINATION'
+                          ? focusedRacePlan.shifted && focusedRacePlan.shiftStartRound
+                            ? `Late-bracket race plan active from round ${focusedRacePlan.shiftStartRound}: winners ${focusedRacePlan.winnersRaceTo}, losers ${focusedRacePlan.losersRaceTo}.`
+                            : currentTournament.raceShiftStartRound
+                              ? `Early-bracket race plan active. Winners ${focusedRacePlan.winnersRaceTo}, losers ${focusedRacePlan.losersRaceTo}; shifts on round ${currentTournament.raceShiftStartRound} to ${currentTournament.winnersRaceToAfterShift}/${currentTournament.losersRaceToAfterShift}.`
+                              : `Modified elimination is active. Winners-side matches race to ${focusedRacePlan.winnersRaceTo}; losers-side matches race to ${focusedRacePlan.losersRaceTo}.`
+                          : 'Tap the winner below to advance the bracket. This control is optimized for fast table-side operation.'}
+                      </span>
+                    </div>
+                    {focusMatchIsActionable ? (
+                      <div className="winner-pick-grid">
+                        {(focusMatch.state === 'BYE' && focusByeEntrant ? [focusByeEntrant] : focusEntrants.filter((entrant) => !entrant.isBye && entrant.playerId)).map((entrant, index) => (
                           <button
-                            key={`live-card-${match.id}`}
+                            key={`${focusMatch.id}-focus-${entrant.key}`}
                             type="button"
-                            className={`match-carousel-card ${focusMatch?.id === match.id ? 'active' : ''}`}
-                            onClick={() => setFocusedMatch(match.id)}
-                            ref={(node) => {
-                              matchCarouselCardRefs.current[match.id] = node;
-                            }}
+                            className={`winner-pick-btn winner-pick-btn--${index === 0 ? 'red' : 'blue'}`}
+                            onClick={() => handleCompleteMatch(focusMatch.id, entrant.playerId as string)}
+                            disabled={currentTournament.status !== 'ACTIVE'}
                           >
-                            <div className="match-carousel-card-head">
-                              <strong>{getDisplayTableForMatch(match.id) ? `Table ${getDisplayTableForMatch(match.id)}` : `Match ${index + 1}`}</strong>
-                              <div className="match-carousel-head-pills">
-                                {isBroadcastLiveTable(match.id) ? <span className="tdtv-live-pill">TDTV</span> : null}
-                                <span className={`match-carousel-state match-carousel-state--${getCarouselMatchStatusTone(getCarouselMatchStatusLabel(match.id, match.state))}`}>
-                                  {getCarouselMatchStatusLabel(match.id, match.state)}
-                                </span>
-                              </div>
-                            </div>
-                            <small>Round {match.round} • Match {match.slot + 1}</small>
-                            {getDisplayEntrants(match).map((entrant, entrantIndex) => (
-                              <span
-                                key={`live-${entrant.key}`}
-                                className={`match-carousel-player ${
-                                  actionableMatchIds.has(match.id)
-                                    ? `match-carousel-player--${entrantIndex === 0 ? 'red' : 'blue'}`
-                                    : `match-carousel-player--queued-${entrantIndex === 0 ? 'dark' : 'light'}`
-                                }`}
-                              >
-                                <span>{entrant.label}</span>
-                                {entrant.isBye && <span className="bye-pill">BYE</span>}
-                              </span>
-                            ))}
+                            <Trophy size={18} strokeWidth={2.2} />
+                            <span className="winner-pick-copy">
+                              <span className="winner-pick-name">{focusMatch.state === 'BYE' ? `Advance ${entrant.label}` : `Mark ${entrant.label} as Winner`}</span>
+                              <span className="winner-pick-sub">{focusMatch.state === 'BYE' ? 'Tap to advance the bracket' : 'Tap once to post result'}</span>
+                            </span>
                           </button>
                         ))}
                       </div>
-                      <button
-                        type="button"
-                        className="carousel-nav-btn"
-                        onClick={() => {
-                          const currentIndex = carouselMatches.findIndex((match) => match.id === focusMatch?.id);
-                          const nextIndex = currentIndex >= carouselMatches.length - 1 ? 0 : currentIndex + 1;
-                          const nextMatchId = carouselMatches[nextIndex]?.id ?? null;
-                          if (nextMatchId) setFocusedMatch(nextMatchId);
-                        }}
-                        aria-label="Show next active match"
-                      >
-                        <ChevronRight size={20} strokeWidth={2.6} />
-                      </button>
-                    </div>
-                  )}
-
-                  {carouselMatches.length > 1 && (
-                    <div className="match-carousel-dots" role="tablist" aria-label="Match carousel pagination">
-                      {carouselMatches.map((match, index) => (
-                        <button
-                          key={`match-dot-${match.id}`}
-                          type="button"
-                          className={`match-carousel-dot ${focusMatch?.id === match.id ? 'active' : ''}`}
-                          aria-label={`Focus ${getDisplayTableForMatch(match.id) ? `table ${getDisplayTableForMatch(match.id)}` : `match ${index + 1}`}`}
-                          aria-pressed={focusMatch?.id === match.id}
-                          onClick={() => setFocusedMatch(match.id)}
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                  {focusMatch ? (
-                    <>
-                      <div className="match-control-hero">
-                        <div className="match-control-hero-copy">
-                          <div className="match-control-kicker-row">
-                            <strong>{getDisplayTableForMatch(focusMatch.id) ? `Table ${getDisplayTableForMatch(focusMatch.id)}` : `Match ${focusMatch.slot + 1}`}</strong>
-                            <span className={`bracket-live-pill ${focusMatchIsActionable ? 'active' : ''}`}>
-                              <Play size={13} strokeWidth={2.4} />
-                              {getCarouselMatchStatusLabel(focusMatch.id, focusMatch.state)}
-                            </span>
-                            {isBroadcastLiveTable(focusMatch.id) ? <span className="tdtv-live-pill">TDTV</span> : null}
-                          </div>
-                          <span className="match-control-round-copy">Round {focusMatch.round} • Match {focusMatch.slot + 1}</span>
-                        </div>
-                        <div className="match-race-pill">
-                          <Info size={15} strokeWidth={2.2} />
-                          <span>{getFocusedRaceLabel()}</span>
-                        </div>
-                      </div>
-                      <div className="match-score-stage">
-                        {focusEntrants[0] ? (
-                          <div className={`match-player-card ${
-                            focusMatchIsActionable
-                              ? 'match-player-card--red'
-                              : focusEntrants[0].isBye
-                                ? 'match-player-card--bye'
-                                : 'match-player-card--queued'
-                          }`}>
-                            <span className="match-player-label">Player A</span>
-                            <strong>{focusEntrants[0].label}</strong>
-                            <span className="match-player-stat">
-                              {focusEntrants[0].playerId ? (players.find((entry) => entry.id === focusEntrants[0].playerId)?.wins ?? 0) : 0} tournament wins
-                            </span>
-                            {focusEntrants[0].isBye && <span className="bye-pill bye-pill--inline">BYE</span>}
-                          </div>
-                        ) : null}
-                        <div className="match-score-versus" aria-hidden="true">VS</div>
-                        {focusEntrants[1] ? (
-                          <div className={`match-player-card ${
-                            focusEntrants[1].isBye
-                              ? 'match-player-card--bye'
-                              : focusMatchIsActionable
-                                ? 'match-player-card--blue'
-                                : 'match-player-card--queued'
-                          }`}>
-                            <span className="match-player-label">Player B</span>
-                            <strong>{focusEntrants[1].label}</strong>
-                            <span className="match-player-stat">
-                              {focusEntrants[1].playerId ? (players.find((entry) => entry.id === focusEntrants[1].playerId)?.wins ?? 0) : 0} tournament wins
-                            </span>
-                            {focusEntrants[1].isBye && <span className="bye-pill bye-pill--inline">BYE</span>}
-                          </div>
-                        ) : null}
-                      </div>
+                    ) : (
                       <div className="match-race-note">
                         <Info size={16} strokeWidth={2.2} />
                         <span>
-                          {currentTournament.format === 'MODIFIED_ELIMINATION'
-                            ? focusedRacePlan.shifted && focusedRacePlan.shiftStartRound
-                              ? `Late-bracket race plan active from round ${focusedRacePlan.shiftStartRound}: winners ${focusedRacePlan.winnersRaceTo}, losers ${focusedRacePlan.losersRaceTo}.`
-                              : currentTournament.raceShiftStartRound
-                                ? `Early-bracket race plan active. Winners ${focusedRacePlan.winnersRaceTo}, losers ${focusedRacePlan.losersRaceTo}; shifts on round ${currentTournament.raceShiftStartRound} to ${currentTournament.winnersRaceToAfterShift}/${currentTournament.losersRaceToAfterShift}.`
-                                : `Modified elimination is active. Winners-side matches race to ${focusedRacePlan.winnersRaceTo}; losers-side matches race to ${focusedRacePlan.losersRaceTo}.`
-                            : 'Tap the winner below to advance the bracket. This control is optimized for fast table-side operation.'}
+                          {focusMatch.state === 'BYE'
+                            ? 'This match is an automatic advance. The player with no opponent receives a bye.'
+                            : 'This match is waiting on a table. You can review it now, but winner controls unlock only when the match becomes active.'}
                         </span>
                       </div>
-                      {focusMatchIsActionable ? (
-                        <div className="winner-pick-grid">
-                          {(focusMatch.state === 'BYE' && focusByeEntrant ? [focusByeEntrant] : focusEntrants.filter((entrant) => !entrant.isBye && entrant.playerId)).map((entrant, index) => (
-                            <button
-                              key={`${focusMatch.id}-focus-${entrant.key}`}
-                              type="button"
-                              className={`winner-pick-btn winner-pick-btn--${index === 0 ? 'red' : 'blue'}`}
-                              onClick={() => handleCompleteMatch(focusMatch.id, entrant.playerId as string)}
-                              disabled={currentTournament.status !== 'ACTIVE'}
-                            >
-                              <Trophy size={18} strokeWidth={2.2} />
-                              <span className="winner-pick-copy">
-                                <span className="winner-pick-name">{focusMatch.state === 'BYE' ? `Advance ${entrant.label}` : `Mark ${entrant.label} as Winner`}</span>
-                                <span className="winner-pick-sub">{focusMatch.state === 'BYE' ? 'Tap to advance the bracket' : 'Tap once to post result'}</span>
-                              </span>
-                            </button>
-                          ))}
-                        </div>
+                    )}
+                    <div className="match-control-footer">
+                      <span>{focusMatchIndex >= 0 ? `${focusMatchIndex} match${focusMatchIndex === 1 ? '' : 'es'} ahead of this one in the queue.` : 'Queue ready.'}</span>
+                      <button type="button" className="small-action-btn" onClick={() => setIsBracketExpanded(true)}>
+                        Expand full bracket
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="bracket-empty-copy">No actionable matches right now. Winners appear here as rounds progress.</p>
+                )}
+              </section>
+
+              <details className={`bracket-setup-card bracket-accordion ${!canCreateBracket ? 'bracket-setup-card--locked' : ''}`}>
+                <summary className="bracket-accordion-summary">
+                  <span className="bracket-setup-head-line">
+                    <span className="bracket-accordion-title">Bracket Setup</span>
+                    <span className={`bracket-lock-pill ${!canCreateBracket ? 'locked' : 'editable'}`}>
+                      {canCreateBracket ? 'Editable' : 'Locked'}
+                    </span>
+                  </span>
+                  <ChevronDown size={20} aria-hidden="true" />
+                </summary>
+                <div className="bracket-accordion-content">
+                  <div className="bracket-setup-head">
+                    <div>
+                      <p>
+                        {canCreateBracket
+                          ? 'Choose how the field should be seeded before the bracket is generated. Manual seeding opens a saved seed board so you can drag players into place.'
+                          : 'Bracket is locked after generation. Seeding and bracket structure are now fixed to keep tournament flow consistent.'}
+                      </p>
+                    </div>
+                    <div className="bracket-setup-actions">
+                      {seedingMode === 'MANUAL' && canCreateBracket && (
+                        <button type="button" className="secondary-action bracket-setup-btn" onClick={openManualSeedModal}>
+                          Edit Manual Seeds
+                        </button>
+                      )}
+                      {canCreateBracket && (
+                        <button type="button" className="primary-action bracket-setup-btn" onClick={handleCreateBracket} disabled={players.length < 2}>
+                          Create Bracket
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {currentTournament.format === 'DOUBLE_ELIMINATION' && (
+                    <div className="bracket-bye-summary" role="status">
+                      <strong>{players.length} Registered Players</strong>
+                      <span>{doubleEliminationBracketSize || '—'}-Player Bracket</span>
+                      <span>{automaticByeCount} Automatic Byes</span>
+                    </div>
+                  )}
+
+                  <div className="bracket-setup-stack">
+                    <label className="control-group bracket-seeding-control">
+                      <span>Seed type</span>
+                      <select
+                        value={seedingMode}
+                        onChange={(event) => handleSeedingModeChange(event.target.value as TournamentSeedMode)}
+                        disabled={!canCreateBracket}
+                      >
+                        {SEEDING_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      <small>
+                        {seedingMode === 'MANUAL'
+                          ? 'Manual seeding uses the saved order from your seed board.'
+                          : 'This seed type will be applied when the bracket is generated.'}
+                      </small>
+                    </label>
+                    <div className="bracket-seeding-preview">
+                      <div className="bracket-seeding-preview-head">
+                        <strong>Seed preview</strong>
+                        <span>{seedingPreviewIds.length} players</span>
+                      </div>
+                      {seedingPreviewIds.length === 0 ? (
+                        <p className="bracket-empty-copy">Add at least two players to build a seeded bracket.</p>
                       ) : (
-                        <div className="match-race-note">
-                          <Info size={16} strokeWidth={2.2} />
-                          <span>
-                            {focusMatch.state === 'BYE'
-                              ? 'This match is an automatic advance. The player with no opponent receives a bye.'
-                              : 'This match is waiting on a table. You can review it now, but winner controls unlock only when the match becomes active.'}
-                          </span>
+                        <div className="bracket-seeding-list">
+                          {seedingPreviewIds.map((playerId, index) => {
+                            const player = players.find((entry) => entry.id === playerId);
+                            if (!player) return null;
+                            return (
+                              <div key={`seed-preview-${player.id}`} className="bracket-seeding-row">
+                                <span className="seed-index">#{index + 1}</span>
+                                <strong>{player.displayName}</strong>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
-                      <div className="match-control-footer">
-                        <span>{focusMatchIndex >= 0 ? `${focusMatchIndex} match${focusMatchIndex === 1 ? '' : 'es'} ahead of this one in the queue.` : 'Queue ready.'}</span>
-                        <button type="button" className="small-action-btn" onClick={() => setIsBracketExpanded(true)}>
-                          Expand full bracket
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <div className="bracket-command-grid">
+                <details className="bracket-stage-card bracket-accordion">
+                  <summary className="bracket-accordion-summary">
+                    <span className="bracket-accordion-title">Tournament Bracket</span>
+                    <ChevronDown size={20} aria-hidden="true" />
+                  </summary>
+                  <div className="bracket-accordion-content">
+                    <div className="bracket-stage-head">
+                      <div>
+                        <p>
+                          {currentTournament.bracketGenerated
+                            ? currentTournament.status === 'ACTIVE'
+                              ? 'Tournament is active. Swipe through the queue and score only the matches that are on table.'
+                              : 'Bracket is built. Review the draw, then start the tournament when players are ready.'
+                            : 'Select a seed type above, then generate the bracket from that saved order.'}
+                        </p>
+                      </div>
+                      <div className="bracket-stage-actions">
+                        <span className="bracket-stage-pill bracket-stage-pill--active">
+                          <Trophy size={14} strokeWidth={2.2} />
+                          Main Bracket
+                        </span>
+                        <button type="button" className="bracket-stage-pill" onClick={() => setIsBracketExpanded(true)}>
+                          <Expand size={14} strokeWidth={2.2} />
+                          Full Screen
                         </button>
                       </div>
-                    </>
-                  ) : (
-                    <p className="bracket-empty-copy">No actionable matches right now. Winners appear here as rounds progress.</p>
-                  )}
-                </section>
+                    </div>
+
+                    <div className="bracket-hero-wrap">
+                      <button type="button" className="bracket-hero" onClick={() => setIsBracketExpanded(true)}>
+                        <div className="bracket-board bracket-board--mini">
+                          {bracketRounds.length === 0 ? (
+                            <div className="bracket-empty">Generate and start tournament to view bracket flow.</div>
+                          ) : (
+                            bracketRounds.map((round) => (
+                              <div key={`round-mini-${round.stage}-${round.round}`} className="bracket-round">
+                                <h4>{bracketGroupTitle(round.stage, round.round)}</h4>
+                                {round.matches.map((match) => (
+                                  <div key={match.id} className="bracket-match-card">
+                                    {match.state === 'BYE' && match.entrants.length === 0 && (
+                                      <span className="bracket-empty-position">BYE · Empty position</span>
+                                    )}
+                                    {(match.entrants || []).slice(0, 2).map((entrantId, entrantIndex) => {
+                                      const isWinner = match.winnerId === entrantId;
+                                      const showByePill = entrantHasBye(match.id, entrantId);
+                                      return (
+                                        <span
+                                          key={`${match.id}-${entrantId}`}
+                                          className={`bracket-entrant bracket-entrant--${entrantIndex === 0 ? 'red' : 'blue'} ${isWinner ? 'winner' : ''}`}
+                                        >
+                                          <span>{getPlayerName(entrantId)}</span>
+                                          {showByePill && <span className="bye-pill">BYE</span>}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                ))}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </details>
               </div>
             </div>
          )}
