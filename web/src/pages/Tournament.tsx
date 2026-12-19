@@ -44,7 +44,9 @@ import {
   cancelTdtvBroadcast,
   endTdtvBroadcast,
   getOwnedTdtvBroadcastByTournamentId,
+  getTdtvBroadcastByChannelId,
   publishTdtvBroadcast,
+  refreshTdtvBroadcastDirectory,
   setTdtvBroadcastHeartbeatChannel,
   setTdtvBroadcastStandby,
   startTdtvBroadcast,
@@ -3008,7 +3010,20 @@ export default function Tournament() {
       setIsGoLiveConfirmOpen(false);
       setCameraStatusNote(`Live on ${formatChannelOptionLabel(selectedBroadcastChannel)}. TDTV viewers are connecting to the live feed.`);
     } catch (error) {
-      setCameraError(error instanceof Error ? error.message : 'Unable to start the TDTV broadcast.');
+      let message = error instanceof Error ? error.message : 'Unable to start the TDTV broadcast.';
+      if (message.includes('channel already has an active broadcast')) {
+        try {
+          await refreshTdtvBroadcastDirectory();
+          const blockingBroadcast = getTdtvBroadcastByChannelId(publication.channelId);
+          if (blockingBroadcast) {
+            message += ` Current channel listing: "${blockingBroadcast.tournamentName}" (${blockingBroadcast.status}). End or cancel that broadcast before publishing another tournament.`;
+          }
+        } catch (refreshError) {
+          const refreshMessage = refreshError instanceof Error ? refreshError.message : 'Unable to load current channel details.';
+          message += ` ${refreshMessage}`;
+        }
+      }
+      setCameraError(message);
     } finally {
       setIsBroadcastSaving(false);
     }
