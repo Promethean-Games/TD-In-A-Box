@@ -178,6 +178,21 @@ function formatLabel(value: string): string {
   return value.replace(/_/g, ' ');
 }
 
+export function WinnerShareLabel({ position, share, amount, formatter }: {
+  position: number;
+  share: number;
+  amount: number | undefined;
+  formatter: Intl.NumberFormat;
+}) {
+  return (
+    <div className="share-row-label">
+      <span>#{position}</span>
+      <strong>{share}%</strong>
+      <small>{amount === undefined ? 'Unavailable' : formatter.format(amount)}</small>
+    </div>
+  );
+}
+
 function isPeerConnected(peer: RTCPeerConnection): boolean {
   return peer.connectionState === 'connected';
 }
@@ -3618,11 +3633,12 @@ export default function Tournament() {
                       </div>
                       {payoutShareDraft.map((share, index) => (
                         <div key={`share-${index}`} className={`share-row share-row--${(index % 6) + 1}`}>
-                          <div className="share-row-label">
-                            <span>#{index + 1}</span>
-                            <strong>{share}%</strong>
-                            <small>{currencyFormatter.format((projectedPrizePool * share) / 100)}</small>
-                          </div>
+                          <WinnerShareLabel
+                            position={index + 1}
+                            share={share}
+                            amount={payoutPreview.payouts[index]?.amount}
+                            formatter={currencyFormatter}
+                          />
                           <input
                             type="range"
                             min={0}
@@ -3645,6 +3661,7 @@ export default function Tournament() {
                           />
                         </div>
                       ))}
+                      <p>Shares are rounded to whole dollars; the remaining balance goes to first place, including any cents in the prize pool.</p>
                       <button type="button" className="primary-action share-apply-btn" onClick={handleApplyShareOverride} disabled={players.length === 0}>
                         {currentTournament.status === 'ACTIVE' ? 'Apply Live Share Override' : 'Apply Share Overrides'}
                       </button>

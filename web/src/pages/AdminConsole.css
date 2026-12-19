@@ -19,6 +19,9 @@
 }
 
 .admin-app {
+  --select-option-background: var(--admin-surface);
+  --select-option-color: var(--admin-text);
+  --select-option-disabled-color: var(--admin-muted);
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
@@ -34,6 +37,10 @@
 .admin-app select,
 .admin-app textarea {
   font: inherit;
+}
+
+.admin-app select {
+  color-scheme: light;
 }
 
 .admin-alert--success {

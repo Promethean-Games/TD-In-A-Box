@@ -57,6 +57,20 @@ button, input, select, textarea {
   font: inherit;
 }
 
+select {
+  color-scheme: dark;
+}
+
+select option,
+select optgroup {
+  background-color: var(--select-option-background, var(--surface-elevated));
+  color: var(--select-option-color, var(--text-primary));
+}
+
+select option:disabled {
+  color: var(--select-option-disabled-color, var(--text-disabled));
+}
+
 button {
   cursor: pointer;
   transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
