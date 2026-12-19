@@ -950,6 +950,10 @@ button.admin-stat:hover {
   flex-wrap: wrap;
 }
 
+.admin-broadcast-filters {
+  margin-bottom: 16px;
+}
+
 .admin-search {
   min-width: min(100%, 340px);
   min-height: 42px;

@@ -19,12 +19,13 @@ import {
   type ModeratedBroadcast, type ModerationAction, type ModerationAuditEntry
 } from '@/lib/broadcastModeration';
 import {
-  getTdtvBroadcastDirectory, refreshTdtvBroadcastDirectory,
+  getTdtvBroadcastDirectory, refreshTdtvBroadcastDirectory, subscribeToTdtvBroadcastDirectoryRefresh,
   type TdtvBroadcastDirectoryEntry
 } from '@/lib/broadcastDirectory';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
 import AdminDirectors from '@/components/AdminDirectors';
+import AdminBroadcastChannels from '@/components/AdminBroadcastChannels';
 import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './AdminConsole.css';
@@ -73,7 +74,7 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
 const pageTitles: Record<AdminPage, { title: string; subtitle: string }> = {
   overview: { title: 'Platform overview', subtitle: 'TD In A Box billiards livestream network' },
   directors: { title: 'Directors', subtitle: 'Invite and manage director accounts.' },
-  channels: { title: 'Channels', subtitle: 'Inspect the channels currently stored by the platform.' },
+  channels: { title: 'Channels', subtitle: 'Inspect TDTV broadcasts and shared channel records.' },
   tournaments: { title: 'Tournaments', subtitle: 'Global tournament records and progression status.' },
   players: { title: 'Player Directory', subtitle: 'Tournament participant records; these are not verified global identities.' },
   revenue: { title: 'Revenue', subtitle: 'Verified collections and recurring revenue reporting.' },
@@ -288,6 +289,7 @@ export default function AdminConsole() {
   const [auditTotal, setAuditTotal] = useState(0);
   const [broadcasts, setBroadcasts] = useState<TdtvBroadcastDirectoryEntry[]>(getTdtvBroadcastDirectory);
   const [broadcastDirectoryLoaded, setBroadcastDirectoryLoaded] = useState(false);
+  const [broadcastDirectoryError, setBroadcastDirectoryError] = useState('');
   const [activeTournamentCount, setActiveTournamentCount] = useState<number | null>(null);
   const [activeSubscriptionCount, setActiveSubscriptionCount] = useState<number | null>(null);
   const [moderatedBroadcasts, setModeratedBroadcasts] = useState<ModeratedBroadcast[]>([]);
@@ -331,26 +333,34 @@ export default function AdminConsole() {
 
   useEffect(() => {
     let active = true;
-    const syncBroadcasts = () => setBroadcasts(getTdtvBroadcastDirectory());
+    const syncBroadcasts = () => {
+      if (active) setBroadcasts(getTdtvBroadcastDirectory());
+    };
     window.addEventListener('tdiab:tdtv-directory-changed', syncBroadcasts);
+    const unsubscribeRefresh = subscribeToTdtvBroadcastDirectoryRefresh(() => {
+      if (active) {
+        setBroadcastDirectoryLoaded(true);
+        setBroadcastDirectoryError('');
+      }
+    });
+    setBroadcastDirectoryError('');
     void refreshTdtvBroadcastDirectory()
       .then(() => {
         syncBroadcasts();
         if (active) setBroadcastDirectoryLoaded(isSupabaseConfigured);
       })
       .catch((loadError: unknown) => {
-        if (active && page === 'overview') {
-          setPartialErrors((current) => [
-            ...current.filter((item) => !item.startsWith('Broadcast directory:')),
-            `Broadcast directory: ${loadError instanceof Error ? loadError.message : 'unavailable'}`
-          ]);
+        if (active) {
+          setBroadcastDirectoryLoaded(false);
+          setBroadcastDirectoryError(loadError instanceof Error ? loadError.message : 'Unable to load broadcast directory.');
         }
       });
     return () => {
       active = false;
       window.removeEventListener('tdiab:tdtv-directory-changed', syncBroadcasts);
+      unsubscribeRefresh();
     };
-  }, [page]);
+  }, [page, refreshKey]);
 
   useEffect(() => {
     let active = true;
@@ -672,9 +682,9 @@ export default function AdminConsole() {
                 <div><h2>Live broadcasts</h2><p>Active TDTV publications</p></div>
                 <button type="button" className="admin-link-button" onClick={() => changePage('channels')}>Manage channels <ChevronRight size={17} /></button>
               </div>
-              {liveBroadcasts.length === 0 ? (
+              {!broadcastDirectoryLoaded || liveBroadcasts.length === 0 ? (
                 <EmptyState title={broadcastDirectoryLoaded ? 'No active broadcasts reported' : 'Broadcast directory unavailable'}>
-                  {broadcastDirectoryLoaded ? 'The shared broadcast directory currently contains no live sessions.' : 'A verified broadcast directory response is required before reporting a zero count.'}
+                  {broadcastDirectoryLoaded ? 'The shared broadcast directory currently contains no live sessions.' : broadcastDirectoryError || 'A verified broadcast directory response is required before reporting a zero count.'}
                 </EmptyState>
               ) : (
                 <div className="admin-broadcast-grid">
@@ -773,9 +783,11 @@ export default function AdminConsole() {
 
         {page === 'channels' && (
           <div className="admin-page-content">
+            <AdminBroadcastChannels broadcasts={broadcasts} loaded={broadcastDirectoryLoaded} error={broadcastDirectoryError} />
             <div className="admin-data-note">
               <AlertTriangle size={17} />Channel inventory is read-only: the shared schema has no safe administrator mutation API or complete TD/venue ownership model. Local demo channel assignments are intentionally excluded.
             </div>
+            <h2>Shared channel records</h2>
             <Toolbar search={search} onSearch={setSearch} placeholder="Search channels by name">
               <label className="admin-select-label">
                 <span>Status</span>

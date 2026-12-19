@@ -42,6 +42,7 @@ export interface TdtvBroadcastPublishInput {
 }
 
 const DIRECTORY_CHANGED_EVENT = 'tdiab:tdtv-directory-changed';
+const DIRECTORY_REFRESHED_EVENT = 'tdiab:tdtv-directory-refreshed';
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const REFRESH_INTERVAL_MS = 45_000;
 let directory = new Map<string, TdtvBroadcastDirectoryEntry>();
@@ -140,6 +141,9 @@ export async function refreshTdtvBroadcastDirectory(): Promise<void> {
   if (error) throw new Error(`Unable to load the TDTV broadcast directory: ${error.message}`);
   const rows = Array.isArray(data) ? data as DatabaseBroadcastRow[] : [];
   replaceDirectory(rows.map(mapBroadcastRow));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(DIRECTORY_REFRESHED_EVENT));
+  }
 }
 
 export async function refreshOwnedTdtvBroadcasts(): Promise<TdtvBroadcastDirectoryEntry[]> {
@@ -279,6 +283,12 @@ export function subscribeToTdtvBroadcastDirectory(onChange: () => void): () => v
   if (typeof window === 'undefined') return () => undefined;
   window.addEventListener(DIRECTORY_CHANGED_EVENT, onChange);
   return () => window.removeEventListener(DIRECTORY_CHANGED_EVENT, onChange);
+}
+
+export function subscribeToTdtvBroadcastDirectoryRefresh(onRefresh: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  window.addEventListener(DIRECTORY_REFRESHED_EVENT, onRefresh);
+  return () => window.removeEventListener(DIRECTORY_REFRESHED_EVENT, onRefresh);
 }
 
 export function setTdtvBroadcastHeartbeatChannel(channelId: string, active: boolean, broadcastId?: string, relaySessionId?: string): void {

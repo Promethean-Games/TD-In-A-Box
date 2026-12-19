@@ -17,6 +17,14 @@ const adminPages = [
 ] as const;
 
 describe('platform administration navigation', () => {
+  it('renders the broadcast directory independently of shared channel records', () => {
+    const markup = renderToStaticMarkup(
+      <StaticRouter location="/admin/channels"><AdminConsole /></StaticRouter>
+    );
+    expect(markup).toContain('TDTV broadcast channels');
+    expect(markup).toContain('Shared channel records');
+  });
+
   it.each(adminPages)('renders the %s deep link as %s', (path, title) => {
     const markup = renderToStaticMarkup(
       <StaticRouter location={`/admin/${path}`}>

@@ -11,7 +11,9 @@ import {
   endTdtvBroadcast,
   getOwnedTdtvBroadcastByTournamentId,
   goLiveTdtvBroadcast,
-  refreshOwnedTdtvBroadcasts
+  refreshOwnedTdtvBroadcasts,
+  refreshTdtvBroadcastDirectory,
+  subscribeToTdtvBroadcastDirectoryRefresh
 } from './broadcastDirectory';
 
 const row = (tournament: string, status: string, id: string, session: string) => ({
@@ -22,6 +24,31 @@ const row = (tournament: string, status: string, id: string, session: string) =>
   title: tournament,
   status,
   updated_at: '2026-12-19T12:00:00Z'
+});
+
+describe('TDTV directory refresh notifications', () => {
+  it('only signals recovery after a successful public directory refresh', async () => {
+    vi.stubGlobal('window', new EventTarget());
+    const onRefresh = vi.fn();
+    const unsubscribe = subscribeToTdtvBroadcastDirectoryRefresh(onRefresh);
+    try {
+      clearOwnedTdtvBroadcasts();
+      expect(onRefresh).not.toHaveBeenCalled();
+      mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'unavailable' } });
+      await expect(refreshTdtvBroadcastDirectory()).rejects.toThrow('unavailable');
+      expect(onRefresh).not.toHaveBeenCalled();
+      mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
+      await refreshTdtvBroadcastDirectory();
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+      unsubscribe();
+      mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
+      await refreshTdtvBroadcastDirectory();
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('TDTV channel handoff', () => {

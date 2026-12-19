@@ -11,7 +11,7 @@ The new shell is in `web/src/pages/AdminConsole.tsx` and `AdminConsole.css`. `we
 | Page/data | Source | Current boundary |
 |---|---|---|
 | Overview live broadcasts | `get_tdtv_broadcast_directory()` / TDTV broadcast directory | Directory metadata only; media URL and viewer count are intentionally unavailable |
-| Channels | `public.channels` | Read-only trusted-admin access added by migration; no safe web mutation/ownership API |
+| Channels | TDTV broadcast directory and `public.channels` | Published sessions and shared channel inventory are shown separately; inventory remains read-only with no safe web mutation/ownership API |
 | Tournaments | `public.tournaments`, participant counts from `public.tournament_players` | Directory is server-backed; tournament engine and brackets in the director app remain browser-local |
 | Player directory | `public.tournament_players` joined to `public.tournaments` | Tournament-specific participant records, not verified unique player identities |
 | Subscriptions | `public.stripe_subscriptions` | Read-only, RLS-protected sync state; lacks invoice, price amount, and billing interval data |
