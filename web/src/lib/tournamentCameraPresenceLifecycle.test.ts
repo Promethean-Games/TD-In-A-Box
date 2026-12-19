@@ -38,6 +38,7 @@ describe('camera presence lifecycle', () => {
       status: 'connected',
       stream: { getVideoTracks: () => [{ readyState: 'live' }] } as MediaStream,
       pairCode: '',
+      setPreviewState: () => {},
       stop: async () => {}
     });
     await vi.advanceTimersByTimeAsync(20_000);

@@ -1,0 +1,70 @@
+.broadcast-preview-overlay {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: grid;
+  gap: 5px;
+  width: min(390px, calc(100% - 24px));
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: linear-gradient(110deg, rgba(3, 10, 17, 0.94), rgba(3, 10, 17, 0.7));
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  pointer-events: none;
+}
+
+.broadcast-preview-overlay__players,
+.broadcast-preview-overlay__players > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.broadcast-preview-overlay > span,
+.broadcast-preview-overlay small {
+  color: rgba(235, 244, 250, 0.78);
+  font-size: 0.7rem;
+}
+
+.broadcast-preview-overlay > strong {
+  font-size: 1rem;
+  line-height: 1.15;
+}
+
+.broadcast-preview-overlay__logo img {
+  display: block;
+  max-width: 90px;
+  max-height: 32px;
+  object-fit: contain;
+}
+
+.broadcast-preview-overlay__players {
+  font-size: 0.77rem;
+}
+
+.broadcast-preview-overlay__players > div {
+  min-width: 0;
+  flex: 1;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.broadcast-preview-overlay__players span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.broadcast-preview-overlay--lower-third {
+  left: 3%;
+  bottom: 6%;
+  width: 94%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}

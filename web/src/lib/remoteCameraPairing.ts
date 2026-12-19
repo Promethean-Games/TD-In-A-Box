@@ -6,6 +6,7 @@ import {
   type PairSignalMessage
 } from '@/lib/webrtcPairing';
 import { getTemporaryIceConfiguration } from '@/lib/turnIce';
+import { createPreviewStateSender, REMOTE_PREVIEW_CHANNEL, type RemoteCameraPreviewState } from '@/lib/remoteCameraPreview';
 
 export const MAX_REMOTE_PHONE_CAMERAS = 3;
 
@@ -15,6 +16,7 @@ export interface RemotePhoneCameraSession {
   status: 'waiting' | 'connecting' | 'connected' | 'error';
   stream: MediaStream | null;
   error?: string;
+  setPreviewState: (state: RemoteCameraPreviewState) => void;
   stop: () => Promise<void>;
 }
 
@@ -58,6 +60,8 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
   let senderSessionId = '';
   let pendingIce: RTCIceCandidateInit[] = [];
   let isCreatingOffer = false;
+  let previewState: RemoteCameraPreviewState | null = null;
+  let sendPreviewState: ((state: RemoteCameraPreviewState) => void) | null = null;
 
   let pairCode = generatePairCode();
   while (Array.from(sessions.values()).some((existing) => existing.pairCode === pairCode)) {
@@ -69,6 +73,10 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
     pairCode,
     status: 'waiting',
     stream: null,
+    setPreviewState: (state) => {
+      previewState = state;
+      if (sendPreviewState) sendPreviewState(state);
+    },
     stop: async () => {
       if (closed) return;
       closed = true;
@@ -182,6 +190,16 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
     if (closed) return session;
     peer = new RTCPeerConnection({ iceServers: iceConfiguration.iceServers });
     peer.addTransceiver('video', { direction: 'recvonly' });
+    const previewChannel = peer.createDataChannel(REMOTE_PREVIEW_CHANNEL);
+    const sendState = createPreviewStateSender(previewChannel);
+    previewChannel.onopen = () => {
+      sendPreviewState = sendState;
+      if (previewState) sendState(previewState);
+    };
+    previewChannel.onclose = () => {
+      sendPreviewState = null;
+    };
+    previewChannel.onerror = (error) => console.error('Remote camera preview channel failed.', error);
 
     peer.onicecandidate = (event) => {
       if (!event.candidate || !signalClient || closed) return;

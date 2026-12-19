@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   createPairSignalClient,
@@ -12,6 +12,8 @@ import { isSupabaseConfigured } from '@/lib/supabase';
 import { createApplicationReport } from '@/lib/applicationReports';
 import { getTemporaryIceConfiguration } from '@/lib/turnIce';
 import { describeIceCandidate, describeSelectedCandidatePair } from '@/lib/webrtcDiagnostics';
+import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
+import { createPreviewStateReceiver, REMOTE_PREVIEW_CHANNEL, type RemoteCameraPreviewState } from '@/lib/remoteCameraPreview';
 import './CameraSender.css';
 
 type FullscreenDoc = Document & {
@@ -125,6 +127,8 @@ export default function CameraSender() {
   const [isConnected, setIsConnected] = useState(false);
   const [signalTransport, setSignalTransport] = useState<'supabase' | 'broadcast-channel' | null>(null);
   const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
+  const [broadcastPreview, setBroadcastPreview] = useState<RemoteCameraPreviewState | null>(null);
+  const [previewStageWidth, setPreviewStageWidth] = useState(0);
   const [clock, setClock] = useState(() => new Date());
   const [batteryLevel, setBatteryLevel] = useState<number | null>(null);
   const [isCharging, setIsCharging] = useState<boolean | null>(null);
@@ -153,6 +157,7 @@ export default function CameraSender() {
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const signalClientRef = useRef<PairSignalClient | null>(null);
   const previewShellRef = useRef<HTMLDivElement | null>(null);
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
   const topRef = useRef<HTMLElement | null>(null);
   const guideRef = useRef<HTMLDivElement | null>(null);
   const advancedRef = useRef<HTMLDivElement | null>(null);
@@ -317,6 +322,7 @@ export default function CameraSender() {
     if (pendingIceCandidatesRef.current.length === 0) return;
     const queuedCandidates = [...pendingIceCandidatesRef.current];
     pendingIceCandidatesRef.current = [];
+    setBroadcastPreview(null);
 
     for (const candidate of queuedCandidates) {
       try {
@@ -365,6 +371,30 @@ export default function CameraSender() {
   useEffect(() => {
     setPairInput(normalizedPairCode);
   }, [normalizedPairCode]);
+
+  useEffect(() => {
+    const video = previewRef.current;
+    if (!video || !streamRef.current) return;
+    video.srcObject = streamRef.current;
+    void video.play().catch((error: unknown) => {
+      console.error('Unable to resume camera preview.', error);
+      setStatus('Camera is active but browser autoplay is blocked.');
+    });
+  }, [openSections.preview]);
+
+  useEffect(() => {
+    const stage = previewStageRef.current;
+    if (!stage) return;
+    const updateWidth = () => setPreviewStageWidth(stage.clientWidth);
+    updateWidth();
+    window.addEventListener('resize', updateWidth);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateWidth);
+    observer?.observe(stage);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateWidth);
+    };
+  }, [openSections.preview]);
 
   useEffect(() => {
     const clockTimer = window.setInterval(() => setClock(new Date()), 30000);
@@ -663,6 +693,18 @@ export default function CameraSender() {
 
       const peer = new RTCPeerConnection({ iceServers: turnIceConfiguration.iceServers });
       peerRef.current = peer;
+      peer.ondatachannel = (event) => {
+        const channel = event.channel;
+        if (channel.label !== REMOTE_PREVIEW_CHANNEL) return;
+        const receive = createPreviewStateReceiver((state) => {
+          if (peerRef.current === peer) setBroadcastPreview(state);
+        });
+        channel.onmessage = (message) => receive(message.data);
+        channel.onclose = () => {
+          if (peerRef.current === peer) setBroadcastPreview(null);
+        };
+        channel.onerror = (error) => console.error('Remote camera preview channel failed.', error);
+      };
       stream.getTracks().forEach((track) => peer.addTrack(track, stream));
       peer.onicecandidate = (event) => {
         if (!event.candidate) {
@@ -1106,30 +1148,39 @@ export default function CameraSender() {
                     {isPreviewFullscreen ? 'Exit full screen' : 'Full screen'}
                   </button>
                 </div>
-                <div className="camera-preview-stage" ref={previewShellRef}>
-                  <video ref={previewRef} className="camera-sender-preview" autoPlay muted playsInline controls={false} />
-                  <div className="camera-preview-overlay">
-                    <div className="camera-preview-overlay-top">
-                      <span className={`preview-live-pill ${isConnected ? 'active' : ''}`}>
-                        {isConnected ? 'LIVE LINKED' : 'FRAMING'}
-                      </span>
-                      <span>TDTV remote camera preview</span>
-                    </div>
-                    <div className="camera-preview-overlay-lower-third">
-                      <div className="overlay-player overlay-player--red">
-                        <span>Red</span>
-                        <strong>Player A</strong>
+                <div className="camera-preview-fullscreen-shell" ref={previewShellRef}>
+                  <div
+                    className="camera-remote-preview-stage"
+                    ref={previewStageRef}
+                    style={{
+                      aspectRatio: broadcastPreview?.aspectRatio ?? 16 / 7,
+                      maxWidth: isPreviewFullscreen ? `calc(100vh * ${broadcastPreview?.aspectRatio ?? 16 / 7})` : undefined
+                    }}
+                  >
+                    <video ref={previewRef} className="camera-sender-preview" autoPlay muted playsInline controls={false} />
+                    {broadcastPreview && previewStageWidth > 0 ? (
+                      <div
+                        className={`camera-remote-overlay-scale camera-remote-overlay-scale--${broadcastPreview.viewportWidth <= 560 ? 'narrow' : 'wide'}`}
+                        style={{
+                          width: broadcastPreview.stageWidth,
+                          height: broadcastPreview.stageWidth / broadcastPreview.aspectRatio,
+                          transform: `scale(${previewStageWidth / broadcastPreview.stageWidth})`,
+                          '--broadcast-viewport-unit': `${broadcastPreview.viewportWidth / 100}px`
+                        } as CSSProperties}
+                      >
+                        <BroadcastPreviewOverlay frame={broadcastPreview.frame} />
                       </div>
-                      <span className="overlay-vs">VS</span>
-                      <div className="overlay-player overlay-player--blue">
-                        <span>Blue</span>
-                        <strong>Player B</strong>
-                      </div>
-                    </div>
+                    ) : (
+                      <BroadcastPreviewOverlay frame={null} />
+                    )}
                   </div>
                 </div>
                 <p className="camera-preview-note">
-                  Keep the cue ball, object balls, and player approach lanes visible. A slightly wider frame is safer than an aggressive crop.
+                  {isConnected && (!broadcastPreview || !broadcastPreview.available)
+                    ? 'Waiting for the host broadcast preview.'
+                    : isConnected && broadcastPreview && !broadcastPreview.isSelected
+                      ? 'The host has selected a different camera. This view shows your camera with the broadcast overlays.'
+                      : 'Keep the cue ball, object balls, and player approach lanes visible. A slightly wider frame is safer than an aggressive crop.'}
                 </p>
               </section>
             </div>

@@ -102,8 +102,7 @@ import {
   type SavedLocalHighlight
 } from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
-import BroadcastLowerThird from '@/components/BroadcastLowerThird';
-import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
+import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
 import { getBroadcastMatchPlayers, getBroadcastTableMatch } from '@/lib/broadcastMatch';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
 import {
@@ -304,6 +303,7 @@ export default function Tournament() {
   const [identityPromptOpenByPlayerId, setIdentityPromptOpenByPlayerId] = useState<Record<string, boolean>>({});
   const [activeBracketMatchId, setActiveBracketMatchId] = useState<string | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
   const activeCameraStreamRef = useRef<MediaStream | null>(broadcastHostSession.stream);
   const remoteVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const registeredPhoneCameraIdsRef = useRef(new Set<string>());
@@ -1217,6 +1217,59 @@ export default function Tournament() {
   );
   const activePreviewOverlay = previewOverlayFrames[previewOverlayIndex % Math.max(1, previewOverlayFrames.length)] ?? null;
   const previewOverlayFrameIds = previewOverlayFrames.map((frame) => frame.id).join('|');
+  const [previewAspectRatio, setPreviewAspectRatio] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth <= 640 ? 16 / 10 : 16 / 7
+  );
+  const [previewStageWidth, setPreviewStageWidth] = useState(800);
+  const [previewViewportWidth, setPreviewViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 800
+  );
+  useEffect(() => {
+    const updateRatio = () => {
+      setPreviewAspectRatio(window.innerWidth <= 640 ? 16 / 10 : 16 / 7);
+      setPreviewViewportWidth(window.innerWidth);
+    };
+    window.addEventListener('resize', updateRatio);
+    return () => window.removeEventListener('resize', updateRatio);
+  }, []);
+  useEffect(() => {
+    const stage = previewStageRef.current;
+    if (!stage) return;
+    const updateWidth = () => {
+      if (stage.clientWidth > 0) setPreviewStageWidth(stage.clientWidth);
+    };
+    updateWidth();
+    window.addEventListener('resize', updateWidth);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateWidth);
+    observer?.observe(stage);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateWidth);
+    };
+  }, [isPayingMember, workflowTab]);
+
+  useEffect(() => {
+    phoneCameraSessions.forEach((session) => session.setPreviewState({
+      aspectRatio: previewAspectRatio,
+      stageWidth: previewStageWidth,
+      viewportWidth: previewViewportWidth,
+      frame: workflowTab === 'BROADCAST' && previewVideoActive ? activePreviewOverlay : null,
+      isSelected: selectedCameraSource?.id === session.cameraId,
+      available: workflowTab === 'BROADCAST'
+    }));
+  }, [activePreviewOverlay, phoneCameraSessions, previewAspectRatio, previewStageWidth, previewVideoActive, previewViewportWidth, selectedCameraSource?.id, workflowTab]);
+
+  useEffect(() => () => {
+    getRemotePhoneCameraSessions().forEach((session) => session.setPreviewState({
+      aspectRatio: 16 / 7,
+      stageWidth: 800,
+      viewportWidth: 800,
+      frame: null,
+      isSelected: false,
+      available: false
+    }));
+  }, []);
+
   useEffect(() => {
     setPreviewOverlayIndex(0);
   }, [previewOverlayFrameIds]);
@@ -3761,7 +3814,7 @@ export default function Tournament() {
                         {broadcastConfig.streamStatus === 'LIVE' ? 'LIVE' : 'INACTIVE'}
                       </span>
                     </div>
-                    <div className="broadcast-preview-stage">
+                    <div className="broadcast-preview-stage" ref={previewStageRef}>
                       <video
                         ref={previewVideoRef}
                         autoPlay
@@ -3787,33 +3840,7 @@ export default function Tournament() {
                           </span>
                         </div>
                       ) : null}
-                      <BroadcastPlatformLogos />
-                      {previewVideoActive && activePreviewOverlay?.kind === 'RACE' ? (
-                        <div className="broadcast-preview-overlay broadcast-preview-overlay--lower-third" aria-live="polite">
-                          <BroadcastLowerThird frame={activePreviewOverlay} />
-                        </div>
-                      ) : previewVideoActive && activePreviewOverlay ? (
-                        <div className="broadcast-preview-overlay" aria-live="polite">
-                          {activePreviewOverlay.logoDataUrl ? (
-                            <div className="broadcast-preview-overlay__logo">
-                              <img src={activePreviewOverlay.logoDataUrl} alt={`${activePreviewOverlay.title} logo`} />
-                            </div>
-                          ) : null}
-                          <strong>{activePreviewOverlay.title}</strong>
-                          {activePreviewOverlay.players ? (
-                            <div className="broadcast-preview-overlay__players">
-                              {activePreviewOverlay.players.map((player, index) => (
-                                <div key={`${activePreviewOverlay.id}-${player.id || index}`}>
-                                  <span>{player.name}</span>
-                                  {activePreviewOverlay.showScores ? <b>{player.score}</b> : null}
-                                </div>
-                              ))}
-                            </div>
-                          ) : null}
-                          <span>{activePreviewOverlay.subtitle}</span>
-                          {activePreviewOverlay.caption ? <small>{activePreviewOverlay.caption}</small> : null}
-                        </div>
-                      ) : null}
+                      <BroadcastPreviewOverlay frame={previewVideoActive ? activePreviewOverlay : null} />
                     </div>
                     <div className="broadcast-preview-meta">
                       <span>

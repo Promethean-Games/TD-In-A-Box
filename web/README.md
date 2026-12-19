@@ -105,6 +105,8 @@ npm run lint      # Check code quality
 - **Works well on Pages today:** single-browser tournament setup, bracket management, local broadcast UI flows, TDTV viewer layout checks.
 - **Needs Supabase configured for a real multi-device field test:** shared tournament data, auth, remote phone camera pairing across devices, and synchronized broadcast state.
 
+The remote phone camera preview uses the host Broadcast Preview's crop and active overlays while the Broadcast tab is open. If another camera is selected, the phone still shows its own feed with those overlays and displays a notice. The overlay sync uses the paired WebRTC connection; the preview reports when host state is unavailable.
+
 ### Persistent TDTV comments
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the web app, then apply `supabase/migrations/20261216000000_tdtv_persistent_comments.sql` to the Supabase project. Comments are publicly readable and writable only through a validating database function; database row-level security prevents direct writes, and live delivery uses Postgres Changes. Do not put a service-role key in the web app.
