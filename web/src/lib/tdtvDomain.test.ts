@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   getTdtvPublicChannelUrl,
+  openTdtvChannel,
   isStandaloneTdtvSite,
   isTdtvPublicHostname
 } from './tdtvDomain';
@@ -29,5 +30,16 @@ describe('TDTV public domain', () => {
     expect(getTdtvPublicChannelUrl('table / one')).toBe(
       'https://watchtdtv.com/#/tdtv/channel/table%20%2F%20one'
     );
+  });
+
+  it('opens tuned channels in a separate tab without an opener', () => {
+    const open = vi.fn();
+    vi.stubGlobal('window', { open });
+    try {
+      openTdtvChannel(getTdtvPublicChannelUrl('channel-123'));
+      expect(open).toHaveBeenCalledWith('https://watchtdtv.com/#/tdtv/channel/channel-123', '_blank', 'noopener,noreferrer');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -15,3 +15,7 @@ export function getTdtvPublicChannelUrl(channelId?: string | null): string {
     ? `${TDTV_PUBLIC_ORIGIN}/#/tdtv/channel/${encodeURIComponent(channelId)}`
     : `${TDTV_PUBLIC_ORIGIN}/`;
 }
+
+export function openTdtvChannel(url: string): void {
+  window.open(url, '_blank', 'noopener,noreferrer');
+}

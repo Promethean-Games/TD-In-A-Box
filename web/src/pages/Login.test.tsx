@@ -29,4 +29,13 @@ describe('portal sign-in', () => {
     expect(markup).toContain('login-notice--error');
     expect(markup).toContain('Sign Out');
   });
+
+  it('opens the public TDTV link in a new tab without changing the app home link', () => {
+    for (const portalTarget of ['directors', 'admin'] as const) {
+      const markup = renderToStaticMarkup(<StaticRouter location="/login"><Login portalTarget={portalTarget} /></StaticRouter>);
+      expect(markup).toMatch(/<a[^>]*href="https:\/\/watchtdtv\.com\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>Watch TDTV<\/a>/);
+    }
+    const markup = renderToStaticMarkup(<StaticRouter location="/login"><Login portalTarget="app" /></StaticRouter>);
+    expect(markup).toMatch(/<a[^>]*href="\/"[^>]*>Return home<\/a>/);
+  });
 });

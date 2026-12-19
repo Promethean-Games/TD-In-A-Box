@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import { TDTV_PUBLIC_ORIGIN } from '@/lib/tdtvDomain';
 import {
   canAccessDirectorPortal,
   getCurrentUser,
@@ -197,12 +198,11 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
               {mode === 'sign-in' ? 'Need a TD profile? Create one' : 'Already registered? Sign in'}
             </button>
           )}
-          <Link
-            to={portalTarget === 'app' ? '/' : 'https://watchtdtv.com/'}
-            className="login-link"
-          >
-            {portalTarget === 'app' ? 'Return home' : 'Watch TDTV'}
-          </Link>
+          {portalTarget === 'app' ? (
+            <Link to="/" className="login-link">Return home</Link>
+          ) : (
+            <a href={`${TDTV_PUBLIC_ORIGIN}/`} className="login-link" target="_blank" rel="noopener noreferrer">Watch TDTV</a>
+          )}
         </div>
       </div>
     </div>

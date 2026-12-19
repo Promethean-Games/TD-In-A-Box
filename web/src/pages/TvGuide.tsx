@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { deriveBroadcastChannelsFromTournaments, subscribeToBroadcastPublications } from '@/lib/broadcast';
+import { openTdtvChannel, TDTV_PUBLIC_ORIGIN } from '@/lib/tdtvDomain';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './TvGuide.css';
 
@@ -51,13 +52,13 @@ export default function TvGuide() {
   const tuneToSelected = () => {
     if (filteredChannels.length === 0) return;
     const target = filteredChannels[selectedIndex];
-    if (target) window.location.assign(target.route);
+    if (target) openTdtvChannel(target.route);
   };
 
   const tuneToChannel = () => {
     const found = channels.find((channel) => Number(channel.number) === jumpChannel);
     if (found) {
-      window.location.assign(found.route);
+      openTdtvChannel(found.route);
     }
   };
 
@@ -166,7 +167,7 @@ export default function TvGuide() {
                 <span>{channels[0]?.round ?? 'Ready'}</span>
                 <span>{channels[0]?.status === 'LIVE' ? 'Live' : 'Standby'}</span>
               </div>
-              <a className="watch-btn" href={channels[0]?.route ?? 'https://watchtdtv.com/'}>Watch Live</a>
+              <a className="watch-btn" href={channels[0]?.route ?? `${TDTV_PUBLIC_ORIGIN}/`} target="_blank" rel="noopener noreferrer">Watch Live</a>
             </div>
           </section>
         )}
@@ -179,11 +180,12 @@ export default function TvGuide() {
 
           <div className="guide-rows">
             {filteredChannels.map((channel, index) => (
-              <button
+              <a
                 key={channel.id}
-                type="button"
+                href={channel.route}
+                target="_blank"
+                rel="noopener noreferrer"
                 className={`guide-row ${selectedIndex === index ? 'selected' : ''}`}
-                onClick={() => window.location.assign(channel.route)}
                 onFocus={() => setSelectedIndex(index)}
               >
                 <div className="guide-channel">
@@ -195,7 +197,7 @@ export default function TvGuide() {
                   <p>{channel.now}</p>
                 </div>
                 <div className="guide-next">{channel.next}</div>
-              </button>
+              </a>
             ))}
             {filteredChannels.length === 0 && <div className="no-results">No channels match your search.</div>}
           </div>
