@@ -69,6 +69,7 @@ import {
   calculatePrizeContributionPerPlayer,
   createUniversalPlayerProfile,
   findUniversalPlayerProfileByName,
+  getTournamentMatchQueue,
   getModifiedEliminationRacePlan,
   normalizePayoutPercentages
 } from '@/lib/tournament';
@@ -928,10 +929,7 @@ export default function Tournament() {
           .filter((match) => match.state !== 'COMPLETE')
           .sort((a, b) => a.round - b.round || a.slot - b.slot)[0]?.round ?? bracketRounds[0]?.round ?? 0;
   const remainingMatches = useMemo(
-    () =>
-      matches
-        .filter((match) => match.state !== 'COMPLETE' && match.state !== 'BYE')
-        .sort((a, b) => (a.round === b.round ? a.slot - b.slot : a.round - b.round)),
+    () => getTournamentMatchQueue(matches),
     [matches]
   );
   const carouselMatches = useMemo(

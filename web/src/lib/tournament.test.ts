@@ -3,6 +3,7 @@ import {
   TournamentEngine,
   buildDefaultPayoutPercentages,
   calculatePrizeContributionPerPlayer,
+  getTournamentMatchQueue,
   normalizeTournament,
   normalizePayoutPercentages,
   type Tournament
@@ -63,6 +64,21 @@ describe('tournament payout calculations', () => {
       'wb-r1-1:L',
       'wb-r1-2:L'
     ]);
+  });
+
+  it('keeps empty feeder placeholders out of the active match queue', () => {
+    const tournament = TournamentEngine.startTournament(TournamentEngine.generateBracket(
+      createTournamentFixture({
+        id: 'active-double-elimination-queue',
+        format: 'DOUBLE_ELIMINATION',
+        players: makePlayers(10)
+      })
+    ));
+    const queue = getTournamentMatchQueue(tournament.matches);
+
+    expect(queue.map((match) => match.id)).toContain('wb-r1-7');
+    expect(queue.map((match) => match.id)).toContain('wb-r1-8');
+    expect(queue.every((match) => match.entrants.length === 2 && match.entrants[0] !== match.entrants[1])).toBe(true);
   });
 
   it('uses total entry minus green fee for each player contribution', () => {

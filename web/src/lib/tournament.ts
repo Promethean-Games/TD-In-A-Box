@@ -40,6 +40,23 @@ export interface Match {
   resolvedDependencies?: string[];
 }
 
+export function getTournamentMatchQueue(matches: Match[]): Match[] {
+  return matches
+    .filter((match) => {
+      const entrants = match.entrants ?? [];
+      return (
+        match.state !== 'COMPLETE' &&
+        match.state !== 'BYE' &&
+        entrants.length === 2 &&
+        entrants[0] !== entrants[1] &&
+        (match.sourceDependencies ?? []).every((dependency) =>
+          (match.resolvedDependencies ?? []).includes(dependency)
+        )
+      );
+    })
+    .sort((a, b) => (a.round === b.round ? a.slot - b.slot : a.round - b.round));
+}
+
 export interface TournamentResult {
   winnerId: string | null;
   standings: string[];
