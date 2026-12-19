@@ -75,8 +75,9 @@ export default function TournamentSetup() {
   const [greenFee, setGreenFee] = useState<number>(0);
   const [payoutPositions, setPayoutPositions] = useState<number>(3);
   const [tableCount, setTableCount] = useState<number>(1);
+  const [raceTo, setRaceTo] = useState<number>(1);
   const [isRaceMenuOpen, setIsRaceMenuOpen] = useState(false);
-  const [winnersRaceTo, setWinnersRaceTo] = useState<number>(2);
+  const [winnersRaceTo, setWinnersRaceTo] = useState<number>(1);
   const [losersRaceTo, setLosersRaceTo] = useState<number>(1);
   const [hasRaceShift, setHasRaceShift] = useState(false);
   const [raceShiftStartRound, setRaceShiftStartRound] = useState<number>(3);
@@ -132,6 +133,9 @@ export default function TournamentSetup() {
   const loadTemplate = (templateId: string) => {
     const template = tournaments.find((entry) => entry.id === templateId && entry.isTemplate);
     if (!template) return;
+    const templateRaceTo = [1, 2, 3, 5, 7, 11].includes(Number(template.winnersRaceTo))
+      ? Number(template.winnersRaceTo)
+      : 1;
 
     setSelectedTemplateId(template.id);
     setName(template.name || '');
@@ -140,6 +144,7 @@ export default function TournamentSetup() {
     setGreenFee(Number(template.greenFee || 0));
     setPayoutPositions(Math.max(1, Number(template.payoutPositions || 3)));
     setTableCount(Math.max(1, Number(template.tableCount || 1)));
+    setRaceTo(templateRaceTo);
     setLocation(template.location || '');
     setVenueId(template.venueId || '');
     setVenueName(template.venueName || template.location || '');
@@ -153,8 +158,8 @@ export default function TournamentSetup() {
       setWinnersRaceToAfterShift(clampRace(Number(template.winnersRaceToAfterShift || 1)));
       setLosersRaceToAfterShift(clampRace(Number(template.losersRaceToAfterShift || 1)));
     } else {
-      setWinnersRaceTo(2);
-      setLosersRaceTo(1);
+      setWinnersRaceTo(templateRaceTo);
+      setLosersRaceTo(templateRaceTo);
       setHasRaceShift(false);
       setRaceShiftStartRound(3);
       setWinnersRaceToAfterShift(1);
@@ -193,8 +198,8 @@ export default function TournamentSetup() {
         payoutPositions,
         tableCount: Math.max(1, Number(tableCount) || 1),
         isTemplate: canSaveTemplate && saveAsTemplate,
-        winnersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedWinnersRace : 1,
-        losersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedLosersRace : 1,
+        winnersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedWinnersRace : raceTo,
+        losersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedLosersRace : raceTo,
         raceShiftStartRound: format === 'MODIFIED_ELIMINATION' ? normalizedShiftRound : null,
         winnersRaceToAfterShift: format === 'MODIFIED_ELIMINATION' ? normalizedWinnersRaceAfterShift : 1,
         losersRaceToAfterShift: format === 'MODIFIED_ELIMINATION' ? normalizedLosersRaceAfterShift : 1,
@@ -631,6 +636,31 @@ export default function TournamentSetup() {
                   value={tableCount}
                   onChange={(e) => setTableCount(Math.max(1, Number(e.target.value || 1)))}
                 />
+              </div>
+
+              <div className="form-group compact">
+                <FieldLabel
+                  htmlFor="race-to"
+                  label="Race"
+                  hint="How many games a player must win to take a match."
+                />
+                <select
+                  id="race-to"
+                  className="form-input"
+                  value={raceTo}
+                  onChange={(event) => {
+                    const nextRace = Number(event.target.value);
+                    setRaceTo(nextRace);
+                    setWinnersRaceTo(nextRace);
+                    setLosersRaceTo(nextRace);
+                    setWinnersRaceToAfterShift(nextRace);
+                    setLosersRaceToAfterShift(nextRace);
+                  }}
+                >
+                  {[1, 2, 3, 5, 7, 11].map((race) => (
+                    <option key={race} value={race}>{race}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
