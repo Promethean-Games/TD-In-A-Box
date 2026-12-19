@@ -3,9 +3,9 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
   canAccessDirectorPortal,
   getAuthenticatedAppUser,
+  getDirectorPortalUser,
   hasTrustedPlatformAdminSession,
   isAuthorizedPlatformAdminEmail,
-  provisionDirector,
   subscribeToAuthChanges,
   type AppUser
 } from '@/lib/auth';
@@ -39,7 +39,7 @@ export default function PortalRouteGuard({ portal }: { portal: ProtectedPortal }
         setState({
           status: 'denied',
           message: user && user.id !== 'guest-user'
-            ? 'Your account is signed in, but it does not have access to this portal. Contact an administrator to verify your account role and status.'
+            ? 'Your account is signed in, but it does not have access to this portal. Check your account status or contact support.'
             : undefined
         });
         return;
@@ -64,13 +64,8 @@ export default function PortalRouteGuard({ portal }: { portal: ProtectedPortal }
     };
 
     const verify = (currentRequest: number) => {
-      void getAuthenticatedAppUser()
-        .then(async (user) => {
-          if (portal === 'directors' && user?.role === 'TD') {
-            user = await provisionDirector(false);
-          }
-          return accept(user, currentRequest);
-        })
+      void (portal === 'directors' ? getDirectorPortalUser() : getAuthenticatedAppUser())
+        .then((user) => accept(user, currentRequest))
         .catch((error: unknown) => {
         console.error(`Unable to verify ${portal} portal access.`, error);
         if (active && currentRequest === request) {

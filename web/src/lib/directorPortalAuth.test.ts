@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const supabaseMock = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  auth: {
+    getUser: vi.fn(),
+    getSession: vi.fn(),
+    refreshSession: vi.fn()
+  }
+}));
+
+vi.mock('@/lib/supabase', () => ({
+  isSupabaseConfigured: true,
+  supabase: supabaseMock
+}));
+
+import { canAccessDirectorPortal, getDirectorPortalUser } from './auth';
+
+function account(role: string, status = 'ACTIVE') {
+  return {
+    id: 'director-account',
+    email: 'director@example.com',
+    user_metadata: {},
+    app_metadata: { role, status, tier: 'BASIC', verified: false }
+  };
+}
+
+describe('director portal session provisioning', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    supabaseMock.rpc.mockResolvedValue({ error: null });
+    supabaseMock.auth.getSession.mockResolvedValue({
+      data: { session: { user: account('TD') } },
+      error: null
+    });
+    supabaseMock.auth.refreshSession.mockResolvedValue({ error: null });
+  });
+
+  it('provisions an active existing session without administrator verification', async () => {
+    supabaseMock.auth.getUser
+      .mockResolvedValueOnce({ data: { user: account('USER') }, error: null })
+      .mockResolvedValueOnce({ data: { user: account('TD') }, error: null });
+
+    const user = await getDirectorPortalUser();
+
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('provision_director', { p_onboarding: true });
+    expect(user?.verified).toBe(false);
+    expect(canAccessDirectorPortal(user)).toBe(true);
+  });
+
+  it('repairs existing director profiles without re-onboarding them', async () => {
+    supabaseMock.auth.getUser.mockResolvedValue({ data: { user: account('TD') }, error: null });
+
+    expect(canAccessDirectorPortal(await getDirectorPortalUser())).toBe(true);
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('provision_director', { p_onboarding: false });
+  });
+
+  it('does not provision guests, suspended accounts, or venue administrators', async () => {
+    supabaseMock.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+    expect(canAccessDirectorPortal(await getDirectorPortalUser())).toBe(false);
+    supabaseMock.auth.getUser.mockResolvedValueOnce({ data: { user: account('USER', 'SUSPENDED') }, error: null });
+    expect(canAccessDirectorPortal(await getDirectorPortalUser())).toBe(false);
+    supabaseMock.auth.getUser.mockResolvedValueOnce({ data: { user: account('VENUE_ADMIN') }, error: null });
+    expect(canAccessDirectorPortal(await getDirectorPortalUser())).toBe(true);
+    expect(supabaseMock.rpc).not.toHaveBeenCalled();
+  });
+
+  it('surfaces provisioning errors instead of granting portal access', async () => {
+    supabaseMock.auth.getUser.mockResolvedValue({ data: { user: account('USER') }, error: null });
+    supabaseMock.rpc.mockResolvedValue({ error: { message: 'This account is not active' } });
+
+    await expect(getDirectorPortalUser()).rejects.toThrow('This account is not active');
+  });
+
+  it('refreshes a session with stale role metadata after provisioning', async () => {
+    supabaseMock.auth.getUser
+      .mockResolvedValueOnce({ data: { user: account('USER') }, error: null })
+      .mockResolvedValueOnce({ data: { user: account('TD') }, error: null });
+    supabaseMock.auth.getSession.mockResolvedValue({
+      data: { session: { user: account('USER') } },
+      error: null
+    });
+
+    await getDirectorPortalUser();
+    expect(supabaseMock.auth.refreshSession).toHaveBeenCalledOnce();
+  });
+});

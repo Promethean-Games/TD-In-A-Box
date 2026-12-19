@@ -541,6 +541,15 @@ export async function provisionDirector(onboarding: boolean): Promise<AppUser> {
   return user;
 }
 
+export async function getDirectorPortalUser(): Promise<AppUser | null> {
+  const user = await getAuthenticatedAppUser();
+  if (user && user.id !== 'guest-user' && user.status === 'ACTIVE') {
+    if (user.role === 'USER') return provisionDirector(true);
+    if (user.role === 'TD') return provisionDirector(false);
+  }
+  return user;
+}
+
 export async function hasTrustedPlatformAdminSession(): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase authentication is not configured.');
