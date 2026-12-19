@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getBroadcastMatchPlayers, getBroadcastTableMatch } from './broadcastMatch';
-import type { Match, Player } from './tournament';
+import { TournamentEngine, buildDefaultPayoutPercentages, type Match, type Player, type Tournament } from './tournament';
 
 function match(id: string, slot: number, entrants: string[]): Match {
   return { id, round: 1, slot, entrants, winnerId: null, loserId: null, state: 'READY', result: null };
@@ -44,5 +44,32 @@ describe('broadcast table match', () => {
       { id: '', name: 'Open table', score: 0 },
       { id: 'a', name: 'Player a', score: 1 }
     ]);
+  });
+
+  it.each([
+    { playerCount: 16, expectedSlot: 0 },
+    { playerCount: 12, expectedSlot: 4 }
+  ])('selects the first playable table at tournament start with $playerCount players', ({ playerCount, expectedSlot }) => {
+    const entrants = Array.from({ length: playerCount }, (_, index) => ({
+      ...player(String(index + 1), 0),
+      seed: index + 1,
+      entryOrder: index + 1
+    }));
+    const tournament: Tournament = {
+      id: `broadcast-${playerCount}`, name: 'Broadcast test', format: 'DOUBLE_ELIMINATION',
+      status: 'DRAFT', seedingMethod: 'ENTERED', tableCount: 2, isTemplate: false,
+      players: entrants, matches: [], bracketGenerated: false, entryFee: 10, greenFee: 0,
+      payoutPositions: 3, payoutPercentages: buildDefaultPayoutPercentages(3),
+      winnersRaceTo: 1, losersRaceTo: 1, raceShiftStartRound: null,
+      winnersRaceToAfterShift: 1, losersRaceToAfterShift: 1, payouts: [],
+      createdAt: '', updatedAt: ''
+    };
+    const started = TournamentEngine.startTournament(TournamentEngine.generateBracket(tournament));
+    const tableMatches = started.matches
+      .filter((entry) => entry.state === 'READY' || entry.state === 'IN_PROGRESS')
+      .sort((a, b) => a.round - b.round || a.slot - b.slot);
+    const selected = getBroadcastTableMatch(tableMatches, 1);
+    expect(selected?.slot).toBe(expectedSlot);
+    expect(getBroadcastMatchPlayers(selected, entrants).map((entry) => entry.id)).toEqual(selected?.entrants);
   });
 });
