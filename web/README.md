@@ -113,6 +113,12 @@ New director tournaments synchronize to `public.tournaments` when the director i
 
 Director portal builds cache the application shell for offline reopening after the director has signed in and the shell has installed. New tournaments and edits are retained locally while offline and retried after reconnecting. The shared copy uses revision checks; if another device changed it, synchronization pauses for that tournament until the director chooses the device or shared copy. Keep browser data until pending changes are synchronized. Offline access uses a previously verified local session and cannot confirm account suspension or tier changes until reconnection; shared writes are always authorized by the server.
 
+### Tournament of Champions
+
+The director dashboard links to ToC seasons. An authenticated director can create seasons with start and end dates, required appearances, required podium finishes, a top-place cutoff, and either an AND or OR qualification rule. Season settings require an online Supabase connection and the `20261219120000_toc_seasons.sql` migration. Enroll a tournament when creating it and set its event date within the season.
+
+Only completed, enrolled tournaments dated within the season count. Link entrants to their universal player IDs before generating their bracket; unlinked entrants are excluded from standings. Existing universal player profile lookup is stored in the browser, so creating or linking profiles on a different device requires that profile to be available there. After completion, confirm the ordered top placements on the ToC page, including any unlinked players. Until enough places are confirmed for the current cutoff, podium counts remain pending. Tournament enrollment and placements synchronize with the tournament snapshot; resolve any tournament synchronization conflicts before relying on cross-device results.
+
 ### Pro+ test account setup
 
 For a privileged feature-testing account, create the user in the configured Supabase project using the Supabase Dashboard or another trusted admin-only tool. Do not add its password or a service-role key to this repository or any `VITE_` environment variable.

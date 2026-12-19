@@ -15,6 +15,7 @@ import Dashboard from '@/pages/Dashboard';
 import Tournament from '@/pages/Tournament';
 import TournamentSetup from '@/pages/TournamentSetup';
 import Tournaments from '@/pages/Tournaments';
+import Toc from '@/pages/Toc';
 import Workspace from '@/pages/Workspace';
 import BroadcastView from '@/pages/BroadcastView';
 import CameraSender from '@/pages/CameraSender';
@@ -164,6 +165,7 @@ export function AppLayout() {
                   <Route path="/" element={<Dashboard />} />
                   <Route path="/account" element={<AccountPage />} />
                   <Route path="/tournaments" element={<Tournaments />} />
+                  <Route path="/toc" element={<Toc />} />
                   <Route path="/tournament/new" element={<TournamentSetup />} />
                   <Route path="/tournament/:id" element={<Tournament />} />
                   <Route path="/tournament/:id/workspace" element={<Workspace />} />
@@ -186,6 +188,7 @@ export function AppLayout() {
                   <Route path="/admin/*" element={<AdminConsole />} />
                 </Route>
                 <Route path="/tournaments" element={<Tournaments />} />
+                <Route path="/toc" element={<Toc />} />
                 <Route path="/tournament/new" element={<TournamentSetup />} />
                 <Route path="/tournament/:id" element={<Tournament />} />
                 <Route path="/tournament/:id/workspace" element={<Workspace />} />

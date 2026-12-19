@@ -2978,7 +2978,10 @@ export default function Tournament() {
       if (existingPublication && existingPublication.channelId !== publication.channelId) {
         throw new Error('This tournament is already published on a different TDTV channel. Cancel its existing publication before changing channels.');
       }
-      if (!existingPublication) {
+      if (existingPublication?.status === 'ENDED') {
+        throw new Error('An ended TDTV broadcast cannot be restarted. Create a new tournament publication instead.');
+      }
+      if (!existingPublication || existingPublication.status === 'CANCELLED') {
         await publishTdtvBroadcast({
           tournamentId: publication.tournamentId,
           channelId: publication.channelId,
@@ -2989,6 +2992,7 @@ export default function Tournament() {
           scheduledStart: new Date().toISOString(),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
           status: 'SCHEDULED',
+          expectedUpdatedAt: existingPublication?.updatedAt,
           publicInfo: { now: publication.now, next: publication.next, round: publication.round }
         });
       }

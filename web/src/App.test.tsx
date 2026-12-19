@@ -29,12 +29,16 @@ vi.mock('@/components/PortalRouteGuard', () => ({ default: () => <div>Protected 
 vi.mock('@/components/TournamentSyncStatus', () => ({ default: () => null }));
 vi.mock('@/pages/CameraSender', async () => {
   const { useParams } = await import('react-router-dom');
-  return { default: () => <div>Camera link: {useParams().pairCode}</div> };
+  function CameraSender() {
+    return <div>Camera link: {useParams().pairCode}</div>;
+  }
+  return { default: CameraSender };
 });
 vi.mock('@/pages/Dashboard', () => ({ default: () => null }));
 vi.mock('@/pages/Tournament', () => ({ default: () => null }));
 vi.mock('@/pages/TournamentSetup', () => ({ default: () => null }));
 vi.mock('@/pages/Tournaments', () => ({ default: () => null }));
+vi.mock('@/pages/Toc', () => ({ default: () => <div>ToC seasons</div> }));
 vi.mock('@/pages/Workspace', () => ({ default: () => null }));
 vi.mock('@/pages/BroadcastView', () => ({ default: () => null }));
 vi.mock('@/pages/TdtvViewer', () => ({ default: () => null }));
@@ -87,5 +91,13 @@ describe('camera link routing', () => {
     state.requiresPasswordReset = false;
 
     expect(renderPath('/tournaments')).toContain('Protected portal');
+    expect(renderPath('/toc')).toContain('Protected portal');
+  });
+
+  it('exposes ToC seasons on the regular app route', () => {
+    vi.stubGlobal('window', { location: { hostname: 'localhost' } });
+    state.portal = 'app';
+    state.requiresPasswordReset = false;
+    expect(renderPath('/toc')).toContain('ToC seasons');
   });
 });

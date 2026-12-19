@@ -42,6 +42,8 @@ test('shared tournament snapshots are atomic, versioned and owner-scoped', async
     const snapshot = {
       id, name: 'First', format: 'SINGLE_ELIMINATION', status: 'DRAFT', seedingMethod: 'ENTERED',
       tableCount: 1, isTemplate: false, venueId: 'custom', entryFee: 0, greenFee: 0, payoutPositions: 3,
+      tocSeasonId: '33333333-3333-4333-8333-333333333333', tocEventDate: '2026-12-19',
+      tocPlacements: [player],
       players: [{ id: player, displayName: 'Player', seed: 1, wins: 0, losses: 0, eliminated: false }],
       matches: [{ id: 'match-1', result: null }]
     };
@@ -54,6 +56,9 @@ test('shared tournament snapshots are atomic, versioned and owner-scoped', async
     let rows = await db.query('select name, sync_revision, sync_snapshot, venue_id from public.tournaments');
     assert.equal(rows.rows[0].name, 'First');
     assert.equal(rows.rows[0].sync_snapshot.matches[0].id, 'match-1');
+    assert.equal(rows.rows[0].sync_snapshot.tocSeasonId, snapshot.tocSeasonId);
+    assert.equal(rows.rows[0].sync_snapshot.tocEventDate, snapshot.tocEventDate);
+    assert.deepEqual(rows.rows[0].sync_snapshot.tocPlacements, [player]);
     assert.equal(rows.rows[0].venue_id, null);
     assert.equal((await db.query('select count(*)::int as count from public.tournament_players')).rows[0].count, 1);
     await db.exec('set role authenticated');

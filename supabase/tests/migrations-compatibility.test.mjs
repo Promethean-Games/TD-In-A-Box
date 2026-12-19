@@ -281,6 +281,49 @@ test('all pending migrations apply in order to an isolated compatible schema', a
         )`)).rows[0].count,
       4
     );
+
+    await db.exec(`reset role;
+      update public.profiles set tier = 'PRO_PLUS'
+      where id = '11111111-1111-4111-8111-111111111111';
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);`);
+    const publish = (tournamentId) => db.query(
+      'select * from public.publish_tdtv_broadcast($1::jsonb)',
+      [JSON.stringify({
+        tournament_id: tournamentId,
+        channel_id: 'channel-fixture',
+        channel_number: '01',
+        title: tournamentId,
+        scheduled_start_at: new Date().toISOString()
+      })]
+    );
+    const firstBroadcast = (await publish('broadcast-reuse-old')).rows[0];
+    const liveBroadcast = (await db.query(
+      'select * from public.update_tdtv_broadcast_status($1, $2, $3)',
+      ['channel-fixture', 'LIVE', firstBroadcast.updated_at]
+    )).rows[0];
+    await db.query(
+      'select * from public.update_tdtv_broadcast_status($1, $2, $3)',
+      ['channel-fixture', 'ENDED', liveBroadcast.updated_at]
+    );
+    const reusedBroadcast = (await publish('broadcast-reuse-new')).rows[0];
+    assert.equal(reusedBroadcast.status, 'SCHEDULED');
+    assert.equal(
+      (await db.query(`select count(*)::int as count from public.get_my_tdtv_broadcasts()
+        where channel_id = 'channel-fixture'`)).rows[0].count,
+      2
+    );
+    await assert.rejects(publish('broadcast-reuse-active-conflict'), /channel already has an active broadcast/);
+    const startedBroadcast = (await db.query(
+      'select * from public.update_tdtv_broadcast_status($1, $2, $3)',
+      ['channel-fixture', 'LIVE', reusedBroadcast.updated_at]
+    )).rows[0];
+    assert.equal(startedBroadcast.tournament_id, 'broadcast-reuse-new');
+    assert.equal(
+      (await db.query(`select status from public.get_my_tdtv_broadcasts()
+        where tournament_id = 'broadcast-reuse-old'`)).rows[0].status,
+      'ENDED'
+    );
   } finally {
     await db.close();
   }

@@ -597,7 +597,7 @@ create table if not exists public.tdtv_broadcasts (
   broadcast_id uuid not null default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
   tournament_id text not null check (length(btrim(tournament_id)) between 1 and 100),
-  channel_id text not null unique check (length(btrim(channel_id)) between 1 and 64),
+  channel_id text not null check (length(btrim(channel_id)) between 1 and 64),
   channel_number text not null default '00',
   title text not null check (length(btrim(title)) between 1 and 120),
   venue_name text check (venue_name is null or length(btrim(venue_name)) between 1 and 100),
@@ -670,6 +670,11 @@ alter table public.tdtv_broadcast_directory add constraint tdtv_broadcast_direct
 
 create index if not exists tdtv_broadcasts_owner_updated_at_idx
   on public.tdtv_broadcasts (owner_id, updated_at desc);
+alter table public.tdtv_broadcasts
+  drop constraint if exists tdtv_broadcasts_channel_id_key;
+create unique index if not exists tdtv_broadcasts_active_channel_id_key
+  on public.tdtv_broadcasts (channel_id)
+  where status not in ('ENDED', 'CANCELLED');
 create index if not exists tdtv_broadcast_directory_schedule_idx
   on public.tdtv_broadcast_directory (scheduled_start_at);
 
@@ -831,6 +836,17 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text || ':' || clean_tournament_id, 0));
+  perform pg_advisory_xact_lock(hashtextextended('tdtv-channel:' || clean_channel_id, 0));
+
+  if exists (
+    select 1
+    from public.tdtv_broadcasts b
+    where b.channel_id = clean_channel_id
+      and b.status not in ('ENDED', 'CANCELLED')
+      and (b.owner_id <> auth.uid() or b.tournament_id <> clean_tournament_id)
+  ) then
+    raise exception 'This TDTV channel already has an active broadcast. End it before publishing another tournament.';
+  end if;
 
   select b.channel_id, b.status, b.updated_at
     into previous_channel_id, previous_status, previous_updated_at
@@ -862,7 +878,7 @@ begin
     clean_public_info,
     schedule_start, schedule_end, 'SCHEDULED'
   )
-  on conflict (owner_id, tournament_id) do update
+  on conflict on constraint tdtv_broadcasts_pkey do update
   set channel_id = excluded.channel_id,
       channel_number = excluded.channel_number,
       title = excluded.title,
@@ -904,7 +920,7 @@ begin
     broadcast_row.status, broadcast_row.started_at, broadcast_row.ended_at,
     broadcast_row.heartbeat_at, broadcast_row.updated_at
   )
-  on conflict (channel_id) do update set
+  on conflict on constraint tdtv_broadcast_directory_pkey do update set
     broadcast_id = excluded.broadcast_id,
     channel_number = excluded.channel_number,
     title = excluded.title,
@@ -978,6 +994,7 @@ begin
   from public.tdtv_broadcasts b
   where b.channel_id = btrim(p_channel_id)
     and b.owner_id = auth.uid()
+    and b.status not in ('ENDED', 'CANCELLED')
   for update;
   if not found then
     raise exception 'Broadcast not found for the signed-in owner.';
@@ -1029,7 +1046,7 @@ begin
         when requested_status = b.status then b.updated_at
         else now()
       end
-  where b.owner_id = auth.uid() and b.channel_id = broadcast_row.channel_id
+  where b.owner_id = auth.uid() and b.broadcast_id = broadcast_row.broadcast_id
   returning b.* into broadcast_row;
 
   update public.tdtv_broadcast_directory d
@@ -1038,7 +1055,8 @@ begin
       ended_at = broadcast_row.ended_at,
       heartbeat_at = broadcast_row.heartbeat_at,
       updated_at = broadcast_row.updated_at
-  where d.channel_id = broadcast_row.channel_id;
+  where d.channel_id = broadcast_row.channel_id
+    and d.broadcast_id = broadcast_row.broadcast_id;
 
   return query select
     broadcast_row.broadcast_id, broadcast_row.channel_id, broadcast_row.tournament_id, broadcast_row.channel_number,
@@ -1165,7 +1183,7 @@ begin
     b.ended_at, b.heartbeat_at, b.created_at, b.updated_at
   from public.tdtv_broadcasts b
   where b.owner_id = auth.uid()
-  order by b.updated_at desc;
+  order by b.updated_at asc;
 end;
 $$;
 

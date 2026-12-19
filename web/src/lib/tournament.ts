@@ -96,6 +96,9 @@ export interface Tournament {
   venueId?: string | null;
   venueName?: string;
   date?: string;
+  tocSeasonId?: string | null;
+  tocEventDate?: string;
+  tocPlacements?: string[];
   createdAt: string;
   updatedAt: string;
   sync?: TournamentSync;
@@ -105,7 +108,7 @@ export type TournamentCreateConfig = Partial<Pick<Tournament,
   'entryFee' | 'greenFee' | 'addedMoney' | 'deductions' | 'payoutPositions' | 'payoutPercentages' |
   'isTemplate' | 'tableCount' | 'seedingMethod' | 'winnersRaceTo' | 'losersRaceTo' |
   'raceShiftStartRound' | 'winnersRaceToAfterShift' | 'losersRaceToAfterShift' |
-  'location' | 'venueId' | 'venueName' | 'date'
+  'location' | 'venueId' | 'venueName' | 'date' | 'tocSeasonId' | 'tocEventDate'
 >>;
 
 export function getTemplateAdditionalSettings(template: Tournament | undefined): TournamentCreateConfig {
@@ -487,6 +490,12 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
     venueId: typeof tournament.venueId === 'string' && tournament.venueId.trim().length > 0 ? tournament.venueId : null,
     venueName: typeof tournament.venueName === 'string' && tournament.venueName.trim().length > 0 ? tournament.venueName.trim() : undefined,
     date: typeof tournament.date === 'string' && tournament.date ? tournament.date : undefined,
+    tocSeasonId: typeof tournament.tocSeasonId === 'string' && tournament.tocSeasonId ? tournament.tocSeasonId : null,
+    tocEventDate: typeof tournament.tocEventDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tournament.tocEventDate)
+      ? tournament.tocEventDate : undefined,
+    tocPlacements: Array.isArray(tournament.tocPlacements)
+      ? tournament.tocPlacements.filter((id): id is string => typeof id === 'string')
+      : [],
     createdAt: typeof tournament.createdAt === 'string' && tournament.createdAt.trim().length > 0 ? tournament.createdAt : new Date().toISOString(),
     updatedAt: typeof tournament.updatedAt === 'string' && tournament.updatedAt.trim().length > 0 ? tournament.updatedAt : new Date().toISOString(),
     sync: tournament.sync && typeof tournament.sync.ownerId === 'string' ? tournament.sync : undefined
@@ -636,6 +645,9 @@ export class TournamentDatabase {
             )
           : 1,
       payouts: [],
+      tocSeasonId: config.tocSeasonId ?? null,
+      tocEventDate: config.tocEventDate,
+      tocPlacements: [],
       location: typeof config.location === 'string' && config.location.trim().length > 0 ? config.location.trim() : undefined,
       venueId: typeof config.venueId === 'string' && config.venueId.trim().length > 0 ? config.venueId : null,
       venueName: typeof config.venueName === 'string' && config.venueName.trim().length > 0 ? config.venueName.trim() : undefined,

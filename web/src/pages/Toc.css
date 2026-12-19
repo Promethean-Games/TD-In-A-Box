@@ -1,0 +1,17 @@
+.toc-page { max-width: 1100px; margin: auto; padding: 24px; color: #eef4f7; }
+.toc-page a { color: #72d9ff; }
+.toc-page h1, .toc-page h2 { margin-bottom: 8px; }
+.toc-page p { color: #b8c5cc; }
+.toc-panel { margin: 20px 0; padding: 20px; border: 1px solid #33434b; border-radius: 12px; background: #101b21; }
+.toc-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: end; }
+.toc-settings label, .toc-season-select, .toc-placements label { display: grid; gap: 6px; }
+.toc-page input, .toc-page select { width: 100%; padding: 9px; color: #eef4f7; background: #1a2a32; border: 1px solid #54666f; border-radius: 6px; }
+.toc-page button { padding: 10px 14px; border: 0; border-radius: 6px; background: #36ba82; color: #03150b; font-weight: 700; cursor: pointer; }
+.toc-page button:disabled { opacity: .6; cursor: wait; }
+.toc-season-select { max-width: 360px; }
+.toc-placements { display: grid; }
+.toc-placements label { margin: 10px 0; max-width: 340px; }
+.toc-table-wrap { overflow-x: auto; }
+.toc-page table { border-collapse: collapse; width: 100%; text-align: left; }
+.toc-page th, .toc-page td { padding: 10px; border-bottom: 1px solid #33434b; }
+.toc-error { color: #ffaaa8 !important; }

@@ -25,6 +25,7 @@ type TournamentRow = {
   createdAt?: string | number;
   updatedAt?: string;
   date?: string;
+  tocEventDate?: string;
   location?: string;
   isTemplate?: boolean;
   tableCount?: number;
@@ -128,7 +129,7 @@ export default function Tournaments() {
     const tournament = tournamentList.find((entry) => entry.id === id);
     const originalDate = tournament?.date || tournament?.createdAt;
     let parsedDate: string | undefined;
-    if (editDate && originalDate && editDate !== toLocalDateTimeInput(originalDate).slice(0, 10)) {
+    if (editDate && originalDate && editDate !== (tournament?.tocEventDate || toLocalDateTimeInput(originalDate).slice(0, 10))) {
       try {
         parsedDate = changeLocalTournamentDate(originalDate, editDate);
       } catch {
@@ -139,7 +140,7 @@ export default function Tournaments() {
     updateTournament(id, {
       name: trimmedName,
       format: editFormat,
-      ...(parsedDate ? { date: parsedDate } : {})
+      ...(parsedDate ? { date: parsedDate, ...(tournament?.tocSeasonId ? { tocEventDate: editDate } : {}) } : {})
     });
     cancelEdit();
   };
@@ -182,7 +183,8 @@ export default function Tournaments() {
 
   const rowPlayers = (count: number) => count > 0 ? `${count}` : '0';
 
-  const getEditableDate = (tournament: { date?: string; createdAt?: string | number }) => {
+  const getEditableDate = (tournament: { date?: string; createdAt?: string | number; tocEventDate?: string }) => {
+    if (tournament.tocEventDate) return tournament.tocEventDate;
     const value = tournament.date || tournament.createdAt;
     const date = value ? new Date(value) : new Date();
     return toLocalDateTimeInput(Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString()).slice(0, 10);

@@ -147,7 +147,11 @@ export async function refreshOwnedTdtvBroadcasts(): Promise<TdtvBroadcastDirecto
   if (error) throw new Error(`Unable to load your TDTV publications: ${error.message}`);
   const rows = Array.isArray(data) ? data as DatabaseBroadcastRow[] : [];
   const owned = rows.map(mapBroadcastRow);
-  ownedDirectory = new Map(owned.map((entry) => [entry.channelId, entry]));
+  ownedDirectory = new Map(
+    [...owned]
+      .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt))
+      .map((entry) => [entry.channelId, entry])
+  );
   emitDirectoryChanged();
   return owned;
 }

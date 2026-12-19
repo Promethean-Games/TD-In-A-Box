@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { TournamentFormat, calculatePrizeContributionPerPlayer, getTemplateAdditionalSettings } from '@/lib/tournament';
@@ -14,6 +14,7 @@ import {
 } from '@/lib/subscription';
 import { getChannelRegistry } from '@/lib/channel';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
+import { listTocSeasons, tournamentFallsInSeason, type TocSeason } from '@/lib/toc';
 import './TournamentSetup.css';
 
 const FORMATS: { value: TournamentFormat; label: string; description: string; accent: string }[] = [
@@ -91,6 +92,25 @@ export default function TournamentSetup() {
   const [eventDateTime, setEventDateTime] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [loading, setLoading] = useState(false);
+  const [includeInToc, setIncludeInToc] = useState(false);
+  const [tocSeasons, setTocSeasons] = useState<TocSeason[]>([]);
+  const [tocSeasonId, setTocSeasonId] = useState('');
+  const [tocError, setTocError] = useState('');
+  const [tocLoading, setTocLoading] = useState(false);
+  useEffect(() => {
+    if (!includeInToc) return;
+    let active = true;
+    setTocLoading(true);
+    setTocError('');
+    void listTocSeasons().then((seasons) => {
+      if (active) setTocSeasons(seasons);
+    }).catch((error: unknown) => {
+      if (active) setTocError(error instanceof Error ? error.message : 'Unable to load ToC seasons.');
+    }).finally(() => {
+      if (active) setTocLoading(false);
+    });
+    return () => { active = false; };
+  }, [includeInToc]);
   const currentUser = getCurrentUser();
   const accessTier = getEffectiveTier(currentUser);
   const payoutPositionLimit = getTournamentPayoutPositionLimit(accessTier) ?? 100;
@@ -180,6 +200,15 @@ export default function TournamentSetup() {
       alert('Chip Tournament is available to paid members on Pro, Pro+, and Venue tiers.');
       return;
     }
+    if (includeInToc) {
+      const season = tocSeasons.find((entry) => entry.id === tocSeasonId);
+      const eventDate = new Date(eventDateTime);
+      if (tocLoading || tocError || !season || !eventDateTime || saveAsTemplate ||
+          Number.isNaN(eventDate.getTime()) || !tournamentFallsInSeason({ date: eventDate.toISOString() }, season)) {
+        alert('Choose a ToC season and an event date within that season. Templates cannot be enrolled.');
+        return;
+      }
+    }
 
     setLoading(true);
     try {
@@ -206,7 +235,9 @@ export default function TournamentSetup() {
         location: finalLocation,
         venueId: resolvedVenue?.id ?? (venueId || null),
         venueName: finalVenueName,
-        date: eventDateTime ? new Date(eventDateTime).toISOString() : new Date().toISOString()
+        date: eventDateTime ? new Date(eventDateTime).toISOString() : new Date().toISOString(),
+        tocSeasonId: includeInToc ? tocSeasonId : null,
+        tocEventDate: includeInToc ? eventDateTime.slice(0, 10) : undefined
       });
       if (!newTournament || !newTournament.id) {
         throw new Error('Tournament could not be created.');
@@ -257,6 +288,24 @@ export default function TournamentSetup() {
         )}
 
         <form onSubmit={handleSubmit} className="setup-form-card">
+          <div className="toc-enrollment">
+            <label>
+              <input type="checkbox" checked={includeInToc} onChange={(event) => setIncludeInToc(event.target.checked)} />
+              Include this tournament in a Tournament of Champions season
+            </label>
+            {includeInToc && (
+              <div>
+                <label htmlFor="toc-season">ToC season</label>{' '}
+                <select id="toc-season" className="form-input" value={tocSeasonId} onChange={(event) => setTocSeasonId(event.target.value)}>
+                  <option value="">Select a season</option>
+                  {tocSeasons.map((season) => <option key={season.id} value={season.id}>{season.name} ({season.starts_on}–{season.ends_on})</option>)}
+                </select>
+                {tocLoading && <p>Loading seasons...</p>}
+                {tocError && <p role="alert">{tocError}</p>}
+                <p>The event date must fall within the selected season. <Link to="/toc">Manage ToC seasons</Link></p>
+              </div>
+            )}
+          </div>
           <div className="form-grid">
             <div className="form-group">
               <FieldLabel
