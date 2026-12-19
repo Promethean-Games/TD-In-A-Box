@@ -75,12 +75,15 @@ export default function PortalRouteGuard({ portal }: { portal: ProtectedPortal }
     };
 
     verify(++request);
+    const verifyAfterReconnect = () => verify(++request);
+    window.addEventListener('online', verifyAfterReconnect);
     const unsubscribe = subscribeToAuthChanges(() => {
       const currentRequest = ++request;
       window.setTimeout(() => verify(currentRequest), 0);
     });
     return () => {
       active = false;
+      window.removeEventListener('online', verifyAfterReconnect);
       unsubscribe();
     };
   }, [portal]);

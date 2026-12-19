@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const supabaseMock = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -26,6 +26,9 @@ function account(role: string, status = 'ACTIVE') {
 }
 
 describe('director portal session provisioning', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   beforeEach(() => {
     vi.resetAllMocks();
     supabaseMock.rpc.mockResolvedValue({ error: null });
@@ -83,5 +86,26 @@ describe('director portal session provisioning', () => {
 
     await getDirectorPortalUser();
     expect(supabaseMock.auth.refreshSession).toHaveBeenCalledOnce();
+  });
+
+  it('only reopens offline for a director verified on this browser', async () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key)
+    };
+    vi.stubGlobal('window', { localStorage: storage });
+    vi.stubGlobal('navigator', { onLine: true });
+    supabaseMock.auth.getUser.mockResolvedValue({ data: { user: account('TD') }, error: null });
+    const verified = await getDirectorPortalUser();
+    expect(verified?.id).toBe('director-account');
+
+    vi.stubGlobal('navigator', { onLine: false });
+    supabaseMock.auth.getUser.mockClear();
+    expect((await getDirectorPortalUser())?.id).toBe('director-account');
+    expect(supabaseMock.auth.getUser).not.toHaveBeenCalled();
+    storage.setItem('tdiab_verified_offline_director', 'different-account');
+    expect(await getDirectorPortalUser()).toBeNull();
   });
 });
