@@ -80,6 +80,18 @@ Broadcast moderation is an additional incremental migration, not part of that
 bootstrap. See [TDTV broadcast moderation](docs/TDTV_BROADCAST_MODERATION.md) for
 deployment ordering, rollback, staging verification, and media limitations.
 
+Viewer commenting requires the incremental migrations through
+`20261219160000_viewer_profiles.sql`, including the director onboarding
+migration, even on a freshly bootstrapped project. Deploy the public
+`viewer-signup` Edge Function using `supabase functions deploy viewer-signup`;
+its server-side Supabase service role key must never be exposed to the browser.
+Viewer registrations are immediately usable without an email confirmation.
+Their email addresses are **not verified** and must not be used as proof of
+identity or to grant director or administrator access. The endpoint limits
+registrations globally to 30 attempts per minute; monitor and adjust this limit
+for expected traffic and abuse. TD accounts continue to use their existing
+registration and confirmation flow.
+
 The bootstrap does not alter `application_reports`, existing Auth credentials,
 or other user accounts' Auth metadata.
 

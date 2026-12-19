@@ -438,6 +438,7 @@ create table if not exists public.tdtv_comment_rooms (
 create table if not exists public.tdtv_comments (
   id uuid primary key,
   tournament_id text not null references public.tdtv_comment_rooms(tournament_id) on delete cascade,
+  author_id uuid references auth.users(id) on delete cascade,
   display_name text not null check (length(display_name) between 1 and 32 and length(btrim(display_name)) > 0),
   body text not null check (length(body) between 1 and 300 and length(btrim(body)) > 0),
   created_at timestamptz not null default now()
@@ -476,9 +477,22 @@ as $$
 declare
   existing_comment public.tdtv_comments%rowtype;
   room_closed_at timestamptz;
-  clean_name text := btrim(p_display_name);
+  author_id uuid := auth.uid();
+  clean_name text;
   clean_body text := btrim(p_body);
 begin
+  if author_id is null then
+    raise exception 'Sign in or create a profile before commenting.';
+  end if;
+
+  select coalesce(nullif(btrim(p.username), ''), nullif(btrim(p.name), ''))
+  into clean_name
+  from public.profiles p
+  where p.id = author_id and p.status = 'ACTIVE';
+  if clean_name is null then
+    raise exception 'Create an active profile before commenting.';
+  end if;
+
   if p_message_id is null
     or p_tournament_id is null
     or length(p_tournament_id) < 1
@@ -497,6 +511,9 @@ begin
   from public.tdtv_comments c
   where c.id = p_message_id and c.tournament_id = p_tournament_id;
   if found then
+    if existing_comment.author_id is not null and existing_comment.author_id <> author_id then
+      raise exception 'This comment belongs to another profile.';
+    end if;
     return query select existing_comment.id, existing_comment.tournament_id, existing_comment.display_name, existing_comment.body, existing_comment.created_at;
     return;
   end if;
@@ -517,12 +534,15 @@ begin
   from public.tdtv_comments c
   where c.id = p_message_id and c.tournament_id = p_tournament_id;
   if found then
+    if existing_comment.author_id is not null and existing_comment.author_id <> author_id then
+      raise exception 'This comment belongs to another profile.';
+    end if;
     return query select existing_comment.id, existing_comment.tournament_id, existing_comment.display_name, existing_comment.body, existing_comment.created_at;
     return;
   end if;
 
-  return query insert into public.tdtv_comments as inserted (id, tournament_id, display_name, body)
-  values (p_message_id, p_tournament_id, clean_name, clean_body)
+  return query insert into public.tdtv_comments as inserted (id, tournament_id, author_id, display_name, body)
+  values (p_message_id, p_tournament_id, author_id, clean_name, clean_body)
   returning inserted.id, inserted.tournament_id, inserted.display_name, inserted.body, inserted.created_at;
 end;
 $$;
@@ -566,7 +586,8 @@ end;
 $$;
 
 revoke all on function public.post_tdtv_comment(uuid, text, text, text) from public;
-grant execute on function public.post_tdtv_comment(uuid, text, text, text) to anon, authenticated;
+revoke execute on function public.post_tdtv_comment(uuid, text, text, text) from anon;
+grant execute on function public.post_tdtv_comment(uuid, text, text, text) to authenticated;
 
 revoke all on function public.close_tdtv_comment_room(text) from public, anon;
 grant execute on function public.close_tdtv_comment_room(text) to authenticated;

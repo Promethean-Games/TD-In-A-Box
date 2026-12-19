@@ -153,7 +153,9 @@ describe('persistent TDTV comments', () => {
 
     expect(migration).toMatch(/enable row level security/i);
     expect(migration).toMatch(/grant select on public\.tdtv_comments to anon, authenticated/i);
-    expect(migration).toMatch(/grant execute on function public\.post_tdtv_comment[\s\S]+to anon, authenticated/i);
+    expect(migration).toMatch(/revoke execute on function public\.post_tdtv_comment[\s\S]+from anon/i);
+    expect(migration).toMatch(/grant execute on function public\.post_tdtv_comment[\s\S]+to authenticated/i);
+    expect(migration).toMatch(/if author_id is null[\s\S]+Sign in or create a profile before commenting/i);
     expect(migration).toMatch(/revoke all on function public\.close_tdtv_comment_room[\s\S]+from public, anon/i);
     expect(migration).toMatch(/grant execute on function public\.close_tdtv_comment_room\(text\) to authenticated/i);
     expect(migration).toMatch(/if auth\.uid\(\) is null then[\s\S]+Sign in with the tournament owner account/i);

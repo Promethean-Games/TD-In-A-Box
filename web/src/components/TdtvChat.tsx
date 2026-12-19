@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import {
   isTdtvChatMessage,
@@ -12,6 +13,7 @@ import {
   type TdtvChatMessage
 } from '@/lib/tdtvChat';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { getCurrentUser, initializeAuth, subscribeToAuthChanges, type AppUser } from '@/lib/auth';
 
 interface TdtvChatProps {
   tournamentId: string | null;
@@ -19,8 +21,10 @@ interface TdtvChatProps {
 }
 
 export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
-  const [name, setName] = useState('');
+  const location = useLocation();
+  const [currentUser, setCurrentUser] = useState<AppUser>(() => getCurrentUser());
   const [draft, setDraft] = useState('');
+  const [sendError, setSendError] = useState('');
   const [messages, setMessages] = useState<TdtvChatMessage[]>([]);
   const [chatEnded, setChatEnded] = useState(false);
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'unavailable' | 'error'>('connecting');
@@ -28,8 +32,27 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
   const chatEndedRef = useRef(false);
 
   useEffect(() => {
+    let active = true;
+    let authChanged = false;
+    const unsubscribe = subscribeToAuthChanges((user) => {
+      authChanged = true;
+      if (active) setCurrentUser(user);
+    });
+    void initializeAuth().then((user) => {
+      if (active && !authChanged) setCurrentUser(user);
+    }).catch((error: unknown) => {
+      console.error('Unable to initialize comment sign-in.', error);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
     setMessages([]);
     setDraft('');
+    setSendError('');
     setChatEnded(false);
     setConnection('connecting');
     chatEndedRef.current = false;
@@ -111,9 +134,12 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
   const submitComment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = draft.trim().slice(0, MAX_TDTV_CHAT_MESSAGE_LENGTH);
-    const displayName = name.trim().slice(0, MAX_TDTV_CHAT_NAME_LENGTH) || 'Viewer';
+    if (currentUser.id === 'guest-user') return;
+    const displayName = (currentUser.username || currentUser.name).trim().slice(0, MAX_TDTV_CHAT_NAME_LENGTH);
+    if (!displayName) return;
     if (!channelRef.current || connection !== 'connected' || chatEndedRef.current || !text || !tournamentId || !isLive) return;
 
+    setSendError('');
     const id = globalThis.crypto?.randomUUID?.();
     if (!id) {
       setConnection('error');
@@ -134,7 +160,7 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
         setChatEnded(true);
         setDraft('');
       }
-      setConnection('error');
+      setSendError(error instanceof Error ? error.message : 'Unable to send your comment.');
       return;
     }
   };
@@ -152,6 +178,7 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
               ? 'Comments unavailable'
               : 'Comments are only available during live broadcasts';
   const chatIsOpen = isLive && !chatEnded;
+  const isSignedIn = currentUser.id !== 'guest-user';
   const visibleMessages = messages;
 
   return (
@@ -178,33 +205,37 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
           </p>
         )}
       </div>
-      <form className="tdtv-chat__form" onSubmit={(event) => void submitComment(event)}>
-        <label className="tdtv-chat__name">
-          <span className="sr-only">Display name</span>
-          <input
-            type="text"
-            value={name}
-            onChange={(event) => setName(event.target.value.slice(0, MAX_TDTV_CHAT_NAME_LENGTH))}
-            placeholder="Your name"
-            maxLength={MAX_TDTV_CHAT_NAME_LENGTH}
-            disabled={!chatIsOpen || connection !== 'connected'}
-          />
-        </label>
-        <label className="tdtv-chat__message-input">
-          <span className="sr-only">Comment</span>
-          <input
-            type="text"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value.slice(0, MAX_TDTV_CHAT_MESSAGE_LENGTH))}
-            placeholder={chatIsOpen ? 'Write a comment…' : 'Chat is closed'}
-            maxLength={MAX_TDTV_CHAT_MESSAGE_LENGTH}
-            disabled={!chatIsOpen || connection !== 'connected'}
-          />
-        </label>
-        <button type="submit" aria-label="Send comment" disabled={!chatIsOpen || connection !== 'connected' || !draft.trim()}>
-          <Send size={18} />
-        </button>
-      </form>
+      {!isSignedIn ? (
+        <div className="tdtv-chat__signin">
+          <span>Sign in or create a profile to comment.</span>
+          <Link to="/viewer-login" state={{ returnTo: location.pathname + location.search }} className="tdtv-chat__signin-link">
+            Sign in / Create profile
+          </Link>
+        </div>
+      ) : (
+        <div>
+          {sendError && <p className="tdtv-chat__error" role="alert">{sendError}</p>}
+          <form className="tdtv-chat__form" onSubmit={(event) => void submitComment(event)}>
+            <label className="tdtv-chat__message-input">
+              <span className="sr-only">Comment</span>
+              <input
+                type="text"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value.slice(0, MAX_TDTV_CHAT_MESSAGE_LENGTH))}
+                placeholder={chatIsOpen ? 'Write a comment…' : 'Chat is closed'}
+                maxLength={MAX_TDTV_CHAT_MESSAGE_LENGTH}
+                disabled={!chatIsOpen || connection !== 'connected'}
+              />
+            </label>
+            <button type="submit" aria-label="Send comment" disabled={!chatIsOpen || connection !== 'connected' || !draft.trim()}>
+              <Send size={18} />
+            </button>
+          </form>
+          <Link to="/viewer-login" state={{ returnTo: location.pathname + location.search }} className="tdtv-chat__account">
+            Manage sign-in
+          </Link>
+        </div>
+      )}
     </section>
   );
 }

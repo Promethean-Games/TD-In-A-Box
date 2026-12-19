@@ -22,6 +22,7 @@ import BroadcastView from '@/pages/BroadcastView';
 import CameraSender from '@/pages/CameraSender';
 import TdtvViewer from '@/pages/TdtvViewer';
 import Login from '@/pages/Login';
+import ViewerLogin from '@/pages/ViewerLogin';
 import PrivacyPolicy from '@/pages/PrivacyPolicy';
 import TermsOfService from '@/pages/TermsOfService';
 import AdminConsole from '@/pages/AdminConsole';
@@ -156,6 +157,7 @@ export function AppLayout() {
           <main className={`main-content ${isViewerOnly ? 'main-content--viewer' : ''}`}>
             {isPublicTdtvSite ? (
               <Routes>
+                <Route path="/viewer-login" element={<ViewerLogin />} />
                 <Route path="/" element={<TdtvViewer />} />
                 <Route path="/channel/:channelId" element={<TdtvViewer />} />
                 <Route path="/tv-guide" element={<TdtvViewer />} />
@@ -176,6 +178,7 @@ export function AppLayout() {
             ) : portalTarget === 'directors' ? (
               <Routes>
                 <Route path="/login" element={<Login portalTarget="directors" />} />
+                <Route path="/viewer-login" element={<ViewerLogin />} />
                 <Route path="/camera-link/:pairCode" element={<CameraSender />} />
                 <Route path="/password-reset" element={<RequiredPasswordReset />} />
                 <Route path="/terms-of-service" element={<TermsOfService />} />
@@ -199,6 +202,7 @@ export function AppLayout() {
             ) : (
               <Routes>
                 <Route path="/login" element={<Login />} />
+                <Route path="/viewer-login" element={<ViewerLogin />} />
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                 <Route path="/terms-of-service" element={<TermsOfService />} />

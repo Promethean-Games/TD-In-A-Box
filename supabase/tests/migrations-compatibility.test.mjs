@@ -34,6 +34,9 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
+      create function auth.jwt() returns jsonb language sql stable as $$
+        select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
+      $$;
       create table public.profiles (
         id uuid primary key references auth.users(id),
         name text not null default '',
@@ -193,6 +196,48 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     assert.deepEqual((await db.query("select role, tier from public.profiles where id = '11111111-1111-4111-8111-111111111111'")).rows[0],
       { role: 'TD', tier: 'BASIC' });
     assert.equal((await db.query("select count(*)::int as count from public.director_welcome where user_id = '11111111-1111-4111-8111-111111111111'")).rows[0].count, 1);
+    await db.exec(`
+      insert into auth.users (id, email, raw_user_meta_data)
+        values ('22222222-2222-4222-8222-222222222222', 'viewer2@example.invalid',
+          '{"portal_target":"viewer","name":"Alice","first_name":"Alice","last_name":"Private","location":"Austin"}');
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', false);
+    `);
+    assert.deepEqual((await db.query('select first_name, last_name, location from public.viewer_profiles')).rows,
+      [{ first_name: 'Alice', last_name: 'Private', location: 'Austin' }]);
+    await assert.rejects(db.exec("select public.provision_director(true)"), /Viewer accounts cannot/);
+    await assert.rejects(db.exec("update public.viewer_profiles set first_name = 'Changed'"), /permission denied/);
+    const viewerComment = await db.query(`select display_name from public.post_tdtv_comment(
+      '33333333-3333-4333-8333-333333333333', 'viewer-chat', 'Impersonated', 'Hello')`);
+    assert.deepEqual(viewerComment.rows, [{ display_name: 'Alice' }]);
+    await db.exec(`select set_config('request.jwt.claims', '{"is_anonymous":true}', false)`);
+    await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
+      '44444444-4444-4444-8444-444444444444', 'viewer-chat', 'Guest', 'Hello')`), /Sign in/);
+    await db.exec(`select set_config('request.jwt.claims', '{}', false);
+      select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false)`);
+    assert.equal((await db.query('select count(*)::int as count from public.viewer_profiles')).rows[0].count, 0);
+    assert.deepEqual((await db.query(`select display_name from public.post_tdtv_comment(
+      '44444444-4444-4444-8444-444444444444', 'viewer-chat', 'Fake', 'Hello')`)).rows,
+      [{ display_name: 'new-director' }]);
+    await db.exec("set role anon");
+    assert.equal((await db.query("select count(*)::int as count from public.tdtv_comments where tournament_id = 'viewer-chat'")).rows[0].count, 2);
+    await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
+      '55555555-5555-4555-8555-555555555555', 'viewer-chat', 'Guest', 'Hello')`), /permission denied/);
+    await db.exec(`
+      reset role;
+      grant insert, delete on public.profiles to authenticated;
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', false);
+      delete from public.profiles where id = auth.uid();
+    `);
+    await assert.rejects(db.exec(`insert into public.profiles (id, email, role)
+      values (auth.uid(), 'viewer2@example.invalid', 'TD')`), /Viewer accounts cannot/);
+    await assert.rejects(db.exec('select public.provision_director(true)'), /Viewer accounts cannot/);
+    await assert.rejects(db.exec('select public.reserve_viewer_signup()'), /permission denied/);
+    await db.exec('reset role; set role service_role');
+    assert.equal((await db.query('select count(*)::int as count from generate_series(1, 30) where public.reserve_viewer_signup()')).rows[0].count, 30);
+    assert.equal((await db.query('select public.reserve_viewer_signup() as allowed')).rows[0].allowed, false);
+    await db.exec('reset role');
     await db.exec(`
       grant select, insert, update, delete on public.tournaments, public.broadcast_configs to authenticated;
       set role authenticated;
