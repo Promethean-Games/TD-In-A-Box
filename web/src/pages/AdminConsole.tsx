@@ -93,6 +93,16 @@ const moderationReasons: ModerationReason[] = [
   'Other'
 ];
 
+const tournamentOptionalColumns = [
+  { id: 'date', label: 'Date' },
+  { id: 'day', label: 'Day' },
+  { id: 'time', label: 'Time' },
+  { id: 'directorEmail', label: 'Director email' },
+  { id: 'location', label: 'Location' },
+  { id: 'totalPayout', label: 'Total payout' }
+] as const;
+type TournamentOptionalColumn = typeof tournamentOptionalColumns[number]['id'];
+
 function isAdminPage(value: string): value is AdminPage {
   return pageGroups.some((group) => group.pages.some((page) => page.id === value));
 }
@@ -108,6 +118,18 @@ function displayDate(value: string | null | undefined): string {
   return Number.isNaN(date.getTime())
     ? 'Unavailable'
     : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function displayTournamentDatePart(value: string | null, part: 'date' | 'day' | 'time'): string {
+  if (!value) return 'Unavailable';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Unavailable';
+  const options: Record<typeof part, Intl.DateTimeFormatOptions> = {
+    date: { month: 'short', day: 'numeric', year: 'numeric' },
+    day: { weekday: 'long' },
+    time: { hour: 'numeric', minute: '2-digit' }
+  };
+  return date.toLocaleString([], options[part]);
 }
 
 function prettyStatus(value: string): string {
@@ -196,6 +218,14 @@ export default function AdminConsole() {
   const [channels, setChannels] = useState<AdminChannel[]>([]);
   const [channelTotal, setChannelTotal] = useState(0);
   const [tournaments, setTournaments] = useState<AdminTournament[]>([]);
+  const [visibleTournamentColumns, setVisibleTournamentColumns] = useState<Record<TournamentOptionalColumn, boolean>>({
+    date: true,
+    day: true,
+    time: true,
+    directorEmail: true,
+    location: true,
+    totalPayout: true
+  });
   const [tournamentTotal, setTournamentTotal] = useState(0);
   const [participants, setParticipants] = useState<AdminTournamentParticipant[]>([]);
   const [participantTotal, setParticipantTotal] = useState(0);
@@ -722,18 +752,53 @@ export default function AdminConsole() {
                 </select>
               </label>
             </Toolbar>
+            <fieldset className="admin-tournament-columns" aria-label="Tournament table columns">
+              <legend>Show columns</legend>
+              {tournamentOptionalColumns.map((column) => (
+                <label key={column.id}>
+                  <input
+                    type="checkbox"
+                    checked={visibleTournamentColumns[column.id]}
+                    onChange={(event) => setVisibleTournamentColumns((current) => ({
+                      ...current,
+                      [column.id]: event.target.checked
+                    }))}
+                  />
+                  {column.label}
+                </label>
+              ))}
+            </fieldset>
             {tournaments.length === 0 && !loading && !error ? (
               <EmptyState title="No shared tournaments found">New tournaments appear after their director synchronizes. Older browser-local tournaments are not imported automatically.</EmptyState>
             ) : tournaments.length > 0 && !error ? (
               <section className="admin-card">
                 <div className="admin-table-scroll">
                   <table className="admin-table">
-                    <thead><tr><th>Tournament</th><th>Director ID</th><th>Venue ID</th><th>Format</th><th>Players</th><th>Status</th><th>Updated</th></tr></thead>
+                    <thead>
+                      <tr>
+                        <th>Tournament</th>
+                        <th>Director ID</th>
+                        {tournamentOptionalColumns.map((column) => visibleTournamentColumns[column.id] && <th key={column.id}>{column.label}</th>)}
+                        <th>Venue ID</th><th>Format</th><th>Players</th><th>Status</th><th>Updated</th>
+                      </tr>
+                    </thead>
                     <tbody>
                       {tournaments.map((tournament) => (
                         <tr key={tournament.id}>
                           <td><strong>{tournament.name}</strong><small>{tournament.id}</small></td>
                           <td>{tournament.owner_id ?? 'Unavailable'}</td>
+                          {visibleTournamentColumns.date && <td>{displayTournamentDatePart(tournament.tournament_date, 'date')}</td>}
+                          {visibleTournamentColumns.day && <td>{displayTournamentDatePart(tournament.tournament_date, 'day')}</td>}
+                          {visibleTournamentColumns.time && <td>{displayTournamentDatePart(tournament.tournament_date, 'time')}</td>}
+                          {visibleTournamentColumns.directorEmail && <td>{tournament.director_email ?? 'Unavailable'}</td>}
+                          {visibleTournamentColumns.location && <td>{tournament.location ?? 'Unavailable'}</td>}
+                          {visibleTournamentColumns.totalPayout && (
+                            <td>
+                              {tournament.total_payout === null
+                                ? 'Unavailable'
+                                : new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(tournament.total_payout)}
+                            </td>
+                          )}
                           <td>{tournament.venue_id ?? 'Unassigned'}</td>
                           <td>{prettyStatus(tournament.format)}</td>
                           <td>{tournament.player_count}</td>

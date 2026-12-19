@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { exportAuditEventsCsv, type AdminAuditEvent } from './adminDashboard';
+import { exportAuditEventsCsv, getAdminTournamentSnapshotDetails, type AdminAuditEvent } from './adminDashboard';
+
+describe('admin tournament snapshot details', () => {
+  it('reads event date and location and totals available payout rows', () => {
+    expect(getAdminTournamentSnapshotDetails({
+      date: '2026-12-21T18:00:00.000Z',
+      location: 'Parlor Room',
+      payouts: [{ position: 1, amount: 75 }, { position: 2, amount: 25 }]
+    })).toEqual({
+      tournament_date: '2026-12-21T18:00:00.000Z',
+      location: 'Parlor Room',
+      total_payout: 100
+    });
+  });
+
+  it('does not fabricate a total payout when payout rows are absent or invalid', () => {
+    expect(getAdminTournamentSnapshotDetails({ date: '', payouts: [] })).toEqual({
+      tournament_date: null,
+      location: null,
+      total_payout: null
+    });
+    expect(getAdminTournamentSnapshotDetails({ payouts: [{ amount: -1 }] }).total_payout).toBeNull();
+  });
+});
 
 describe('admin audit exports', () => {
   it('escapes CSV fields and includes only the selected server events', () => {

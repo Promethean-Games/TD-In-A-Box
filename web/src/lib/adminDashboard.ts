@@ -21,12 +21,16 @@ export interface AdminChannel {
 export interface AdminTournament {
   id: string;
   owner_id: string | null;
+  director_email: string | null;
   name: string;
   format: string;
   status: string;
   table_count: number;
   is_template: boolean;
   venue_id: string | null;
+  tournament_date: string | null;
+  location: string | null;
+  total_payout: number | null;
   created_at: string;
   updated_at: string;
   player_count: number;
@@ -76,12 +80,39 @@ export interface AdminAuditEvent {
   new_values: Record<string, unknown>;
 }
 
-type TournamentRow = Omit<AdminTournament, 'player_count'>;
+type TournamentRow = Omit<AdminTournament, 'player_count' | 'director_email' | 'tournament_date' | 'location' | 'total_payout'> & {
+  sync_snapshot: unknown;
+};
 interface PlayerCountRow {
   tournament_id: string;
 }
+interface DirectorEmailRow {
+  id: string;
+  email: string | null;
+}
 interface ParticipantRow extends Omit<AdminTournamentParticipant, 'tournament_name'> {
   tournaments: { name: string } | { name: string }[] | null;
+}
+
+export function getAdminTournamentSnapshotDetails(snapshot: unknown): Pick<AdminTournament, 'tournament_date' | 'location' | 'total_payout'> {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    return { tournament_date: null, location: null, total_payout: null };
+  }
+
+  const record = snapshot as Record<string, unknown>;
+  const tournamentDate = typeof record.date === 'string' && record.date.trim() ? record.date : null;
+  const location = typeof record.location === 'string' && record.location.trim() ? record.location.trim() : null;
+  const payouts = Array.isArray(record.payouts) ? record.payouts : null;
+  const amounts = payouts?.map((payout) =>
+    payout && typeof payout === 'object' && typeof (payout as Record<string, unknown>).amount === 'number'
+      ? (payout as Record<string, number>).amount
+      : Number.NaN
+  );
+  const totalPayout = amounts?.length && amounts.every((amount) => Number.isFinite(amount) && amount >= 0)
+    ? Math.round(amounts.reduce((sum, amount) => sum + amount, 0) * 100) / 100
+    : null;
+
+  return { tournament_date: tournamentDate, location, total_payout: totalPayout };
 }
 
 function requireSupabase() {
@@ -116,7 +147,7 @@ export async function listAdminTournaments(page = 0, search = '', status = ''): 
   const [from, to] = getPageRange(page);
   let query = client
     .from('tournaments')
-    .select('id,owner_id,name,format,status,table_count,is_template,venue_id,created_at,updated_at', { count: 'exact' })
+    .select('id,owner_id,name,format,status,table_count,is_template,venue_id,created_at,updated_at,sync_snapshot', { count: 'exact' })
     .is('sync_deleted_at', null)
     .order('updated_at', { ascending: false })
     .range(from, to);
@@ -129,6 +160,7 @@ export async function listAdminTournaments(page = 0, search = '', status = ''): 
   const rows = (data ?? []) as TournamentRow[];
   const ids = rows.map((row) => row.id);
   const playerCounts = new Map<string, number>();
+  const directorEmails = new Map<string, string>();
   if (ids.length > 0) {
     const { data: players, error: playerError } = await client
       .from('tournament_players')
@@ -139,9 +171,27 @@ export async function listAdminTournaments(page = 0, search = '', status = ''): 
       const { tournament_id: tournamentId } = row as PlayerCountRow;
       playerCounts.set(tournamentId, (playerCounts.get(tournamentId) ?? 0) + 1);
     });
+
+    const ownerIds = Array.from(new Set(rows.map((row) => row.owner_id).filter((ownerId): ownerId is string => Boolean(ownerId))));
+    if (ownerIds.length > 0) {
+      const { data: directors, error: directorError } = await client
+        .from('profiles')
+        .select('id,email')
+        .in('id', ownerIds);
+      if (directorError) throw new Error(`Unable to load tournament director emails: ${directorError.message}`);
+      (directors ?? []).forEach((row) => {
+        const director = row as DirectorEmailRow;
+        if (director.email) directorEmails.set(director.id, director.email);
+      });
+    }
   }
   return {
-    rows: rows.map((row) => ({ ...row, player_count: playerCounts.get(row.id) ?? 0 })),
+    rows: rows.map((row) => ({
+      ...row,
+      director_email: row.owner_id ? directorEmails.get(row.owner_id) ?? null : null,
+      ...getAdminTournamentSnapshotDetails(row.sync_snapshot),
+      player_count: playerCounts.get(row.id) ?? 0
+    })),
     total: count ?? 0
   };
 }
