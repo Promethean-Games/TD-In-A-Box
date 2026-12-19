@@ -1,0 +1,91 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StaticRouter } from 'react-router-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppLayout } from './App';
+
+const state = vi.hoisted(() => ({
+  portal: 'directors' as 'directors' | 'app',
+  requiresPasswordReset: false
+}));
+
+vi.mock('@/lib/portal', () => ({ resolvePortalTarget: () => state.portal }));
+vi.mock('@/lib/auth', () => ({
+  getCurrentUser: () => ({ id: 'guest-user', requiresPasswordReset: state.requiresPasswordReset }),
+  initializeAuth: vi.fn(),
+  subscribeToAuthChanges: vi.fn()
+}));
+vi.mock('@/lib/runtime', () => ({ getRuntimeStatus: () => ({ isReady: true }) }));
+vi.mock('@/lib/touchClickGuard', () => ({ useTouchClickGuard: () => ({}) }));
+vi.mock('@/store/tournamentStore', () => ({ useTournamentStore: () => ({ hydrate: vi.fn() }) }));
+vi.mock('@/lib/tournamentSync', () => ({ scheduleTournamentSync: vi.fn(), startTournamentSync: vi.fn() }));
+vi.mock('@/lib/broadcastDirectory', () => ({
+  clearOwnedTdtvBroadcasts: vi.fn(),
+  refreshOwnedTdtvBroadcasts: vi.fn(),
+  startTdtvBroadcastDirectorySync: vi.fn()
+}));
+vi.mock('@/components/Navigation', () => ({ default: () => <div>Navigation</div> }));
+vi.mock('@/pages/RequiredPasswordReset', () => ({ default: () => <div>Password reset</div> }));
+vi.mock('@/components/PortalRouteGuard', () => ({ default: () => <div>Protected portal</div> }));
+vi.mock('@/components/TournamentSyncStatus', () => ({ default: () => null }));
+vi.mock('@/pages/CameraSender', async () => {
+  const { useParams } = await import('react-router-dom');
+  return { default: () => <div>Camera link: {useParams().pairCode}</div> };
+});
+vi.mock('@/pages/Dashboard', () => ({ default: () => null }));
+vi.mock('@/pages/Tournament', () => ({ default: () => null }));
+vi.mock('@/pages/TournamentSetup', () => ({ default: () => null }));
+vi.mock('@/pages/Tournaments', () => ({ default: () => null }));
+vi.mock('@/pages/Workspace', () => ({ default: () => null }));
+vi.mock('@/pages/BroadcastView', () => ({ default: () => null }));
+vi.mock('@/pages/TdtvViewer', () => ({ default: () => null }));
+vi.mock('@/pages/Login', () => ({ default: () => null }));
+vi.mock('@/pages/PrivacyPolicy', () => ({ default: () => null }));
+vi.mock('@/pages/TermsOfService', () => ({ default: () => null }));
+vi.mock('@/pages/AdminConsole', () => ({ default: () => null }));
+vi.mock('@/pages/AccountPage', () => ({ default: () => null }));
+
+function renderPath(path: string) {
+  return renderToStaticMarkup(
+    <StaticRouter location={path}>
+      <AppLayout />
+    </StaticRouter>
+  );
+}
+
+describe('camera link routing', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('renders the director portal camera link without signing in', () => {
+    vi.stubGlobal('window', { location: { hostname: 'app.watchtdtv.com' } });
+    state.portal = 'directors';
+    state.requiresPasswordReset = false;
+
+    const markup = renderPath('/camera-link/JB3RFM');
+    expect(markup).toContain('Camera link: JB3RFM');
+    expect(markup).not.toContain('Protected portal');
+    expect(markup).not.toContain('Navigation');
+  });
+
+  it('allows camera links through a pending password reset, but keeps other routes blocked', () => {
+    vi.stubGlobal('window', { location: { hostname: 'app.watchtdtv.com' } });
+    state.portal = 'directors';
+    state.requiresPasswordReset = true;
+
+    expect(renderPath('/camera-link/JB3RFM')).toContain('Camera link: JB3RFM');
+    expect(renderPath('/camera-link/JB3RFM/extra')).toContain('Password reset');
+    expect(renderPath('/tournaments')).toContain('Password reset');
+
+    state.portal = 'app';
+    expect(renderPath('/camera-link/JB3RFM')).toContain('Camera link: JB3RFM');
+  });
+
+  it('continues to protect director portal routes', () => {
+    vi.stubGlobal('window', { location: { hostname: 'app.watchtdtv.com' } });
+    state.portal = 'directors';
+    state.requiresPasswordReset = false;
+
+    expect(renderPath('/tournaments')).toContain('Protected portal');
+  });
+});

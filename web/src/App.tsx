@@ -1,4 +1,4 @@
-import { BrowserRouter, HashRouter, Routes, Route, useLocation, Navigate } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Routes, Route, useLocation, Navigate, matchPath } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getCurrentUser, initializeAuth, subscribeToAuthChanges } from '@/lib/auth';
@@ -104,7 +104,7 @@ function App() {
   );
 }
 
-function AppLayout() {
+export function AppLayout() {
   const location = useLocation();
   const portalTarget = resolvePortalTarget(
     window.location.hostname,
@@ -113,6 +113,8 @@ function AppLayout() {
   );
   const isPublicTdtvSite = portalTarget === 'tdtv';
   const isAdminPortal = portalTarget === 'admin';
+  const isCameraLink = !isPublicTdtvSite && !isAdminPortal &&
+    Boolean(matchPath('/camera-link/:pairCode', location.pathname));
   const isViewerOnly = isPublicTdtvSite ||
     location.pathname.startsWith('/tdtv') ||
     location.pathname.startsWith('/tv-guide') ||
@@ -129,7 +131,7 @@ function AppLayout() {
         </div>
       )}
       {portalTarget === 'directors' && <TournamentSyncStatus />}
-      {!isPublicTdtvSite && currentUser.requiresPasswordReset ? (
+      {!isPublicTdtvSite && !isCameraLink && currentUser.requiresPasswordReset ? (
         <RequiredPasswordReset />
       ) : (
         <>
@@ -157,6 +159,7 @@ function AppLayout() {
             ) : portalTarget === 'directors' ? (
               <Routes>
                 <Route path="/login" element={<Login portalTarget="directors" />} />
+                <Route path="/camera-link/:pairCode" element={<CameraSender />} />
                 <Route element={<PortalRouteGuard portal="directors" />}>
                   <Route path="/" element={<Dashboard />} />
                   <Route path="/account" element={<AccountPage />} />

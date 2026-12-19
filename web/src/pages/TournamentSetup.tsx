@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import { useTournamentStore } from '@/store/tournamentStore';
-import { TournamentFormat, calculatePrizeContributionPerPlayer } from '@/lib/tournament';
+import { TournamentFormat, calculatePrizeContributionPerPlayer, getTemplateAdditionalSettings } from '@/lib/tournament';
+import { toLocalDateTimeInput } from '@/lib/tournamentDate';
 import {
   canCreateTemplates,
   canUseChipTournament,
@@ -133,9 +134,7 @@ export default function TournamentSetup() {
   const loadTemplate = (templateId: string) => {
     const template = tournaments.find((entry) => entry.id === templateId && entry.isTemplate);
     if (!template) return;
-    const templateRaceTo = [1, 2, 3, 5, 7, 11].includes(Number(template.winnersRaceTo))
-      ? Number(template.winnersRaceTo)
-      : 1;
+    const templateRaceTo = Math.max(1, Math.min(11, Number(template.winnersRaceTo) || 1));
 
     setSelectedTemplateId(template.id);
     setName(template.name || '');
@@ -146,9 +145,9 @@ export default function TournamentSetup() {
     setTableCount(Math.max(1, Number(template.tableCount || 1)));
     setRaceTo(templateRaceTo);
     setLocation(template.location || '');
-    setVenueId(template.venueId || '');
+    setVenueId(template.venueId || (template.location ? 'custom' : ''));
     setVenueName(template.venueName || template.location || '');
-    setEventDateTime(template.date ? new Date(template.date).toISOString().slice(0, 16) : '');
+    setEventDateTime(template.date ? toLocalDateTimeInput(template.date) : '');
 
     if (template.format === 'MODIFIED_ELIMINATION') {
       setWinnersRaceTo(clampRace(Number(template.winnersRaceTo || 2)));
@@ -193,6 +192,7 @@ export default function TournamentSetup() {
       const finalVenueName = resolvedVenue?.label || venueName.trim() || location.trim();
       const finalLocation = resolvedVenue?.location || location.trim();
       const newTournament = createTournament(name, format, {
+        ...getTemplateAdditionalSettings(templateOptions.find((template) => template.id === selectedTemplateId)),
         entryFee: Number(entryFee) || 0,
         greenFee: Number(greenFee) || 0,
         payoutPositions,
@@ -233,7 +233,7 @@ export default function TournamentSetup() {
             <label className="template-loader" htmlFor="template-select">
               <span className="field-label-row">
                 <span>Load a template</span>
-                <FieldHint text="Load a saved tournament template to prefill a new setup for entitled users." />
+                <FieldHint text="Load a saved template, including seeding, added money, deductions, and payout shares. These can be changed after creation." />
               </span>
               <div className="template-loader-controls">
                 <select
@@ -657,7 +657,7 @@ export default function TournamentSetup() {
                     setLosersRaceToAfterShift(nextRace);
                   }}
                 >
-                  {[1, 2, 3, 5, 7, 11].map((race) => (
+                  {Array.from(new Set([1, 2, 3, 5, 7, 11, raceTo])).sort((a, b) => a - b).map((race) => (
                     <option key={race} value={race}>{race}</option>
                   ))}
                 </select>

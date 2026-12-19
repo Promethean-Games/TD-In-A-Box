@@ -101,6 +101,23 @@ export interface Tournament {
   sync?: TournamentSync;
 }
 
+export type TournamentCreateConfig = Partial<Pick<Tournament,
+  'entryFee' | 'greenFee' | 'addedMoney' | 'deductions' | 'payoutPositions' | 'payoutPercentages' |
+  'isTemplate' | 'tableCount' | 'seedingMethod' | 'winnersRaceTo' | 'losersRaceTo' |
+  'raceShiftStartRound' | 'winnersRaceToAfterShift' | 'losersRaceToAfterShift' |
+  'location' | 'venueId' | 'venueName' | 'date'
+>>;
+
+export function getTemplateAdditionalSettings(template: Tournament | undefined): TournamentCreateConfig {
+  if (!template) return {};
+  return {
+    seedingMethod: template.seedingMethod,
+    addedMoney: template.addedMoney,
+    deductions: template.deductions,
+    payoutPercentages: [...template.payoutPercentages]
+  };
+}
+
 export interface TournamentSync {
   ownerId: string;
   revision: number;
@@ -271,8 +288,8 @@ export function normalizePayoutPercentages(percentages: number[] | null | undefi
   return unitsToPercentages(units);
 }
 
-function clampRaceValue(value: unknown, fallback = 1): number {
-  return Math.max(1, Math.min(10, Number(value ?? fallback) || fallback));
+function clampRaceValue(value: unknown, fallback = 1, max = 10): number {
+  return Math.max(1, Math.min(max, Number(value ?? fallback) || fallback));
 }
 
 export function getDefaultRaceSettingsForFormat(format: TournamentFormat): {
@@ -330,8 +347,8 @@ export function getModifiedEliminationRacePlan(
     Math.max(1, Math.floor(Number(round) || 1)) >= shiftStartRound;
 
   return {
-    winnersRaceTo: shifted ? clampRaceValue(tournament.winnersRaceToAfterShift) : clampRaceValue(tournament.winnersRaceTo),
-    losersRaceTo: shifted ? clampRaceValue(tournament.losersRaceToAfterShift) : clampRaceValue(tournament.losersRaceTo),
+    winnersRaceTo: shifted ? clampRaceValue(tournament.winnersRaceToAfterShift) : clampRaceValue(tournament.winnersRaceTo, 1, tournament.format === 'MODIFIED_ELIMINATION' ? 10 : 11),
+    losersRaceTo: shifted ? clampRaceValue(tournament.losersRaceToAfterShift) : clampRaceValue(tournament.losersRaceTo, 1, tournament.format === 'MODIFIED_ELIMINATION' ? 10 : 11),
     shifted,
     shiftStartRound
   };
@@ -444,14 +461,16 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
     ),
     winnersRaceTo: clampRaceValue(
       tournament.winnersRaceTo ?? (format === 'MODIFIED_ELIMINATION' ? defaultRaceSettings.winnersRaceTo : 1),
-      format === 'MODIFIED_ELIMINATION' ? defaultRaceSettings.winnersRaceTo : 1
+      format === 'MODIFIED_ELIMINATION' ? defaultRaceSettings.winnersRaceTo : 1,
+      format === 'MODIFIED_ELIMINATION' ? 10 : 11
     ),
     losersRaceTo: clampRaceValue(
       tournament.losersRaceTo ?? (format === 'MODIFIED_ELIMINATION' ? defaultRaceSettings.losersRaceTo : 1),
-      format === 'MODIFIED_ELIMINATION' ? defaultRaceSettings.losersRaceTo : 1
+      format === 'MODIFIED_ELIMINATION' ? defaultRaceSettings.losersRaceTo : 1,
+      format === 'MODIFIED_ELIMINATION' ? 10 : 11
     ),
     raceShiftStartRound: normalizeRaceShiftStartRound(
-      tournament.raceShiftStartRound ?? defaultRaceSettings.raceShiftStartRound
+      tournament.raceShiftStartRound === undefined ? defaultRaceSettings.raceShiftStartRound : tournament.raceShiftStartRound
     ),
     winnersRaceToAfterShift: clampRaceValue(
       tournament.winnersRaceToAfterShift ??
@@ -571,23 +590,7 @@ export class TournamentDatabase {
   create(
     name: string,
     format: TournamentFormat,
-    config: {
-      entryFee?: number;
-      greenFee?: number;
-      payoutPositions?: number;
-      isTemplate?: boolean;
-      tableCount?: number;
-      seedingMethod?: TournamentSeedMode;
-      winnersRaceTo?: number;
-      losersRaceTo?: number;
-      raceShiftStartRound?: number | null;
-      winnersRaceToAfterShift?: number;
-      losersRaceToAfterShift?: number;
-      location?: string;
-      venueId?: string | null;
-      venueName?: string;
-      date?: string;
-    } = {}
+    config: TournamentCreateConfig = {}
   ): Tournament {
     const defaultRaceSettings = getDefaultRaceSettingsForFormat(format);
     const user = getCurrentUser();
@@ -608,19 +611,15 @@ export class TournamentDatabase {
       bracketGenerated: false,
       entryFee: config.entryFee ?? 0,
       greenFee: config.greenFee ?? 0,
+      addedMoney: config.addedMoney ?? 0,
+      deductions: config.deductions ?? 0,
       payoutPositions: config.payoutPositions ?? 3,
-      payoutPercentages: buildDefaultPayoutPercentages(config.payoutPositions ?? 3),
-      winnersRaceTo:
-        format === 'MODIFIED_ELIMINATION'
-          ? clampRaceValue(config.winnersRaceTo ?? defaultRaceSettings.winnersRaceTo, defaultRaceSettings.winnersRaceTo)
-          : 1,
-      losersRaceTo:
-        format === 'MODIFIED_ELIMINATION'
-          ? clampRaceValue(config.losersRaceTo ?? defaultRaceSettings.losersRaceTo, defaultRaceSettings.losersRaceTo)
-          : 1,
+      payoutPercentages: normalizePayoutPercentages(config.payoutPercentages, config.payoutPositions ?? 3),
+      winnersRaceTo: clampRaceValue(config.winnersRaceTo ?? defaultRaceSettings.winnersRaceTo, defaultRaceSettings.winnersRaceTo, format === 'MODIFIED_ELIMINATION' ? 10 : 11),
+      losersRaceTo: clampRaceValue(config.losersRaceTo ?? defaultRaceSettings.losersRaceTo, defaultRaceSettings.losersRaceTo, format === 'MODIFIED_ELIMINATION' ? 10 : 11),
       raceShiftStartRound:
         format === 'MODIFIED_ELIMINATION'
-          ? normalizeRaceShiftStartRound(config.raceShiftStartRound ?? defaultRaceSettings.raceShiftStartRound)
+          ? normalizeRaceShiftStartRound(config.raceShiftStartRound === undefined ? defaultRaceSettings.raceShiftStartRound : config.raceShiftStartRound)
           : null,
       winnersRaceToAfterShift:
         format === 'MODIFIED_ELIMINATION'

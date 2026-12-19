@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { TournamentFormat } from '@/lib/tournament';
+import { changeLocalTournamentDate, toLocalDateTimeInput } from '@/lib/tournamentDate';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './Tournaments.css';
 
@@ -124,7 +125,17 @@ export default function Tournaments() {
       alert('Tournament name required');
       return;
     }
-    const parsedDate = editDate ? new Date(editDate).toISOString() : undefined;
+    const tournament = tournamentList.find((entry) => entry.id === id);
+    const originalDate = tournament?.date || tournament?.createdAt;
+    let parsedDate: string | undefined;
+    if (editDate && originalDate && editDate !== toLocalDateTimeInput(originalDate).slice(0, 10)) {
+      try {
+        parsedDate = changeLocalTournamentDate(originalDate, editDate);
+      } catch {
+        alert('Enter a valid tournament date.');
+        return;
+      }
+    }
     updateTournament(id, {
       name: trimmedName,
       format: editFormat,
@@ -172,14 +183,9 @@ export default function Tournaments() {
   const rowPlayers = (count: number) => count > 0 ? `${count}` : '0';
 
   const getEditableDate = (tournament: { date?: string; createdAt?: string | number }) => {
-    if (typeof tournament.date === 'string' && tournament.date) {
-      return new Date(tournament.date).toISOString().slice(0, 10);
-    }
-    const ts = Number(tournament.createdAt ?? 0);
-    if (Number.isFinite(ts) && ts > 0) {
-      return new Date(ts).toISOString().slice(0, 10);
-    }
-    return new Date().toISOString().slice(0, 10);
+    const value = tournament.date || tournament.createdAt;
+    const date = value ? new Date(value) : new Date();
+    return toLocalDateTimeInput(Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString()).slice(0, 10);
   };
 
   return (
@@ -462,8 +468,10 @@ export default function Tournaments() {
                 const status = safeText(tournament.status, 'DRAFT');
                 const playerCount = Array.isArray(tournament.players) ? tournament.players.length : 0;
                 const dateValue = getEditableDate(tournament);
-                const createdDate = new Date(dateValue).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-                const createdTime = new Date(dateValue).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+                const eventDate = new Date(tournament.date || tournament.createdAt || Date.now());
+                const displayDate = Number.isNaN(eventDate.getTime()) ? new Date() : eventDate;
+                const createdDate = displayDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                const createdTime = displayDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
                 const isTemplate = Boolean((tournament as TournamentRow).isTemplate);
                 const isEditing = editingId === id;
                 const isSelected = selectedTournamentId === id;

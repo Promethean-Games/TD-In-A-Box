@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { devtools, persist } from 'zustand/middleware';
 import {
   Tournament,
+  TournamentCreateConfig,
   TournamentEngine,
   TournamentFormat,
   TournamentSeedMode,
@@ -46,23 +47,7 @@ export interface TournamentStore {
   createTournament: (
     name: string,
     format: TournamentFormat,
-    config?: {
-      entryFee?: number;
-      greenFee?: number;
-      payoutPositions?: number;
-      isTemplate?: boolean;
-      tableCount?: number;
-      seedingMethod?: TournamentSeedMode;
-      winnersRaceTo?: number;
-      losersRaceTo?: number;
-      raceShiftStartRound?: number | null;
-      winnersRaceToAfterShift?: number;
-      losersRaceToAfterShift?: number;
-      location?: string;
-      venueId?: string | null;
-      venueName?: string;
-      date?: string;
-    }
+    config?: TournamentCreateConfig
   ) => Tournament;
   fetchTournaments: () => void;
   fetchTournament: (id: string) => void;

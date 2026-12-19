@@ -54,6 +54,59 @@ afterAll(() => {
 });
 
 describe('tournament participant tier capacity', () => {
+  it('reuses saved template settings without copying event state', async () => {
+    const { PLATFORM_ADMIN_EMAIL } = await import('../lib/auth');
+    storage.setItem('tdiab_current_user', JSON.stringify({
+      id: 'template-test', name: 'Template Test', email: PLATFORM_ADMIN_EMAIL,
+      role: 'PLATFORM_ADMIN', tier: 'VENUE', status: 'ACTIVE',
+      verified: false, venueIds: [], permissions: []
+    }));
+    const store = storeModule.useTournamentStore.getState();
+    const template = store.createTournament('Weekly', 'MODIFIED_ELIMINATION', {
+      isTemplate: true, location: 'Club', venueId: 'custom', venueName: 'Club',
+      date: '2026-07-14T23:30:00.000Z', tableCount: 6, entryFee: 25, greenFee: 5,
+      payoutPositions: 3, winnersRaceTo: 4, losersRaceTo: 2, raceShiftStartRound: null
+    });
+    store.updateTournament(template.id, {
+      addedMoney: 100, deductions: 15, payoutPercentages: [60, 30, 10], seedingMethod: 'RANDOM'
+    });
+    store.addPlayer(template.id, 'Template entrant');
+    const saved = tournamentModule.db.getById(template.id)!;
+    expect(saved.players).toHaveLength(1);
+    const reused = store.createTournament('Weekly copy', saved.format, {
+      ...tournamentModule.getTemplateAdditionalSettings(saved),
+      location: saved.location, venueId: saved.venueId, venueName: saved.venueName,
+      date: saved.date, tableCount: saved.tableCount, entryFee: saved.entryFee,
+      greenFee: saved.greenFee, payoutPositions: saved.payoutPositions,
+      winnersRaceTo: saved.winnersRaceTo, losersRaceTo: saved.losersRaceTo,
+      raceShiftStartRound: saved.raceShiftStartRound,
+      winnersRaceToAfterShift: saved.winnersRaceToAfterShift,
+      losersRaceToAfterShift: saved.losersRaceToAfterShift
+    });
+    const reloaded = tournamentModule.db.getById(reused.id)!;
+
+    expect(reloaded).toMatchObject({
+      location: 'Club', venueId: 'custom', venueName: 'Club',
+      date: '2026-07-14T23:30:00.000Z', tableCount: 6, entryFee: 25, greenFee: 5,
+      payoutPositions: 3, payoutPercentages: [60, 30, 10], addedMoney: 100, deductions: 15,
+      seedingMethod: 'RANDOM', winnersRaceTo: 4, losersRaceTo: 2, raceShiftStartRound: null,
+      isTemplate: false, players: [], matches: [], bracketGenerated: false, result: null
+    });
+    expect(reloaded.id).not.toBe(saved.id);
+    expect(tournamentModule.TournamentEngine.calculatePayouts(reloaded).totalPool).toBe(85);
+  });
+
+  it('persists standard-format races, including race to 11', () => {
+    const database = new tournamentModule.TournamentDatabase('standard-race-test');
+    const created = database.create('Race to 11', 'DOUBLE_ELIMINATION', {
+      winnersRaceTo: 11, losersRaceTo: 11
+    });
+    const saved = database.getById(created.id)!;
+    expect(saved.winnersRaceTo).toBe(11);
+    expect(saved.losersRaceTo).toBe(11);
+    expect(tournamentModule.getModifiedEliminationRacePlan(saved, 1).winnersRaceTo).toBe(11);
+  });
+
   it('allows exactly each tier limit and rejects the next registration', () => {
     for (const [tier, limit] of [
     ['BASIC', 16],
