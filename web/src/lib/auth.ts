@@ -216,6 +216,7 @@ const PURE_ENTITLEMENT_PERMISSIONS = new Set<PermissionName>([
 ]);
 
 const USER_STORAGE_KEY = 'tdiab_current_user';
+const OFFLINE_DIRECTOR_KEY = 'tdiab_verified_offline_director';
 const USER_TIER_STORAGE_KEY_PREFIX = 'tdiab_user_tier:';
 const DEFAULT_USER: AppUser = {
   id: 'guest-user',
@@ -394,6 +395,7 @@ export function setCurrentUser(_userId: string): AppUser {
 export function clearCurrentUser(): AppUser {
   if (typeof window !== 'undefined') {
     window.localStorage.removeItem(USER_STORAGE_KEY);
+    window.localStorage.removeItem(OFFLINE_DIRECTOR_KEY);
   }
   setSubscriptionTier('BASIC');
   return DEFAULT_USER;
@@ -496,6 +498,7 @@ export async function initializeAuth(): Promise<AppUser> {
   if (!isSupabaseConfigured || !supabase) {
     return getCurrentUser();
   }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return getCurrentUser();
 
   const { data, error } = await supabase.auth.getUser();
   if (error) {
@@ -542,10 +545,18 @@ export async function provisionDirector(onboarding: boolean): Promise<AppUser> {
 }
 
 export async function getDirectorPortalUser(): Promise<AppUser | null> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine && typeof window !== 'undefined') {
+    const user = getCurrentUser();
+    return window.localStorage.getItem(OFFLINE_DIRECTOR_KEY) === user.id && canAccessDirectorPortal(user) ? user : null;
+  }
   const user = await getAuthenticatedAppUser();
   if (user && user.id !== 'guest-user' && user.status === 'ACTIVE') {
-    if (user.role === 'USER') return provisionDirector(true);
-    if (user.role === 'TD') return provisionDirector(false);
+    const director = user.role === 'USER' ? await provisionDirector(true)
+      : user.role === 'TD' ? await provisionDirector(false) : user;
+    if (typeof window !== 'undefined' && canAccessDirectorPortal(director)) {
+      window.localStorage.setItem(OFFLINE_DIRECTOR_KEY, director.id);
+    }
+    return director;
   }
   return user;
 }
@@ -568,7 +579,8 @@ export function subscribeToAuthChanges(onChange: (user: AppUser) => void): () =>
     return () => undefined;
   }
 
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    if (!session && event !== 'SIGNED_OUT' && typeof navigator !== 'undefined' && !navigator.onLine) return;
     const user = session?.user ? persistCurrentUser(mapSupabaseUser(session.user)) : clearCurrentUser();
     onChange(user);
   });

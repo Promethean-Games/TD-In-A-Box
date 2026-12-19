@@ -16,6 +16,20 @@
   text-transform: uppercase;
 }
 
+.tournament-sync-banner {
+  padding: 12px 24px;
+  background: #fff3cd;
+  color: #382800;
+}
+
+.tournament-sync-banner p {
+  margin: 4px 0;
+}
+
+.tournament-sync-conflict {
+  margin: 8px 0;
+}
+
 .main-content {
   min-height: calc(100vh - 58px);
   min-height: calc(100dvh - 58px);

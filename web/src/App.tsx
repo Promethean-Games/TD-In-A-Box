@@ -7,6 +7,8 @@ import { useTouchClickGuard } from '@/lib/touchClickGuard';
 import Navigation from '@/components/Navigation';
 import RequiredPasswordReset from '@/pages/RequiredPasswordReset';
 import PortalRouteGuard from '@/components/PortalRouteGuard';
+import TournamentSyncStatus from '@/components/TournamentSyncStatus';
+import { scheduleTournamentSync, startTournamentSync } from '@/lib/tournamentSync';
 
 // Pages
 import Dashboard from '@/pages/Dashboard';
@@ -53,6 +55,11 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (portalTarget !== 'directors') return;
+    return startTournamentSync();
+  }, [portalTarget]);
+
+  useEffect(() => {
     if (isPublicTdtvSite) return;
     let active = true;
     void initializeAuth()
@@ -72,6 +79,8 @@ function App() {
 
     const unsubscribe = subscribeToAuthChanges((user) => {
       clearOwnedTdtvBroadcasts();
+      hydrate();
+      if (portalTarget === 'directors') window.setTimeout(scheduleTournamentSync, 0);
       if (user.id !== 'guest-user') {
         void refreshOwnedTdtvBroadcasts().catch((error: unknown) => {
           console.error('Unable to load director TDTV publications.', error);
@@ -86,7 +95,7 @@ function App() {
       active = false;
       unsubscribe();
     };
-  }, [isPublicTdtvSite]);
+  }, [hydrate, isPublicTdtvSite, portalTarget]);
 
   return (
     <AppRouter>
@@ -119,6 +128,7 @@ function AppLayout() {
           {runtimeStatus.message}
         </div>
       )}
+      {portalTarget === 'directors' && <TournamentSyncStatus />}
       {!isPublicTdtvSite && currentUser.requiresPasswordReset ? (
         <RequiredPasswordReset />
       ) : (

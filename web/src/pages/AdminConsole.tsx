@@ -708,7 +708,7 @@ export default function AdminConsole() {
         {page === 'tournaments' && (
           <div className="admin-page-content">
             <div className="admin-data-note">
-              <AlertTriangle size={17} />These records are stored in the shared database, but the live director tournament engine currently uses browser-local records. Administrative edits and cancellation are withheld to protect bracket integrity.
+              <AlertTriangle size={17} />New director tournaments appear here after synchronization. Offline changes appear when the director reconnects. Administrative edits and cancellation are withheld to protect bracket integrity.
             </div>
             <Toolbar search={search} onSearch={setSearch} placeholder="Search tournament names">
               <label className="admin-select-label">
@@ -723,7 +723,7 @@ export default function AdminConsole() {
               </label>
             </Toolbar>
             {tournaments.length === 0 && !loading && !error ? (
-              <EmptyState title="No shared tournaments found">This page does not substitute browser-local tournament samples for server records.</EmptyState>
+              <EmptyState title="No shared tournaments found">New tournaments appear after their director synchronizes. Older browser-local tournaments are not imported automatically.</EmptyState>
             ) : tournaments.length > 0 && !error ? (
               <section className="admin-card">
                 <div className="admin-table-scroll">

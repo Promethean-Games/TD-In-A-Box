@@ -1,8 +1,7 @@
-// Tournament engine that runs entirely in the browser
-// No backend needed - perfect for testing and GitHub Pages
-
 import { v4 as uuidv4 } from 'uuid';
 import { calculatePayoutGroups, doubleEliminationPlacementGroups, singleEliminationPlacementGroups, type PayoutResult } from './payout';
+import { canAccessDirectorPortal, getCurrentUser } from './auth';
+import { isSupabaseConfigured } from './supabase';
 
 export type TournamentFormat = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION' | 'CHIP_TOURNAMENT' | 'MODIFIED_ELIMINATION';
 export type TournamentSeedMode = 'ENTERED' | 'ALPHABETICAL' | 'RANDOM' | 'MANUAL';
@@ -82,6 +81,16 @@ export interface Tournament {
   date?: string;
   createdAt: string;
   updatedAt: string;
+  sync?: TournamentSync;
+}
+
+export interface TournamentSync {
+  ownerId: string;
+  revision: number;
+  generation: number;
+  dirty: boolean;
+  deleted: boolean;
+  conflict?: { revision: number; snapshot: Tournament | null; deleted: boolean };
 }
 
 export function calculatePrizeContributionPerPlayer(entryFee: number, greenFee: number): number {
@@ -443,7 +452,8 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
     venueName: typeof tournament.venueName === 'string' && tournament.venueName.trim().length > 0 ? tournament.venueName.trim() : undefined,
     date: typeof tournament.date === 'string' && tournament.date ? tournament.date : undefined,
     createdAt: typeof tournament.createdAt === 'string' && tournament.createdAt.trim().length > 0 ? tournament.createdAt : new Date().toISOString(),
-    updatedAt: typeof tournament.updatedAt === 'string' && tournament.updatedAt.trim().length > 0 ? tournament.updatedAt : new Date().toISOString()
+    updatedAt: typeof tournament.updatedAt === 'string' && tournament.updatedAt.trim().length > 0 ? tournament.updatedAt : new Date().toISOString(),
+    sync: tournament.sync && typeof tournament.sync.ownerId === 'string' ? tournament.sync : undefined
   };
 }
 
@@ -452,6 +462,7 @@ export class TournamentDatabase {
   private tournaments = new Map<string, Tournament>();
   private lastStoredValue: string | null = null;
   private storageError: string | null = null;
+  private listeners = new Set<() => void>();
 
   constructor(private readonly storageKey = 'tdiab_tournaments') {
     this.loadFromStorage();
@@ -532,6 +543,12 @@ export class TournamentDatabase {
       }
     }
     this.tournaments = nextTournaments;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   create(
@@ -556,6 +573,10 @@ export class TournamentDatabase {
     } = {}
   ): Tournament {
     const defaultRaceSettings = getDefaultRaceSettingsForFormat(format);
+    const user = getCurrentUser();
+    if (isSupabaseConfigured && !canAccessDirectorPortal(user)) {
+      throw new Error('Sign in with an active director account before creating a tournament.');
+    }
     const tournament: Tournament = {
       id: uuidv4(),
       name,
@@ -604,7 +625,10 @@ export class TournamentDatabase {
       venueName: typeof config.venueName === 'string' && config.venueName.trim().length > 0 ? config.venueName.trim() : undefined,
       date: typeof config.date === 'string' && config.date ? config.date : new Date().toISOString(),
       createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      sync: isSupabaseConfigured && canAccessDirectorPortal(user)
+        ? { ownerId: user.id, revision: 0, generation: 1, dirty: true, deleted: false }
+        : undefined
     };
 
     const calculated = TournamentEngine.calculatePayouts(tournament);
@@ -624,17 +648,28 @@ export class TournamentDatabase {
     return Array.from(this.tournaments.values())
       .map((t) => normalizeTournament(t))
       .filter((t): t is Tournament => Boolean(t))
+      .filter((t) => !t.sync || (t.sync.ownerId === getCurrentUser().id && !t.sync.deleted))
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
   getById(id: string): Tournament | undefined {
     this.refreshFromStorage();
     const tournament = this.tournaments.get(id);
+    if (tournament?.sync && (tournament.sync.ownerId !== getCurrentUser().id || tournament.sync.deleted)) return undefined;
     return tournament ? normalizeTournament(tournament) ?? undefined : undefined;
   }
 
   update(tournament: Tournament): Tournament {
     const normalized = normalizeTournament(tournament) ?? tournament;
+    const existing = this.tournaments.get(normalized.id);
+    if (existing?.sync) {
+      if (existing.sync.ownerId !== getCurrentUser().id || existing.sync.deleted) {
+        throw new Error('Tournament is not available to this account.');
+      }
+      normalized.sync = { ...existing.sync, dirty: true, generation: existing.sync.generation + 1 };
+    } else {
+      normalized.sync = undefined;
+    }
     normalized.updatedAt = new Date().toISOString();
     const nextTournaments = new Map(this.tournaments);
     nextTournaments.set(normalized.id, normalized);
@@ -643,9 +678,36 @@ export class TournamentDatabase {
   }
 
   delete(id: string): void {
+    this.refreshFromStorage();
     const nextTournaments = new Map(this.tournaments);
-    nextTournaments.delete(id);
+    const existing = nextTournaments.get(id);
+    if (existing?.sync) {
+      if (existing.sync.ownerId !== getCurrentUser().id) throw new Error('Tournament is not available to this account.');
+      nextTournaments.set(id, { ...existing, sync: {
+        ...existing.sync, dirty: true, deleted: true, generation: existing.sync.generation + 1
+      } });
+    } else {
+      nextTournaments.delete(id);
+    }
     this.commit(nextTournaments);
+  }
+
+  getSyncRecords(ownerId: string): Tournament[] {
+    this.refreshFromStorage();
+    return Array.from(this.tournaments.values()).filter((t) => t.sync?.ownerId === ownerId);
+  }
+
+  setSyncRecord(ownerId: string, tournament: Tournament | null, id: string): void {
+    if (getCurrentUser().id !== ownerId) throw new Error('The signed-in account changed during synchronization.');
+    this.refreshFromStorage();
+    const existing = this.tournaments.get(id);
+    if (existing && existing.sync?.ownerId !== ownerId) {
+      throw new Error('A local tournament with the same ID belongs to another account or predates synchronization.');
+    }
+    const next = new Map(this.tournaments);
+    if (tournament) next.set(id, tournament);
+    else next.delete(id);
+    this.commit(next);
   }
 
   getStorageError(): string | null {

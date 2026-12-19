@@ -117,6 +117,7 @@ export async function listAdminTournaments(page = 0, search = '', status = ''): 
   let query = client
     .from('tournaments')
     .select('id,owner_id,name,format,status,table_count,is_template,venue_id,created_at,updated_at', { count: 'exact' })
+    .is('sync_deleted_at', null)
     .order('updated_at', { ascending: false })
     .range(from, to);
   const term = search.trim();
@@ -211,6 +212,7 @@ export async function countAdminTournamentsByStatus(status: string): Promise<num
   const { count, error } = await requireSupabase()
     .from('tournaments')
     .select('id', { count: 'exact', head: true })
+    .is('sync_deleted_at', null)
     .eq('status', status);
   if (error) throw new Error(`Unable to count ${status.toLowerCase()} tournaments: ${error.message}`);
   return count ?? 0;
