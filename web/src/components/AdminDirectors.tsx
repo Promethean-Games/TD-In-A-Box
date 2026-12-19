@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { inviteDirector, listDirectors, updateDirector, type AdminDirector } from '@/lib/adminDirectors';
+import { inviteDirector, listDirectors, reconcileDirectorBilling, setDirectorComplimentaryTier, updateDirector, type AdminDirector } from '@/lib/adminDirectors';
+import { isSubscriptionTier, type SubscriptionTier } from '@/lib/subscription';
 
 export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
   const [directors, setDirectors] = useState<AdminDirector[]>([]);
@@ -17,6 +18,8 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
+  const [tierDirector, setTierDirector] = useState<AdminDirector | null>(null);
+  const [tier, setTier] = useState<SubscriptionTier>('BASIC');
 
   useEffect(() => {
     const timer = window.setTimeout(() => { setPage(0); setQuery(search); }, 250);
@@ -72,6 +75,40 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
     } finally { setBusy(false); }
   };
 
+  const changeTier = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!tierDirector || !tierDirector.paidTier) return;
+    if (!window.confirm(
+      `Change ${tierDirector.name}'s complimentary access from ${tierDirector.complimentaryTier} to ${tier}? ` +
+      `Their verified paid tier is ${tierDirector.paidTier}; higher paid access is preserved. ` +
+      'This does not change or cancel Stripe billing.'
+    )) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const effectiveTier = await setDirectorComplimentaryTier(tierDirector, tier);
+      setMessage(`Complimentary access updated to ${tier}. Effective access: ${effectiveTier}. Stripe billing was not changed.`);
+      setTierDirector(null);
+      setVersion((value) => value + 1);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Unable to change director access.');
+    } finally { setBusy(false); }
+  };
+
+  const syncBilling = async (director: AdminDirector) => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await reconcileDirectorBilling(director.id);
+      setMessage('Billing synchronized. Review the current tiers before changing access.');
+      setVersion((value) => value + 1);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Unable to synchronize director billing.');
+    } finally { setBusy(false); }
+  };
+
   return (
     <div className="admin-page-content">
       <p className="admin-data-note">Deactivation preserves account and tournament records and does not cancel billing subscriptions.</p>
@@ -98,6 +135,24 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
           </div>
         </form>
       )}
+      {tierDirector && (
+        <form className="admin-card admin-director-form" onSubmit={(event) => void changeTier(event)}>
+          <h2>Change complimentary access for {tierDirector.name}</h2>
+          <p>Current access: {tierDirector.tier}. Paid tier: {tierDirector.paidTier}. A higher paid tier remains in effect. Billing is not changed.</p>
+          <label className="admin-dialog__field"><span>Complimentary tier</span>
+            <select value={tier} onChange={(event) => {
+              if (isSubscriptionTier(event.target.value)) setTier(event.target.value);
+            }}>
+              <option value="BASIC">Basic</option><option value="PRO">Pro</option>
+              <option value="PRO_PLUS">Pro+</option><option value="VENUE">Venue</option>
+            </select>
+          </label>
+          <div className="admin-dialog__actions">
+            <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => setTierDirector(null)}>Cancel</button>
+            <button type="submit" className="admin-button admin-button--primary" disabled={busy || tier === tierDirector.complimentaryTier}>Review change</button>
+          </div>
+        </form>
+      )}
       {loading && <div role="status">Loading directors…</div>}
       {!loading && !error && directors.length === 0 && <p>No directors found.</p>}
       {!error && directors.length > 0 && (
@@ -106,11 +161,18 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
             <thead><tr><th>Director</th><th>Username</th><th>Plan</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>{directors.map((director) => <tr key={director.id}>
               <td><strong>{director.name}</strong><small>{director.email}</small></td>
-              <td>{director.username ?? 'Not set'}</td><td>{director.tier}</td><td>{director.status}</td>
+              <td>{director.username ?? 'Not set'}</td><td>{director.tier}<small>Complimentary: {director.complimentaryTier}</small><small>Paid: {director.paidTier ?? 'Sync required'}</small></td><td>{director.status}</td>
               <td>
                 <button type="button" className="admin-button admin-button--outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => {
                   setSelected(director); setName(director.name); setUsername(director.username ?? ''); setMode('edit'); setError(''); setMessage('');
                 }}>Edit</button>{' '}
+                <button type="button" className="admin-button admin-button--outline" disabled={busy || !director.billingReady}
+                  title={!director.billingReady ? 'Billing synchronization is required before changing access.' : undefined}
+                  onClick={() => { setTierDirector(director); setTier(director.complimentaryTier); setMode(null); setError(''); setMessage(''); }}>
+                  Change access
+                </button>{' '}
+                {!director.billingReady && <button type="button" className="admin-button admin-button--outline" disabled={busy}
+                  onClick={() => void syncBilling(director)}>Sync billing</button>}{' '}
                 <button type="button" className="admin-button admin-button--danger-outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => void changeStatus(director)}>
                   {director.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
                 </button>

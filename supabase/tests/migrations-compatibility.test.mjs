@@ -96,6 +96,14 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     `);
     assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, true);
     assert.equal((await db.query('select count(*)::int as count from public.channels')).rows[0].count, 1);
+    await db.exec(`select public.admin_set_director_complimentary_tier(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'PRO', 'BASIC', 'BASIC')`);
+    assert.equal((await db.query(`select complimentary_tier from public.admin_director_tier_details(
+      array['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid])`)).rows[0].complimentary_tier, 'PRO');
+    await assert.rejects(db.exec(`select public.admin_set_director_complimentary_tier(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'BASIC', 'BASIC', 'BASIC')`), /changed/);
+    await db.exec(`select public.admin_set_director_complimentary_tier(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'BASIC', 'PRO', 'BASIC')`);
     await db.exec(`select public.admin_update_director('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Updated Director', 'updated-director', 'INACTIVE')`);
     await db.exec('reset role');
     const deactivated = (await db.query(`select p.name, p.username, p.status, u.banned_until = '9999-12-31 00:00:00+00'::timestamptz as banned,
@@ -118,6 +126,8 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', false);
     `);
     assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, false);
+    await assert.rejects(db.exec(`select public.admin_set_director_complimentary_tier(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'VENUE', 'BASIC', 'BASIC')`), /administrator required/);
     await assert.rejects(db.exec(`select public.admin_update_director('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Not allowed', null, 'ACTIVE')`), /administrator required/);
     assert.equal((await db.query('select count(*)::int as count from public.channels')).rows[0].count, 0);
     await db.exec(`
@@ -227,6 +237,10 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     await db.exec('reset role');
     const paidUser = '11111111-1111-4111-8111-111111111111';
     await db.query("insert into public.stripe_customers(user_id, stripe_customer_id, livemode) values ($1, 'cus_analytics', false)", [paidUser]);
+    await db.exec(`set role authenticated;
+      select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
+    await assert.rejects(db.query(`select public.admin_set_director_complimentary_tier($1, 'PRO', 'BASIC', 'BASIC')`, [paidUser]), /synchronized/);
+    await db.exec('reset role');
     const snapshot = [{
       id: 'sub_analytics', customer: 'cus_analytics', price_id: 'price_fixture', tier: 'PRO_PLUS', status: 'trialing',
       current_period_start: 1700000000, current_period_end: 4102444800, cancel_at_period_end: false,
@@ -242,6 +256,19 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     assert.equal((await db.query("select count(*)::int as count from public.director_conversion_events where event_name='subscription_activated'")).rows[0].count, 0);
     await applyWebhook('evt_paid', [{ ...snapshot[0], status: 'active' }]);
     await applyWebhook('evt_renewed', [{ ...snapshot[0], status: 'active' }]);
+    await db.exec(`set role authenticated;
+      select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
+    const changed = await db.query(`select public.admin_set_director_complimentary_tier($1, 'PRO', 'BASIC', 'PRO_PLUS') as tier`, [paidUser]);
+    assert.equal(changed.rows[0].tier, 'PRO_PLUS');
+    await assert.rejects(db.query(`select public.admin_set_director_complimentary_tier($1, 'BASIC', 'PRO', 'BASIC')`, [paidUser]), /changed/);
+    await db.exec('reset role');
+    assert.deepEqual((await db.query(`select baseline_tier, verified_paid_tier, last_applied_tier
+      from public.stripe_customers where user_id=$1`, [paidUser])).rows[0],
+      { baseline_tier: 'PRO', verified_paid_tier: 'PRO_PLUS', last_applied_tier: 'PRO_PLUS' });
+    await applyWebhook('evt_canceled', [{ ...snapshot[0], status: 'canceled', entitled: false }]);
+    assert.equal((await db.query('select tier from public.profiles where id=$1', [paidUser])).rows[0].tier, 'PRO');
+    await applyWebhook('evt_restored', [{ ...snapshot[0], status: 'active' }]);
+    assert.equal((await db.query('select tier from public.profiles where id=$1', [paidUser])).rows[0].tier, 'PRO_PLUS');
     assert.equal((await db.query("select count(*)::int as count from public.director_conversion_events where event_name='subscription_activated'")).rows[0].count, 1);
     assert.equal(
       (await db.query("select count(*)::int as count from pg_policies where schemaname = 'public'")).rows[0].count > 0,

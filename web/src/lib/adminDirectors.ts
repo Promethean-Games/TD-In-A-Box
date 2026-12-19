@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import type { SubscriptionTier } from '@/lib/subscription';
 
 export interface AdminDirector {
   id: string;
@@ -7,6 +8,17 @@ export interface AdminDirector {
   username: string | null;
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   tier: string;
+  complimentaryTier: SubscriptionTier;
+  paidTier: SubscriptionTier | null;
+  billingReady: boolean;
+}
+
+type DirectorRow = Omit<AdminDirector, 'complimentaryTier' | 'paidTier' | 'billingReady'>;
+interface DirectorTierDetails {
+  user_id: string;
+  complimentary_tier: SubscriptionTier;
+  paid_tier: SubscriptionTier | null;
+  billing_ready: boolean;
 }
 
 function client() {
@@ -20,7 +32,46 @@ export async function listDirectors(page: number, search: string): Promise<{ row
   if (search.trim()) query = query.ilike('name', `%${search.trim()}%`);
   const { data, error, count } = await query;
   if (error) throw new Error(`Unable to load directors: ${error.message}`);
-  return { rows: (data ?? []) as AdminDirector[], total: count ?? 0 };
+  const rows = (data ?? []) as DirectorRow[];
+  if (rows.length === 0) return { rows: [], total: count ?? 0 };
+  const { data: details, error: detailError } = await client().rpc('admin_director_tier_details', {
+    p_user_ids: rows.map((row) => row.id)
+  });
+  if (detailError) throw new Error(`Unable to load director access tiers: ${detailError.message}`);
+  const byId = new Map(((details ?? []) as DirectorTierDetails[]).map((detail) => [detail.user_id, detail]));
+  return {
+    rows: rows.map((row) => {
+      const detail = byId.get(row.id);
+      if (!detail) throw new Error('Unable to verify director access tiers. Refresh and try again.');
+      return { ...row, complimentaryTier: detail.complimentary_tier, paidTier: detail.paid_tier, billingReady: detail.billing_ready };
+    }),
+    total: count ?? 0
+  };
+}
+
+export async function setDirectorComplimentaryTier(director: AdminDirector, tier: SubscriptionTier): Promise<string> {
+  if (!director.billingReady || !director.paidTier) throw new Error('Billing must be synchronized before changing access.');
+  const { data, error } = await client().rpc('admin_set_director_complimentary_tier', {
+    p_user_id: director.id, p_tier: tier,
+    p_expected_tier: director.complimentaryTier, p_expected_paid_tier: director.paidTier
+  });
+  if (error) throw new Error(`Unable to change director access: ${error.message}`);
+  if (typeof data !== 'string') throw new Error('Unable to verify the updated tier. Refresh before trying again.');
+  return data;
+}
+
+export async function reconcileDirectorBilling(id: string): Promise<void> {
+  const { data, error } = await client().functions.invoke('admin-reconcile-director', { body: { userId: id } });
+  if (error) {
+    if (error.context instanceof Response) {
+      const details: unknown = await error.context.json().catch(() => null);
+      if (details && typeof details === 'object' && 'error' in details && typeof details.error === 'string') {
+        throw new Error(details.error);
+      }
+    }
+    throw new Error('Unable to synchronize director billing.');
+  }
+  if (!data || data.result !== 'applied') throw new Error('Billing synchronization did not complete.');
 }
 
 export async function updateDirector(id: string, name: string, username: string | null, status: 'ACTIVE' | 'INACTIVE'): Promise<void> {
