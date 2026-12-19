@@ -1,0 +1,23 @@
+.broadcast-platform-logos {
+  position: absolute;
+  inset: 3%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.broadcast-platform-logo {
+  position: absolute;
+  top: 0;
+  width: clamp(44px, 13%, 180px);
+  max-height: 10%;
+  object-fit: contain;
+  object-position: top;
+}
+
+.broadcast-platform-logo--top-left {
+  left: 0;
+}
+
+.broadcast-platform-logo--top-right {
+  right: 0;
+}

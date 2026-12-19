@@ -30,7 +30,6 @@ import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
   type BroadcastStatus,
-  type BroadcastPlayerScore,
   type BroadcastCameraSource,
   type BroadcastRuntimeConfig,
   type BroadcastTimingSlot,
@@ -102,6 +101,8 @@ import {
 } from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
+import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
+import { getBroadcastMatchPlayers, getBroadcastTableMatch } from '@/lib/broadcastMatch';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
 import {
   createRemotePhoneCameraSession,
@@ -529,12 +530,38 @@ export default function Tournament() {
       }),
     [broadcastConfig.cameraTableMap, connectedCameraIds]
   );
+  const schedulableMatches = useMemo(
+    () =>
+      matches
+        .filter(
+          (match) =>
+            Array.isArray(match.entrants) &&
+            match.entrants.length > 1 &&
+            match.state !== 'COMPLETE' &&
+            match.state !== 'BYE' &&
+            (match.sourceDependencies ?? []).every((dependency) =>
+              (match.resolvedDependencies ?? []).includes(dependency)
+            )
+        )
+        .sort((a, b) => (a.round === b.round ? a.slot - b.slot : a.round - b.round)),
+    [matches]
+  );
+  const activeReadyMatches = useMemo(
+    () => schedulableMatches.filter((match) => match.state === 'READY' || match.state === 'IN_PROGRESS'),
+    [schedulableMatches]
+  );
+  const actionableMatches = useMemo(
+    () =>
+      activeReadyMatches.length > 0
+        ? activeReadyMatches
+        : currentTournament?.status === 'ACTIVE'
+          ? schedulableMatches.filter((match) => match.state === 'PENDING').slice(0, totalTables)
+          : [],
+    [activeReadyMatches, currentTournament?.status, schedulableMatches, totalTables]
+  );
   const buildReplayMetadata = useCallback((): ReplayMetadata => {
-    const activeMatch =
-      matches.find((match) => match.id === activeBracketMatchId) ??
-      matches.find((match) => match.state === 'IN_PROGRESS' || match.state === 'READY') ??
-      matches.find((match) => match.state === 'COMPLETE') ??
-      null;
+    const tableNumber = Number(broadcastConfig.cameraTableMap?.[broadcastConfig.cameraId] ?? 0);
+    const activeMatch = getBroadcastTableMatch(actionableMatches, tableNumber);
     const entrants = activeMatch?.entrants ?? [];
     const playerSnapshots = entrants.slice(0, 2).map((entrantId) => {
       const player = players.find((entry) => entry.id === entrantId);
@@ -544,7 +571,6 @@ export default function Tournament() {
         score: Number(player?.wins ?? 0)
       };
     });
-    const tableNumber = Number(broadcastConfig.cameraTableMap?.[broadcastConfig.cameraId] ?? 0);
     const replayPlayers: ReplayMetadata['players'] = [
       playerSnapshots[0] ?? { id: '', name: 'Open table', score: 0 },
       playerSnapshots[1] ?? { id: '', name: 'Open table', score: 0 }
@@ -564,12 +590,11 @@ export default function Tournament() {
       matchStatus: activeMatch?.state ?? null
     };
   }, [
-    activeBracketMatchId,
+    actionableMatches,
     broadcastConfig.cameraId,
     broadcastConfig.cameraTableMap,
     currentTournament,
     currentTdtvPublication?.channelId,
-    matches,
     players,
     selectedBroadcastChannel
   ]);
@@ -906,35 +931,6 @@ export default function Tournament() {
       ? 2 ** Math.ceil(Math.log2(players.length))
       : 0;
   const automaticByeCount = Math.max(0, doubleEliminationBracketSize - players.length);
-  const schedulableMatches = useMemo(
-    () =>
-      matches
-        .filter(
-          (match) =>
-            Array.isArray(match.entrants) &&
-            match.entrants.length > 1 &&
-            match.state !== 'COMPLETE' &&
-            match.state !== 'BYE' &&
-            (match.sourceDependencies ?? []).every((dependency) =>
-              (match.resolvedDependencies ?? []).includes(dependency)
-            )
-        )
-        .sort((a, b) => (a.round === b.round ? a.slot - b.slot : a.round - b.round)),
-    [matches]
-  );
-  const activeReadyMatches = useMemo(
-    () => schedulableMatches.filter((match) => match.state === 'READY' || match.state === 'IN_PROGRESS'),
-    [schedulableMatches]
-  );
-  const actionableMatches = useMemo(
-    () =>
-      activeReadyMatches.length > 0
-        ? activeReadyMatches
-        : currentTournament?.status === 'ACTIVE'
-          ? schedulableMatches.filter((match) => match.state === 'PENDING').slice(0, tableLimit)
-          : [],
-    [activeReadyMatches, currentTournament?.status, schedulableMatches, tableLimit]
-  );
   const competitiveMatches = matches.filter((match) => match.state !== 'BYE');
   const completedCompetitiveMatches = competitiveMatches.filter((match) => match.state === 'COMPLETE').length;
   const bracketProgressPercent =
@@ -1165,31 +1161,17 @@ export default function Tournament() {
     if (!selectedChannel) return null;
 
     const status = statusOverride ?? broadcastConfig.streamStatus;
-    const activeMatch =
-      matches.find((match) => match.state === 'IN_PROGRESS' || match.state === 'READY') ??
-      matches.find((match) => match.state === 'COMPLETE') ??
-      matches[0];
+    const activeMatch = getBroadcastTableMatch(actionableMatches, activeCameraTable);
     const isComingSoon = status === 'UP_NEXT';
     const tableLabel = activeCameraTable ? `Table ${activeCameraTable}` : 'Table pending';
     const roundLabel = isComingSoon
       ? 'Coming Soon'
       : activeMatch
-        ? `Round ${activeMatch.round}`
+        ? `Round ${activeMatch.round} • Match ${activeMatch.slot + 1}`
         : tableLabel;
     const streamUrl = selectedCameraSource?.streamUrl?.trim() || undefined;
     const channelNumber = padChannelNumberForDisplay(selectedChannel.number);
-    const publicationPlayers: [BroadcastPlayerScore, BroadcastPlayerScore] = [
-      {
-        id: players[0]?.id ?? '',
-        name: players[0]?.displayName ?? 'Red Team',
-        score: Math.max(0, Number(players[0]?.wins ?? 0))
-      },
-      {
-        id: players[1]?.id ?? '',
-        name: players[1]?.displayName ?? 'Blue Team',
-        score: Math.max(0, Number(players[1]?.wins ?? 0))
-      }
-    ];
+    const publicationPlayers = getBroadcastMatchPlayers(activeMatch, players);
     return {
       channelId: selectedChannel.id,
       channelNumber,
@@ -1215,10 +1197,10 @@ export default function Tournament() {
   }, [
     accessTier,
     activeCameraTable,
+    actionableMatches,
     allowedBroadcastChannels,
     broadcastConfig,
     currentTournament,
-    matches,
     players,
     selectedBroadcastChannel,
     selectedCameraSource
@@ -3744,6 +3726,7 @@ export default function Tournament() {
                           </span>
                         </div>
                       ) : null}
+                      <BroadcastPlatformLogos />
                       {previewVideoActive && activePreviewOverlay?.kind === 'RACE' ? (
                         <div className="broadcast-preview-overlay broadcast-preview-overlay--lower-third" aria-live="polite">
                           <BroadcastLowerThird frame={activePreviewOverlay} />

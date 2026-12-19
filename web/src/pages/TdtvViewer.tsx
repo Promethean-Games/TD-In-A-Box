@@ -12,16 +12,10 @@ import {
 } from '@/lib/broadcast';
 import { createViewerChannelRelay, type ViewerChannelRelay } from '@/lib/liveRelay';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
+import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
 import TdtvChat from '@/components/TdtvChat';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
-import { isSupabaseConfigured } from '@/lib/supabase';
-import {
-  listPlatformBroadcastOverlays,
-  preloadPlatformBroadcastOverlays,
-  subscribeToPlatformBroadcastOverlays,
-  type ResolvedPlatformBroadcastOverlay
-} from '@/lib/platformBroadcastOverlays';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -64,8 +58,6 @@ export default function TdtvViewer() {
   const [relayError, setRelayError] = useState<string | null>(null);
   const [relayNotice, setRelayNotice] = useState<string | null>(null);
   const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
-  const [platformOverlays, setPlatformOverlays] = useState<ResolvedPlatformBroadcastOverlay[]>([]);
-  const platformOverlaysRef = useRef<ResolvedPlatformBroadcastOverlay[]>([]);
   const cameraTransitionTimerRef = useRef<number | null>(null);
   const sourceTrackIdRef = useRef('');
   const triggerCameraTransition = useCallback(() => {
@@ -170,46 +162,6 @@ export default function TdtvViewer() {
     return subscribeToBroadcastPublications(() => {
       setPublicationVersion((value) => value + 1);
     });
-  }, []);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    let active = true;
-    let requestSequence = 0;
-    const loadOverlays = async () => {
-      const requestId = ++requestSequence;
-      try {
-        const incoming = await listPlatformBroadcastOverlays();
-        const previous = platformOverlaysRef.current;
-        const prepared = await Promise.all(incoming.map(async (overlay) => {
-          if (!overlay.enabled || !overlay.assetUrl || await preloadPlatformBroadcastOverlays([overlay])) {
-            return overlay;
-          }
-          const current = previous.find((entry) => entry.placement_id === overlay.placement_id);
-          return current
-            ? { ...overlay, asset_path: current.asset_path, assetUrl: current.assetUrl }
-            : { ...overlay, assetUrl: null };
-        }));
-        if (!active || requestId !== requestSequence) return;
-        platformOverlaysRef.current = prepared;
-        setPlatformOverlays(prepared);
-      } catch (overlayError) {
-        console.error('Unable to synchronize platform broadcast overlays.', overlayError);
-      }
-    };
-
-    void loadOverlays();
-    let unsubscribe = () => {};
-    try {
-      unsubscribe = subscribeToPlatformBroadcastOverlays(() => void loadOverlays());
-    } catch (subscriptionError) {
-      console.error('Unable to subscribe to platform broadcast overlays.', subscriptionError);
-    }
-
-    return () => {
-      active = false;
-      unsubscribe();
-    };
   }, []);
 
   useEffect(() => {
@@ -498,16 +450,7 @@ export default function TdtvViewer() {
                 }}
               />
             ) : null}
-            <div className="viewer-platform-overlays" aria-hidden="true">
-              {platformOverlays.filter((overlay) => overlay.enabled && overlay.assetUrl).map((overlay) => (
-                <img
-                  key={overlay.placement_id}
-                  className={`viewer-platform-overlay viewer-platform-overlay--${overlay.position}`}
-                  src={overlay.assetUrl!}
-                  alt=""
-                />
-              ))}
-            </div>
+            <BroadcastPlatformLogos />
             <div className="player-head">
               <span className={`live-pill ${!isLobbyChannel && !isVideoReady ? 'live-pill--standby' : ''}`}>
                 {isLobbyChannel ? 'TDTV LOOP' : isVideoReady ? <><Radio size={16} /> LIVE</> : 'WAITING FOR LIVE'}
