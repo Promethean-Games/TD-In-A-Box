@@ -36,15 +36,14 @@ describe('platform administration navigation', () => {
     expect(markup).toContain('aria-current="page"');
   });
 
-  it('renders incomplete financial and campaign capabilities as unavailable', () => {
+  it('loads the Stripe financial report and renders campaign capabilities as unavailable', () => {
     const revenue = renderToStaticMarkup(
       <StaticRouter location="/admin/revenue"><AdminConsole /></StaticRouter>
     );
     const advertising = renderToStaticMarkup(
       <StaticRouter location="/admin/advertisements"><AdminConsole /></StaticRouter>
     );
-    expect(revenue).toContain('Monthly recurring revenue');
-    expect(revenue).toContain('Financial reporting is not yet enabled');
+    expect(revenue).toContain('Loading Stripe revenue report');
     expect(advertising).toContain('Campaign management is not configured');
   });
 });

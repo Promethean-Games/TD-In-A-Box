@@ -1,20 +1,42 @@
 # TDTV Admin Revenue Reporting
 
-## Current state
+## Stripe report
 
-The portal reads the existing `stripe_subscriptions` synchronization table under trusted-admin RLS. The current records include tier, status, Stripe references, billing-period timestamps, cancellation flags, and live/test mode. They do not include price amount, billing interval, invoice line items, payment/refund totals, tax, currency, or processing fees.
+The read-only `admin-revenue` Edge Function checks the authenticated user with
+`is_platform_admin_user()` before calling Stripe directly. It uses the configured
+Stripe key's live or test mode, which the page labels. No Stripe secret reaches
+the browser, and no transaction is created or changed.
 
-Accordingly, MRR, ARR, gross collections, refunds, net collections, ARPA, revenue charts, and transaction exports are displayed as unavailable. A subscription count is not collected revenue. No live financial transaction is created or changed by the admin portal.
+The period is the preceding 30 × 24 hours, ending when the report starts. Stripe
+balance transactions are paginated and grouped by their Stripe balance currency,
+including pending and available entries. Gross is the sum of Stripe `charge`
+reporting-category amounts; refunds are the absolute sum of `refund` category
+amounts created in the period, even when the original charge was earlier. Net is
+gross less refunds, **before** fees. The fees column sums fees attached to those
+charge/refund transactions, not all Stripe fees. Figures include tax and may
+include Stripe currency conversion to balance currency; no additional conversion
+is applied. Disputes, separate fees, payouts and other adjustments are excluded.
+These are account-wide balance activity figures, not profit or an accounting
+ledger. Partial-capture reversals and failed refund/payment adjustments make the
+report unavailable rather than being presented as ordinary refunds.
 
-## Reporting definitions required before activation
+MRR is a separate current snapshot: active subscriptions with a paid latest
+invoice and straightforward monthly or annual licensed per-unit prices, divided
+by their interval (and by 12 for annual pricing). Trials and non-active
+subscriptions are excluded. To avoid reporting list prices as actual recurring
+revenue, **all MRR is unavailable** if any active subscription has a discount,
+tax, unpaid/out-of-band invoice, credit, proration, unsupported price or an
+invoice amount that cannot be matched to its recurring prices. Active counts
+are Stripe status counts, not collected revenue. Reports are not an atomic Stripe
+snapshot; simultaneous billing changes may be reflected across different pages.
+Pagination stops with an error after 100 pages per endpoint rather than returning
+partial totals. ARR, tax-exclusive revenue, historical snapshots, charts, and
+exports are not implemented.
 
-- **MRR:** monthly-equivalent recurring amount for eligible paid subscriptions; annual prices divided by 12. Trials and unpaid/delinquent invoices are excluded. Discounts must use the charged recurring amount, not list price.
-- **ARR:** MRR × 12 for a defined reporting snapshot; not a cash collection.
-- **Gross collections:** successful, paid invoice/payment amounts, grouped by currency and collection timestamp. Failed/open invoices are excluded.
-- **Refunds and net collections:** record refunds separately; net collections are gross collected less refunds. Processing fees are separately reported; net collections are not accounting profit.
-- **Taxes:** shown separately and excluded from subscription revenue when tax detail is available.
-- **Cancellations:** scheduled cancellation remains entitled through its paid-through period; canceled subscriptions are excluded from future recurring snapshots after entitlement ends.
-- **Currencies:** never combine currencies without an explicit, timestamped conversion source and documented conversion policy.
-- **Idempotency:** Stripe event IDs and invoice/payment identifiers must be unique; duplicate webhooks must not increase totals.
+## Deployment
 
-Implement these definitions in trusted server-side aggregates over verified Stripe data before enabling monetary cards or transaction CSV exports. Stripe secrets must remain server-side.
+Deploy `admin-revenue` with JWT verification enabled, and deploy the admin
+portal. The existing Stripe key must have read access to Balance Transactions,
+Subscriptions, and Invoices (including expanded latest invoices). Use separate
+test/live projects and keys, verify permissions and figures against Stripe in
+test mode, and review the scope and limitations before production deployment.

@@ -567,6 +567,10 @@ button.admin-stat:hover {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.admin-stats-grid--revenue .admin-stat > strong {
+  overflow-wrap: anywhere;
+}
+
 .admin-stats-grid--compact {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

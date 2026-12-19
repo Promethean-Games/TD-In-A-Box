@@ -19,7 +19,7 @@ The new shell is in `web/src/pages/AdminConsole.tsx` and `AdminConsole.css`. `we
 | Audit | `public.platform_admin_audit_events` | New migration; append-only trigger copies moderation events atomically and captures request correlation. Other admin actions are not wired yet |
 | Settings | Existing browser-local sponsor overlay defaults and Supabase client config | No shared settings store or service-health endpoint exists |
 | Advertisements | Existing permanent sponsor overlay defaults | No campaign delivery, targeting, or verified performance backend exists |
-| Revenue | Stripe webhook/subscription synchronization | No verified invoice/payment ledger exists; financial values are intentionally unavailable |
+| Revenue | Read-only `admin-revenue` Edge Function querying Stripe | Last-30-day charge/refund balance activity by currency and conservative current MRR; see `ADMIN_REVENUE_REPORTING.md` |
 
 ## Database migration
 
@@ -46,4 +46,4 @@ The repository's PGlite compatibility test applies the currently present migrati
 
 ## Known limitations
 
-The requested ten-page navigation and page surfaces are present, but complete channel CRUD, tournament administration, global player identity management, verified financial reporting, advertising campaigns, general audit coverage, and shared settings require backend capabilities not currently available. See `ADMIN_DASHBOARD_IMPLEMENTATION.md` for the status checklist and page-specific guides for operating boundaries.
+The requested ten-page navigation and page surfaces are present, but complete channel CRUD, tournament administration, global player identity management, full financial accounting, advertising campaigns, general audit coverage, and shared settings require backend capabilities not currently available. See `ADMIN_DASHBOARD_IMPLEMENTATION.md` for the status checklist and page-specific guides for operating boundaries.

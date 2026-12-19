@@ -26,6 +26,7 @@ import { isSupabaseConfigured } from '@/lib/supabase';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
 import AdminDirectors from '@/components/AdminDirectors';
 import AdminBroadcastChannels from '@/components/AdminBroadcastChannels';
+import AdminRevenue from '@/components/AdminRevenue';
 import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './AdminConsole.css';
@@ -366,7 +367,7 @@ export default function AdminConsole() {
     let active = true;
     setError('');
     setPartialErrors([]);
-    if (page === 'advertisements' || page === 'settings' || page === 'directors') {
+    if (page === 'advertisements' || page === 'settings' || page === 'directors' || page === 'revenue') {
       setLoading(false);
       return () => { active = false; };
     }
@@ -425,7 +426,7 @@ export default function AdminConsole() {
             setParticipantTotal(playerResult.total);
             setParticipantTournaments(tournamentResult.rows);
           }
-        } else if (page === 'subscriptions' || page === 'revenue') {
+        } else if (page === 'subscriptions') {
           const [result, activeCount] = await Promise.all([
             listAdminSubscriptions(tablePage, statusFilter, tierFilter, debouncedSearch),
             countAdminSubscriptionsByStatus(['active', 'trialing'])
@@ -672,8 +673,8 @@ export default function AdminConsole() {
               <button className="admin-stat" type="button" onClick={() => changePage('revenue')}>
                 <CreditCard size={30} />
                 <span>Monthly recurring revenue</span>
-                <strong>Unavailable</strong>
-                <small>Verified recurring price data is not stored</small>
+                <strong>View report</strong>
+                <small>Read current figures from Stripe</small>
               </button>
             </section>
 
@@ -920,26 +921,7 @@ export default function AdminConsole() {
           </div>
         )}
 
-        {page === 'revenue' && (
-          <div className="admin-page-content">
-            <div className="admin-alert admin-alert--warning">
-              <AlertTriangle size={19} />
-              Stripe subscription state is available, but the current schema has no invoice/payment ledger, amounts, price intervals, refunds, or processing fees. Financial totals and MRR are therefore unavailable, not zero.
-            </div>
-            <div className="admin-stats-grid admin-stats-grid--revenue">
-              <Metric label="Monthly recurring revenue" value="Unavailable" detail="Price amount and interval are not synchronized" icon={<CreditCard />} />
-              <Metric label="Gross collections" value="Unavailable" detail="No verified paid-invoice ledger" icon={<ArrowDownToLine />} />
-              <Metric label="Refunds / net" value="Unavailable" detail="Refund and fee records are not synchronized" icon={<Activity />} />
-              <Metric label="Active / trialing subscriptions" value={activeSubscriptionCount === null ? 'Unavailable' : String(activeSubscriptionCount)} detail="Stripe-synchronized subscription states; not collected revenue" icon={<Users />} />
-            </div>
-            <section className="admin-card admin-unavailable">
-              <Database size={24} />
-              <h2>Financial reporting is not yet enabled</h2>
-              <p>Do not use subscription counts as collected revenue. A verified Stripe invoice/payment ingestion path with currency, amount, discounts, refunds, tax, and fee semantics is required before this page can calculate or export financial figures.</p>
-              <button type="button" className="admin-button admin-button--outline" onClick={() => changePage('subscriptions')}>Review subscription records</button>
-            </section>
-          </div>
-        )}
+        {page === 'revenue' && <AdminRevenue refreshKey={refreshKey} />}
 
         {page === 'subscriptions' && (
           <div className="admin-page-content">

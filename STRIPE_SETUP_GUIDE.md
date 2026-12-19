@@ -25,6 +25,7 @@ Based on the implemented Stripe API calls, configure the restricted key with:
   retrieval and expiration of superseded sessions.
 - Subscriptions: **Read** (`subscription_read`) for listing subscriptions.
 - Invoices: **Read** (`invoice_read`) for the expanded latest invoice.
+- Balance Transactions: **Read** for the administrator revenue report.
 - Customer Portal: **Write** (`customer_portal_write`) for portal sessions.
 
 Verify these permissions in the Stripe sandbox, including nested expansions,
@@ -35,6 +36,7 @@ defines endpoint permissions; write includes read.
 After review and explicit authorization, the intended deployment commands are:
 
 ```powershell
+.\node_modules\.bin\supabase.cmd functions deploy admin-revenue --project-ref krzzosdfqsnanaffrbps
 .\node_modules\.bin\supabase.cmd functions deploy create-checkout-session --project-ref krzzosdfqsnanaffrbps
 .\node_modules\.bin\supabase.cmd functions deploy stripe-webhook --project-ref krzzosdfqsnanaffrbps --no-verify-jwt
 .\node_modules\.bin\supabase.cmd functions deploy create-customer-portal-session --project-ref krzzosdfqsnanaffrbps
