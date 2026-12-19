@@ -23,8 +23,8 @@ export async function listDirectors(page: number, search: string): Promise<{ row
   return { rows: (data ?? []) as AdminDirector[], total: count ?? 0 };
 }
 
-export async function updateDirector(id: string, name: string, status: 'ACTIVE' | 'INACTIVE'): Promise<void> {
-  const { error } = await client().rpc('admin_update_director', { p_user_id: id, p_name: name, p_status: status });
+export async function updateDirector(id: string, name: string, username: string | null, status: 'ACTIVE' | 'INACTIVE'): Promise<void> {
+  const { error } = await client().rpc('admin_update_director', { p_user_id: id, p_name: name, p_username: username, p_status: status });
   if (error) throw new Error(`Unable to update director: ${error.message}`);
 }
 

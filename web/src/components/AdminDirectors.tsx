@@ -44,7 +44,7 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
       if (mode === 'invite') {
         setMessage(await inviteDirector(name, email, username));
       } else if (selected && selected.status !== 'SUSPENDED') {
-        await updateDirector(selected.id, name, selected.status);
+        await updateDirector(selected.id, name, username, selected.status);
         setMessage('Director account updated.');
       }
       setMode(null);
@@ -64,7 +64,7 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
     setError('');
     setMessage('');
     try {
-      await updateDirector(director.id, director.name, deactivate ? 'INACTIVE' : 'ACTIVE');
+      await updateDirector(director.id, director.name, director.username, deactivate ? 'INACTIVE' : 'ACTIVE');
       setMessage(deactivate ? 'Director deactivated. Billing subscriptions were not canceled.' : 'Director reactivated.');
       setVersion((value) => value + 1);
     } catch (failure) {
@@ -87,10 +87,11 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
         <form className="admin-card admin-director-form" onSubmit={(event) => void submit(event)}>
           <h2>{mode === 'invite' ? 'Invite director' : 'Edit director'}</h2>
           <label className="admin-dialog__field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required /></label>
-          {mode === 'invite' && <>
+          {mode === 'invite' &&
             <label className="admin-dialog__field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required /></label>
-            <label className="admin-dialog__field"><span>TD username</span><input value={username} onChange={(event) => setUsername(event.target.value.toLowerCase())} pattern="[a-z0-9][a-z0-9._-]{2,29}" minLength={3} maxLength={30} required /></label>
-          </>}
+          }
+          <label className="admin-dialog__field"><span>TD username</span><input value={username} onChange={(event) => setUsername(event.target.value.toLowerCase())} pattern="[a-z0-9][a-z0-9._-]{2,29}" minLength={3} maxLength={30} required={mode === 'invite'} /></label>
+          {mode === 'edit' && <p>Directors can change their sign-in email from their account page.</p>}
           <div className="admin-dialog__actions">
             <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => setMode(null)}>Cancel</button>
             <button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? 'Saving…' : mode === 'invite' ? 'Send invitation' : 'Save changes'}</button>
@@ -108,7 +109,7 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
               <td>{director.username ?? 'Not set'}</td><td>{director.tier}</td><td>{director.status}</td>
               <td>
                 <button type="button" className="admin-button admin-button--outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => {
-                  setSelected(director); setName(director.name); setMode('edit'); setError(''); setMessage('');
+                  setSelected(director); setName(director.name); setUsername(director.username ?? ''); setMode('edit'); setError(''); setMessage('');
                 }}>Edit</button>{' '}
                 <button type="button" className="admin-button admin-button--danger-outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => void changeStatus(director)}>
                   {director.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
