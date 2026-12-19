@@ -214,6 +214,19 @@
   background: rgba(10, 15, 22, 0.9);
 }
 
+.location-accordion-panel .format-tile {
+  background: #172433;
+  color: #f4f8ff;
+}
+
+.location-accordion-panel .format-tile:hover {
+  background: #20364b;
+}
+
+.location-accordion-panel .format-tile.active {
+  background: #283141;
+}
+
 .inline-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
