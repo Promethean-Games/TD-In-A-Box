@@ -119,6 +119,12 @@ The director dashboard links to ToC seasons. An authenticated director can creat
 
 Only completed, enrolled tournaments dated within the season count. Link entrants to their universal player IDs before generating their bracket; unlinked entrants are excluded from standings. Existing universal player profile lookup is stored in the browser, so creating or linking profiles on a different device requires that profile to be available there. After completion, confirm the ordered top placements on the ToC page, including any unlinked players. Until enough places are confirmed for the current cutoff, podium counts remain pending. Tournament enrollment and placements synchronize with the tournament snapshot; resolve any tournament synchronization conflicts before relying on cross-device results.
 
+### TDTV broadcast handoff
+
+Apply migrations through `20261219140000_tdtv_broadcast_handoff.sql` and deploy the director and TDTV viewer builds together. Going live replaces the signed-in director's existing broadcast on the channel; another director's broadcast remains protected. Viewer connections switch to the new relay session when the directory updates.
+
+The handoff migration disables the older channel-only host RPCs so an old feed cannot control its replacement. Existing director and viewer browser tabs need to reload the updated app; older clients cannot host or view the new session.
+
 ### Pro+ test account setup
 
 For a privileged feature-testing account, create the user in the configured Supabase project using the Supabase Dashboard or another trusted admin-only tool. Do not add its password or a service-role key to this repository or any `VITE_` environment variable.

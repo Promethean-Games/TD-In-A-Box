@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { getTemporaryIceConfiguration } from '@/lib/turnIce';
 import { authorizeLiveBroadcast, clearLiveBroadcastAuthorization, markLiveBroadcastAuthorized } from '@/lib/broadcastModeration';
+import { getTdtvBroadcastByChannelId, subscribeToTdtvBroadcastDirectory } from '@/lib/broadcastDirectory';
 import type { ReplayMetadata } from '@/lib/instantReplay';
 
 type RelayMessageType =
@@ -29,6 +30,8 @@ interface RelayMessage {
 
 export interface HostChannelRelay {
   channelId: string;
+  broadcastId: string;
+  relaySessionId: string;
   updateStream: (stream: MediaStream) => Promise<void>;
   updatePresentation: (presentation: ReplayPresentationState) => Promise<void>;
   stop: () => Promise<void>;
@@ -39,8 +42,8 @@ export interface ViewerChannelRelay {
   stop: () => Promise<void>;
 }
 
-function createRelayChannelKey(channelId: string): string {
-  return `tdiab-live-relay-${channelId}`;
+function createRelayChannelKey(channelId: string, relaySessionId?: string): string {
+  return `tdiab-live-relay-${channelId}${relaySessionId ? `-${relaySessionId}` : ''}`;
 }
 
 function randomRelayId(): string {
@@ -119,22 +122,26 @@ async function sendRelayMessage(
 
 export async function createHostChannelRelay(
   channelId: string,
+  broadcastId: string,
+  relaySessionId: string,
   initialStream: MediaStream,
   onError?: (message: string) => void
 ): Promise<HostChannelRelay> {
-  await authorizeLiveBroadcast(channelId);
-  const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId));
+  await authorizeLiveBroadcast(channelId, broadcastId, relaySessionId);
+  const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId, relaySessionId));
   const peersByViewerId = new Map<string, RTCPeerConnection>();
   const pendingPeerSetupByViewerId = new Map<string, Promise<void>>();
   const pendingIceByViewerId = new Map<string, RTCIceCandidateInit[]>();
   let currentStream = initialStream;
   let currentPresentation: ReplayPresentationState = { mode: 'LIVE', speed: 1, metadata: null };
   let isClosed = false;
+  let unsubscribeDirectory: () => void = () => undefined;
   const authorizationTimer: { id?: number } = {};
 
   const stopRelay = async () => {
     if (isClosed) return;
     isClosed = true;
+    unsubscribeDirectory();
     clearLiveBroadcastAuthorization(channelId);
     if (authorizationTimer.id !== undefined) window.clearInterval(authorizationTimer.id);
     peersByViewerId.forEach((peer) => peer.close());
@@ -144,7 +151,7 @@ export async function createHostChannelRelay(
   };
   const reauthorize = async () => {
     try {
-      await authorizeLiveBroadcast(channelId);
+      await authorizeLiveBroadcast(channelId, broadcastId, relaySessionId);
       if (isClosed) throw new Error('Broadcast relay is closed.');
     } catch (error) {
       await stopRelay();
@@ -155,6 +162,14 @@ export async function createHostChannelRelay(
   // Recheck after subscribing so a restriction during setup fails closed.
   await reauthorize();
   markLiveBroadcastAuthorized(channelId);
+  unsubscribeDirectory = subscribeToTdtvBroadcastDirectory(() => {
+    const current = getTdtvBroadcastByChannelId(channelId);
+    if (current && current.relaySessionId && current.relaySessionId !== relaySessionId) {
+      void stopRelay().catch((error: unknown) => {
+        onError?.(relayErrorMessage(error, 'Failed to close the replaced broadcast relay.'));
+      });
+    }
+  });
   authorizationTimer.id = window.setInterval(() => {
     void reauthorize().catch(() => undefined);
   }, 10_000);
@@ -313,6 +328,8 @@ export async function createHostChannelRelay(
 
   return {
     channelId,
+    broadcastId,
+    relaySessionId,
     updateStream: async (stream: MediaStream) => {
       await reauthorize();
       currentStream = stream;
@@ -364,9 +381,10 @@ export async function createViewerChannelRelay(
   onError?: (message: string) => void,
   onCameraTransition?: () => void,
   onDiagnostic?: (message: string) => void,
-  onPresentation?: (presentation: ReplayPresentationState) => void
+  onPresentation?: (presentation: ReplayPresentationState) => void,
+  relaySessionId?: string
 ): Promise<ViewerChannelRelay> {
-  const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId));
+  const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId, relaySessionId));
   const viewerId = randomRelayId();
   let iceConfiguration: Awaited<ReturnType<typeof getTemporaryIceConfiguration>>;
   try {

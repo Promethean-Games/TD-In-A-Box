@@ -122,10 +122,6 @@ export default function BroadcastView() {
     replayPresentationRef.current = livePresentation;
     replayPresentationLastSeenAtRef.current = Date.now();
     setReplayPresentation(livePresentation);
-    if (relayRef.current?.channelId === channelKey) {
-      return;
-    }
-
     void (async () => {
       try {
         if (relayRef.current) {
@@ -142,7 +138,7 @@ export default function BroadcastView() {
             replayPresentationLastSeenAtRef.current = Date.now();
             setReplayPresentation(presentation);
           }
-        });
+        }, activePublication?.relaySessionId);
         if (cancelled) {
           await relay.stop();
           return;
@@ -156,7 +152,7 @@ export default function BroadcastView() {
     return () => {
       cancelled = true;
     };
-  }, [channel?.id, triggerCameraTransition]);
+  }, [channel?.id, activePublication?.relaySessionId, triggerCameraTransition]);
 
   useEffect(() => {
     return () => {

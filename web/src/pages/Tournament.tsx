@@ -45,11 +45,11 @@ import {
   endTdtvBroadcast,
   getOwnedTdtvBroadcastByTournamentId,
   getTdtvBroadcastByChannelId,
+  goLiveTdtvBroadcast,
   publishTdtvBroadcast,
   refreshTdtvBroadcastDirectory,
   setTdtvBroadcastHeartbeatChannel,
   setTdtvBroadcastStandby,
-  startTdtvBroadcast,
   subscribeToTdtvBroadcastDirectory
 } from '@/lib/broadcastDirectory';
 import {
@@ -298,6 +298,7 @@ export default function Tournament() {
   });
   const [isBroadcastSaving, setIsBroadcastSaving] = useState(false);
   const [, setDirectoryVersion] = useState(0);
+  const [hostRelaySessionId, setHostRelaySessionId] = useState(() => broadcastHostSession.relay?.relaySessionId ?? '');
   const [tosConfirmChecked, setTosConfirmChecked] = useState(false);
   const [identityPromptOpenByPlayerId, setIdentityPromptOpenByPlayerId] = useState<Record<string, boolean>>({});
   const [activeBracketMatchId, setActiveBracketMatchId] = useState<string | null>(null);
@@ -1232,12 +1233,13 @@ export default function Tournament() {
     const publication = buildBroadcastPublication();
     if (!publication) return;
     const existing = getOwnedTdtvBroadcastByTournamentId(currentTournament.id);
-    if (broadcastConfig.streamStatus === 'LIVE' && existing?.channelId === publication.channelId && activePreviewStream) {
+    if (broadcastConfig.streamStatus === 'LIVE' && existing?.channelId === publication.channelId &&
+      existing.relaySessionId === hostRelaySessionId && hostRelaySessionId && activePreviewStream) {
       publishBroadcastLiveStream(publication.channelId, activePreviewStream);
     } else {
       clearPublishedBroadcastLiveStream(publication.channelId);
     }
-  }, [activePreviewStream, broadcastConfig.streamStatus, buildBroadcastPublication, currentTournament?.id]);
+  }, [activePreviewStream, broadcastConfig.streamStatus, buildBroadcastPublication, currentTournament?.id, hostRelaySessionId]);
 
   useEffect(() => {
     const activeChannelId = selectedBroadcastChannel?.id ?? '';
@@ -1250,9 +1252,13 @@ export default function Tournament() {
     const shouldRelayLiveFeed =
       broadcastConfig.streamStatus === 'LIVE' &&
       activeChannelId.length > 0 &&
+      currentTdtvPublication?.status === 'LIVE' &&
+      currentTdtvPublication.channelId === activeChannelId &&
+      Boolean(currentTdtvPublication.relaySessionId) &&
+      currentTdtvPublication.relaySessionId === hostRelaySessionId &&
       hasLiveVideoTrack;
 
-    if (!shouldRelayLiveFeed || !outgoingStream) {
+    if (!shouldRelayLiveFeed || !outgoingStream || !currentTdtvPublication) {
       if (liveRelayRef.current) {
         void liveRelayRef.current.stop();
         liveRelayRef.current = null;
@@ -1263,7 +1269,9 @@ export default function Tournament() {
 
     let cancelled = false;
 
-    if (liveRelayRef.current?.channelId === activeChannelId) {
+    if (liveRelayRef.current?.channelId === activeChannelId &&
+      liveRelayRef.current.broadcastId === currentTdtvPublication.broadcastId &&
+      liveRelayRef.current.relaySessionId === currentTdtvPublication.relaySessionId) {
       void liveRelayRef.current.updateStream(outgoingStream).catch((error) => {
         setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV media source.');
       });
@@ -1278,7 +1286,7 @@ export default function Tournament() {
           liveRelayRef.current = null;
           broadcastHostSession.relay = null;
         }
-        const relay = await createHostChannelRelay(activeChannelId, outgoingStream, (message) => {
+        const relay = await createHostChannelRelay(activeChannelId, currentTdtvPublication.broadcastId, currentTdtvPublication.relaySessionId, outgoingStream, (message) => {
           setCameraError(message);
         });
         if (cancelled) {
@@ -1301,6 +1309,11 @@ export default function Tournament() {
   }, [
     activePreviewStream,
     broadcastConfig.streamStatus,
+    currentTdtvPublication?.broadcastId,
+    currentTdtvPublication?.channelId,
+    currentTdtvPublication?.relaySessionId,
+    currentTdtvPublication?.status,
+    hostRelaySessionId,
     isReplayAiring,
     replayOutputStream,
     selectedBroadcastChannel?.id
@@ -2976,30 +2989,32 @@ export default function Tournament() {
     if (!publication || !currentTournament?.id) return;
     setIsBroadcastSaving(true);
     try {
-      const existingPublication = getOwnedTdtvBroadcastByTournamentId(currentTournament.id);
-      if (existingPublication && existingPublication.channelId !== publication.channelId) {
-        throw new Error('This tournament is already published on a different TDTV channel. Cancel its existing publication before changing channels.');
+      const livePublication = await goLiveTdtvBroadcast({
+        tournamentId: publication.tournamentId,
+        channelId: publication.channelId,
+        channelNumber: publication.channelNumber,
+        tournamentName: publication.tournamentName,
+        venueName: publication.venue,
+        format: publication.format,
+        scheduledStart: new Date().toISOString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        status: 'LIVE',
+        publicInfo: { now: publication.now, next: publication.next, round: publication.round }
+      });
+      const oldRelay = broadcastHostSession.relay;
+      let cleanupWarning = '';
+      if (oldRelay && oldRelay.relaySessionId !== livePublication.relaySessionId) {
+        try {
+          await oldRelay.stop();
+        } catch (error) {
+          cleanupWarning = ` Previous relay cleanup failed: ${error instanceof Error ? error.message : 'unknown error'}.`;
+        } finally {
+          if (liveRelayRef.current === oldRelay) liveRelayRef.current = null;
+          if (broadcastHostSession.relay === oldRelay) broadcastHostSession.relay = null;
+        }
       }
-      if (existingPublication?.status === 'ENDED') {
-        throw new Error('An ended TDTV broadcast cannot be restarted. Create a new tournament publication instead.');
-      }
-      if (!existingPublication || existingPublication.status === 'CANCELLED') {
-        await publishTdtvBroadcast({
-          tournamentId: publication.tournamentId,
-          channelId: publication.channelId,
-          channelNumber: publication.channelNumber,
-          tournamentName: publication.tournamentName,
-          venueName: publication.venue,
-          format: publication.format,
-          scheduledStart: new Date().toISOString(),
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-          status: 'SCHEDULED',
-          expectedUpdatedAt: existingPublication?.updatedAt,
-          publicInfo: { now: publication.now, next: publication.next, round: publication.round }
-        });
-      }
-      await startTdtvBroadcast(publication.channelId);
-      setTdtvBroadcastHeartbeatChannel(publication.channelId, true);
+      setTdtvBroadcastHeartbeatChannel(publication.channelId, true, livePublication.broadcastId, livePublication.relaySessionId);
+      setHostRelaySessionId(livePublication.relaySessionId);
       if (activePreviewStream) publishBroadcastLiveStream(publication.channelId, activePreviewStream);
       updateBroadcastConfig((current) => ({
         ...current,
@@ -3008,7 +3023,7 @@ export default function Tournament() {
       }));
       setCameraError(null);
       setIsGoLiveConfirmOpen(false);
-      setCameraStatusNote(`Live on ${formatChannelOptionLabel(selectedBroadcastChannel)}. TDTV viewers are connecting to the live feed.`);
+      setCameraStatusNote(`Live on ${formatChannelOptionLabel(selectedBroadcastChannel)}. TDTV viewers are connecting to the live feed.${cleanupWarning}`);
     } catch (error) {
       let message = error instanceof Error ? error.message : 'Unable to start the TDTV broadcast.';
       if (message.includes('channel already has an active broadcast')) {
@@ -3047,8 +3062,9 @@ export default function Tournament() {
     }
     setIsBroadcastSaving(true);
     try {
-      await setTdtvBroadcastStandby(publication.channelId);
+      await setTdtvBroadcastStandby(publication.channelId, publication.broadcastId);
       setTdtvBroadcastHeartbeatChannel(publication.channelId, false);
+      setHostRelaySessionId('');
       clearPublishedBroadcastLiveStream(publication.channelId);
       updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
       setCameraError(null);
@@ -3076,13 +3092,14 @@ export default function Tournament() {
     setIsBroadcastSaving(true);
     try {
       if (publication.status === 'SCHEDULED' || publication.status === 'STANDBY') {
-        await cancelTdtvBroadcast(publication.channelId);
+        await cancelTdtvBroadcast(publication.channelId, publication.broadcastId);
         setCameraStatusNote('Scheduled broadcast cancelled.');
       } else {
-        await endTdtvBroadcast(publication.channelId);
+        await endTdtvBroadcast(publication.channelId, publication.broadcastId);
         setCameraStatusNote('Broadcast ended.');
       }
       setTdtvBroadcastHeartbeatChannel(publication.channelId, false);
+      setHostRelaySessionId('');
       clearPublishedBroadcastLiveStream(publication.channelId);
       updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
       setCameraError(null);
@@ -4521,6 +4538,7 @@ export default function Tournament() {
               <div className="broadcast-modal">
                 <h3>Confirm broadcast launch</h3>
                 <p>Before going live, agree to TD in a Box broadcast terms.</p>
+                <p>Going live replaces your existing broadcast on this channel, if any.</p>
                 <label className="broadcast-check-row">
                   <input
                     type="checkbox"
@@ -4534,7 +4552,7 @@ export default function Tournament() {
                   </span>
                 </label>
                 <div className="camera-route-row">
-                  <button type="button" className="primary-action" onClick={handleConfirmGoLive}>
+                  <button type="button" className="primary-action" onClick={handleConfirmGoLive} disabled={isBroadcastSaving}>
                     Confirm and go live
                   </button>
                   <button

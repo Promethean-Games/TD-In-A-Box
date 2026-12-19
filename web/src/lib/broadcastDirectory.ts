@@ -12,6 +12,7 @@ export type TdtvBroadcastState =
 
 export interface TdtvBroadcastDirectoryEntry {
   broadcastId: string;
+  relaySessionId: string;
   tournamentId: string;
   channelId: string;
   channelNumber: string;
@@ -49,10 +50,11 @@ let directoryChannel: RealtimeChannel | null = null;
 let refreshTimer: number | null = null;
 let heartbeatTimer: number | null = null;
 let directorySyncUsers = 0;
-const heartbeatChannelIds = new Set<string>();
+const heartbeatChannelIds = new Map<string, { broadcastId: string; relaySessionId: string }>();
 
 interface DatabaseBroadcastRow {
   broadcast_id?: string;
+  relay_session_id?: string;
   tournament_id?: string;
   channel_id: string;
   channel_number?: string | number;
@@ -74,6 +76,7 @@ function mapBroadcastRow(row: DatabaseBroadcastRow): TdtvBroadcastDirectoryEntry
   );
   return {
     broadcastId: row.broadcast_id ?? row.channel_id,
+    relaySessionId: row.relay_session_id ?? '',
     tournamentId: row.tournament_id ?? row.channel_id,
     channelId: row.channel_id,
     channelNumber: String(row.channel_number ?? '00'),
@@ -116,7 +119,7 @@ export function getTdtvBroadcastByChannelId(channelId?: string | null): TdtvBroa
 
 export function getOwnedTdtvBroadcastByTournamentId(tournamentId?: string | null): TdtvBroadcastDirectoryEntry | null {
   if (!tournamentId) return null;
-  return Array.from(ownedDirectory.values()).find((entry) => entry.tournamentId === tournamentId) ?? null;
+  return ownedDirectory.get(tournamentId) ?? null;
 }
 
 export function clearOwnedTdtvBroadcasts(): void {
@@ -125,7 +128,7 @@ export function clearOwnedTdtvBroadcasts(): void {
     broadcastHostSession.relay = null;
   }
   ownedDirectory = new Map();
-  Array.from(heartbeatChannelIds).forEach((channelId) => {
+  Array.from(heartbeatChannelIds.keys()).forEach((channelId) => {
     setTdtvBroadcastHeartbeatChannel(channelId, false);
   });
   emitDirectoryChanged();
@@ -147,11 +150,7 @@ export async function refreshOwnedTdtvBroadcasts(): Promise<TdtvBroadcastDirecto
   if (error) throw new Error(`Unable to load your TDTV publications: ${error.message}`);
   const rows = Array.isArray(data) ? data as DatabaseBroadcastRow[] : [];
   const owned = rows.map(mapBroadcastRow);
-  ownedDirectory = new Map(
-    [...owned]
-      .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt))
-      .map((entry) => [entry.channelId, entry])
-  );
+  ownedDirectory = new Map(owned.map((entry) => [entry.tournamentId, entry]));
   emitDirectoryChanged();
   return owned;
 }
@@ -177,21 +176,64 @@ export async function publishTdtvBroadcast(input: TdtvBroadcastPublishInput): Pr
   if (error) throw new Error(error.message);
   const row = (Array.isArray(data) ? data[0] : data) as DatabaseBroadcastRow | null;
   if (!row?.channel_id) throw new Error('The TDTV publication service returned an invalid broadcast.');
-  const entry = mapBroadcastRow(row);
+  await refreshOwnedTdtvBroadcasts();
+  const entry = getOwnedTdtvBroadcastByTournamentId(input.tournamentId);
+  if (!entry?.relaySessionId) throw new Error('Unable to load the published TDTV broadcast session.');
   directory.set(entry.channelId, entry);
-  ownedDirectory.set(entry.channelId, entry);
+  emitDirectoryChanged();
+  return entry;
+}
+
+export async function goLiveTdtvBroadcast(input: TdtvBroadcastPublishInput): Promise<TdtvBroadcastDirectoryEntry> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is required to publish a broadcast to TDTV.');
+  }
+  const { data, error } = await supabase.rpc('go_live_tdtv_broadcast', {
+    p_payload: {
+      tournament_id: input.tournamentId,
+      channel_id: input.channelId,
+      channel_number: input.channelNumber,
+      title: input.tournamentName,
+      venue_name: input.venueName,
+      format: input.format,
+      scheduled_start_at: input.scheduledStart,
+      time_zone: input.timeZone,
+      public_info: input.publicInfo
+    }
+  });
+  if (error) throw new Error(error.message);
+  const row = (Array.isArray(data) ? data[0] : data) as DatabaseBroadcastRow | null;
+  if (!row?.channel_id || !row.broadcast_id || !row.relay_session_id || row.status !== 'LIVE') {
+    throw new Error('The TDTV publication service returned an invalid live broadcast.');
+  }
+  const entry = mapBroadcastRow(row);
+  for (const previous of ownedDirectory.values()) {
+    if (previous.channelId === entry.channelId && previous.broadcastId !== entry.broadcastId &&
+      previous.status !== 'ENDED' && previous.status !== 'CANCELLED') {
+      ownedDirectory.set(previous.tournamentId, { ...previous, status: 'ENDED' });
+    }
+  }
+  directory.set(entry.channelId, entry);
+  ownedDirectory.set(entry.tournamentId, entry);
   emitDirectoryChanged();
   return entry;
 }
 
 async function updateBroadcastStatus(
   channelId: string,
+  broadcastId: string,
   status: TdtvBroadcastState
 ): Promise<TdtvBroadcastDirectoryEntry> {
   if (!supabase) throw new Error('Supabase is required to update a TDTV broadcast.');
-  const owned = ownedDirectory.get(channelId);
-  if (!owned) throw new Error('Reload your TDTV publications before changing this broadcast.');
-  const { data, error } = await supabase.rpc('update_tdtv_broadcast_status', {
+  const owned = Array.from(ownedDirectory.values()).find((entry) =>
+    entry.channelId === channelId && entry.broadcastId === broadcastId
+  );
+  if (!owned || owned.status === 'ENDED' || owned.status === 'CANCELLED') {
+    throw new Error('This broadcast was replaced or ended. Reload before changing its status.');
+  }
+  const { data, error } = await supabase.rpc('update_tdtv_broadcast_session', {
+    p_broadcast_id: owned.broadcastId,
+    p_relay_session_id: owned.relaySessionId,
     p_channel_id: channelId,
     p_status: status,
     p_expected_updated_at: owned.updatedAt
@@ -202,30 +244,34 @@ async function updateBroadcastStatus(
   const entry = mapBroadcastRow(row);
   if (status === 'CANCELLED' || status === 'ENDED') directory.delete(channelId);
   else directory.set(channelId, entry);
-  ownedDirectory.set(channelId, entry);
+  ownedDirectory.set(entry.tournamentId, entry);
   emitDirectoryChanged();
   return entry;
 }
 
-export function startTdtvBroadcast(channelId: string): Promise<TdtvBroadcastDirectoryEntry> {
-  return updateBroadcastStatus(channelId, 'LIVE');
+export function startTdtvBroadcast(channelId: string, broadcastId: string): Promise<TdtvBroadcastDirectoryEntry> {
+  return updateBroadcastStatus(channelId, broadcastId, 'LIVE');
 }
 
-export function setTdtvBroadcastStandby(channelId: string): Promise<TdtvBroadcastDirectoryEntry> {
-  return updateBroadcastStatus(channelId, 'STANDBY');
+export function setTdtvBroadcastStandby(channelId: string, broadcastId: string): Promise<TdtvBroadcastDirectoryEntry> {
+  return updateBroadcastStatus(channelId, broadcastId, 'STANDBY');
 }
 
-export function endTdtvBroadcast(channelId: string): Promise<TdtvBroadcastDirectoryEntry> {
-  return updateBroadcastStatus(channelId, 'ENDED');
+export function endTdtvBroadcast(channelId: string, broadcastId: string): Promise<TdtvBroadcastDirectoryEntry> {
+  return updateBroadcastStatus(channelId, broadcastId, 'ENDED');
 }
 
-export function cancelTdtvBroadcast(channelId: string): Promise<TdtvBroadcastDirectoryEntry> {
-  return updateBroadcastStatus(channelId, 'CANCELLED');
+export function cancelTdtvBroadcast(channelId: string, broadcastId: string): Promise<TdtvBroadcastDirectoryEntry> {
+  return updateBroadcastStatus(channelId, broadcastId, 'CANCELLED');
 }
 
-export async function sendTdtvBroadcastHeartbeat(channelId: string): Promise<void> {
+export async function sendTdtvBroadcastHeartbeat(channelId: string, broadcastId: string, relaySessionId: string): Promise<void> {
   if (!supabase) throw new Error('Supabase is required to send TDTV broadcast heartbeats.');
-  const { error } = await supabase.rpc('heartbeat_tdtv_broadcast', { p_channel_id: channelId });
+  const { error } = await supabase.rpc('heartbeat_tdtv_broadcast_session', {
+    p_channel_id: channelId,
+    p_broadcast_id: broadcastId,
+    p_relay_session_id: relaySessionId
+  });
   if (error) throw new Error(error.message);
 }
 
@@ -235,16 +281,24 @@ export function subscribeToTdtvBroadcastDirectory(onChange: () => void): () => v
   return () => window.removeEventListener(DIRECTORY_CHANGED_EVENT, onChange);
 }
 
-export function setTdtvBroadcastHeartbeatChannel(channelId: string, active: boolean): void {
+export function setTdtvBroadcastHeartbeatChannel(channelId: string, active: boolean, broadcastId?: string, relaySessionId?: string): void {
   if (!channelId) return;
-  if (active) heartbeatChannelIds.add(channelId);
+  if (active) {
+    if (!broadcastId || !relaySessionId) throw new Error('A broadcast session is required for TDTV heartbeats.');
+    heartbeatChannelIds.set(channelId, { broadcastId, relaySessionId });
+  }
   else heartbeatChannelIds.delete(channelId);
   if (typeof window === 'undefined') return;
   if (heartbeatChannelIds.size > 0 && heartbeatTimer === null) {
     heartbeatTimer = window.setInterval(() => {
-      heartbeatChannelIds.forEach((id) => {
-        void sendTdtvBroadcastHeartbeat(id).catch((error: unknown) => {
+      heartbeatChannelIds.forEach(({ broadcastId, relaySessionId }, channelId) => {
+        void sendTdtvBroadcastHeartbeat(channelId, broadcastId, relaySessionId).catch((error: unknown) => {
           console.warn('Unable to update TDTV broadcast heartbeat.', error);
+          const current = heartbeatChannelIds.get(channelId);
+          if (error instanceof Error && error.message.includes('replaced or ended') &&
+            current?.broadcastId === broadcastId && current.relaySessionId === relaySessionId) {
+            setTdtvBroadcastHeartbeatChannel(channelId, false);
+          }
         });
       });
     }, HEARTBEAT_INTERVAL_MS);

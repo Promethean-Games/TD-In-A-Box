@@ -96,6 +96,7 @@ export interface BroadcastPublicationOverlayConfig {
 
 export interface BroadcastPublication {
   broadcastId?: string;
+  relaySessionId?: string;
   channelId: string;
   channelNumber: string;
   channelName: string;
@@ -652,6 +653,7 @@ export function getBroadcastPublications(publicOnly = false): BroadcastPublicati
             entry.status === 'STANDBY' || entry.status === 'INTERRUPTED' ? 'STANDBY' : 'STANDBY';
       return {
         broadcastId: entry.broadcastId,
+        relaySessionId: entry.relaySessionId,
         channelId: entry.channelId,
         channelNumber: entry.channelNumber,
         channelName: entry.tournamentName,

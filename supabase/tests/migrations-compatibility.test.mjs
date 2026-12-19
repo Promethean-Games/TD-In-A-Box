@@ -297,16 +297,22 @@ test('all pending migrations apply in order to an isolated compatible schema', a
         scheduled_start_at: new Date().toISOString()
       })]
     );
-    const firstBroadcast = (await publish('broadcast-reuse-old')).rows[0];
+    await publish('broadcast-reuse-old');
+    const firstBroadcast = (await db.query(
+      `select * from public.get_my_tdtv_broadcasts() where tournament_id = 'broadcast-reuse-old'`
+    )).rows[0];
     const liveBroadcast = (await db.query(
-      'select * from public.update_tdtv_broadcast_status($1, $2, $3)',
-      ['channel-fixture', 'LIVE', firstBroadcast.updated_at]
+      'select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
+      [firstBroadcast.broadcast_id, firstBroadcast.relay_session_id, 'channel-fixture', 'LIVE', firstBroadcast.updated_at]
     )).rows[0];
     await db.query(
-      'select * from public.update_tdtv_broadcast_status($1, $2, $3)',
-      ['channel-fixture', 'ENDED', liveBroadcast.updated_at]
+      'select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
+      [firstBroadcast.broadcast_id, firstBroadcast.relay_session_id, 'channel-fixture', 'ENDED', liveBroadcast.updated_at]
     );
-    const reusedBroadcast = (await publish('broadcast-reuse-new')).rows[0];
+    await publish('broadcast-reuse-new');
+    const reusedBroadcast = (await db.query(
+      `select * from public.get_my_tdtv_broadcasts() where tournament_id = 'broadcast-reuse-new'`
+    )).rows[0];
     assert.equal(reusedBroadcast.status, 'SCHEDULED');
     assert.equal(
       (await db.query(`select count(*)::int as count from public.get_my_tdtv_broadcasts()
@@ -315,8 +321,8 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     );
     await assert.rejects(publish('broadcast-reuse-active-conflict'), /channel already has an active broadcast/);
     const startedBroadcast = (await db.query(
-      'select * from public.update_tdtv_broadcast_status($1, $2, $3)',
-      ['channel-fixture', 'LIVE', reusedBroadcast.updated_at]
+      'select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
+      [reusedBroadcast.broadcast_id, reusedBroadcast.relay_session_id, 'channel-fixture', 'LIVE', reusedBroadcast.updated_at]
     )).rows[0];
     assert.equal(startedBroadcast.tournament_id, 'broadcast-reuse-new');
     assert.equal(
@@ -324,6 +330,73 @@ test('all pending migrations apply in order to an isolated compatible schema', a
         where tournament_id = 'broadcast-reuse-old'`)).rows[0].status,
       'ENDED'
     );
+
+    const goLive = (tournamentId, title = tournamentId) => db.query(
+      'select * from public.go_live_tdtv_broadcast($1::jsonb)',
+      [JSON.stringify({
+        tournament_id: tournamentId,
+        channel_id: 'channel-fixture',
+        channel_number: '01',
+        title,
+        scheduled_start_at: new Date().toISOString()
+      })]
+    );
+    await assert.rejects(goLive('invalid-replacement', ''), /valid channel, tournament, title/);
+    assert.equal(
+      (await db.query(`select status from public.get_my_tdtv_broadcasts()
+        where tournament_id = 'broadcast-reuse-new'`)).rows[0].status,
+      'LIVE'
+    );
+    const replacement = (await goLive('broadcast-handoff')).rows[0];
+    assert.equal(replacement.status, 'LIVE');
+    assert.notEqual(replacement.broadcast_id, startedBroadcast.broadcast_id);
+    assert.equal(
+      (await db.query(`select status from public.get_my_tdtv_broadcasts()
+        where tournament_id = 'broadcast-reuse-new'`)).rows[0].status,
+      'ENDED'
+    );
+    const authorize = (broadcast) => db.query('select public.authorize_tdtv_live_relay_session($1, $2, $3) as allowed',
+      [broadcast.broadcast_id, broadcast.relay_session_id, 'channel-fixture']);
+    assert.equal((await authorize(startedBroadcast)).rows[0].allowed, false);
+    assert.equal((await authorize(replacement)).rows[0].allowed, true);
+    await assert.rejects(db.query('select public.heartbeat_tdtv_broadcast_session($1, $2, $3)',
+      [startedBroadcast.broadcast_id, startedBroadcast.relay_session_id, 'channel-fixture']), /replaced or ended/);
+    await assert.rejects(db.query('select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
+      [startedBroadcast.broadcast_id, startedBroadcast.relay_session_id, 'channel-fixture', 'ENDED', startedBroadcast.updated_at]), /replaced or ended/);
+    await db.query('select public.heartbeat_tdtv_broadcast_session($1, $2, $3)',
+      [replacement.broadcast_id, replacement.relay_session_id, 'channel-fixture']);
+    const restarted = (await goLive('broadcast-handoff')).rows[0];
+    assert.equal(restarted.broadcast_id, replacement.broadcast_id);
+    assert.notEqual(restarted.relay_session_id, replacement.relay_session_id);
+    assert.equal((await authorize(replacement)).rows[0].allowed, false);
+    assert.equal((await authorize(restarted)).rows[0].allowed, true);
+    assert.equal((await db.query(`select relay_session_id from public.get_tdtv_broadcast_directory()
+      where channel_id = 'channel-fixture'`)).rows[0].relay_session_id, restarted.relay_session_id);
+    await assert.rejects(db.query('select public.heartbeat_tdtv_broadcast_session($1, $2, $3)',
+      [replacement.broadcast_id, replacement.relay_session_id, 'channel-fixture']), /replaced or ended/);
+    await assert.rejects(db.query('select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
+      [replacement.broadcast_id, replacement.relay_session_id, 'channel-fixture', 'ENDED', restarted.updated_at]),
+    /replaced or ended/);
+    assert.equal((await db.query(`select has_function_privilege(
+      'authenticated', 'public.authorize_tdtv_live_relay(text)', 'execute') as allowed`)).rows[0].allowed, false);
+    await db.exec(`select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
+    await assert.rejects(goLive('other-director'), /being used by another director/);
+    await db.exec(`select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);`);
+    assert.equal((await authorize(restarted)).rows[0].allowed, true);
+    const standby = (await db.query('select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
+      [restarted.broadcast_id, restarted.relay_session_id, 'channel-fixture', 'STANDBY', restarted.updated_at])).rows[0];
+    assert.equal(standby.status, 'STANDBY');
+    const afterStandby = (await goLive('broadcast-after-standby')).rows[0];
+    assert.equal(afterStandby.status, 'LIVE');
+    assert.equal((await db.query(`select status from public.get_my_tdtv_broadcasts()
+      where tournament_id = 'broadcast-handoff'`)).rows[0].status, 'ENDED');
+    await db.query('select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
+      [afterStandby.broadcast_id, afterStandby.relay_session_id, 'channel-fixture', 'ENDED', afterStandby.updated_at]);
+    await publish('broadcast-scheduled');
+    const afterScheduled = (await goLive('broadcast-after-scheduled')).rows[0];
+    assert.equal(afterScheduled.status, 'LIVE');
+    assert.equal((await db.query(`select status from public.get_my_tdtv_broadcasts()
+      where tournament_id = 'broadcast-scheduled'`)).rows[0].status, 'ENDED');
   } finally {
     await db.close();
   }

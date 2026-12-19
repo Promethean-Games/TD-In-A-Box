@@ -200,7 +200,7 @@ export default function TdtvViewer() {
           if (!cancelled) setRelayError(message);
         }, triggerCameraTransition, (message) => {
           if (!cancelled) setRelayNotice(message);
-        });
+        }, undefined, activePublication?.relaySessionId);
         if (cancelled) {
           await relay.stop();
           return;
@@ -226,7 +226,7 @@ export default function TdtvViewer() {
         void relay.stop();
       }
     };
-  }, [activeChannel.id, isLobbyChannel, triggerCameraTransition]);
+  }, [activeChannel.id, activePublication?.relaySessionId, isLobbyChannel, triggerCameraTransition]);
 
   useEffect(() => {
     return () => {

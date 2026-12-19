@@ -16,12 +16,14 @@ export function clearLiveBroadcastAuthorization(channelId: string): void {
   if (authorizedChannels.delete(channelId)) notifyAuthorizationChanged();
 }
 
-export async function authorizeLiveBroadcast(channelId: string): Promise<void> {
+export async function authorizeLiveBroadcast(channelId: string, broadcastId: string, relaySessionId: string): Promise<void> {
   if (!supabase) throw new Error('Broadcast authorization requires Supabase.');
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      supabase.rpc('authorize_tdtv_live_relay', { p_channel_id: channelId }),
+      supabase.rpc('authorize_tdtv_live_relay_session', {
+        p_channel_id: channelId, p_broadcast_id: broadcastId, p_relay_session_id: relaySessionId
+      }),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(() => reject(new Error('Broadcast authorization timed out.')), 5000);
       })
