@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   getTdLogoDefaults, initializeTournamentLogos, saveTdLogos, tdLogoUrl, uploadTdLogo,
   type TdBroadcastLogos
@@ -67,6 +68,7 @@ export default function TdLogoManager({ ownerId, tournamentId, onChange }: {
       <p>{tournamentId
         ? 'These two placements are unique to this tournament. Initial logos come from your account defaults.'
         : 'Used when a tournament first opens its broadcast settings. Changing defaults does not change existing tournament logos.'}</p>
+      {tournamentId && <p><Link to="/account?section=profile">Manage default logos in account settings</Link></p>}
       {error && <p role="alert" className="td-logo-manager__error">{error}</p>}
       {error && !logos && <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry loading logos</button>}
       {notice && <p role="status">{notice}</p>}

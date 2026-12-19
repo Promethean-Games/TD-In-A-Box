@@ -12,12 +12,13 @@ export function useTdBroadcastLogos(broadcastId?: string, tournamentId?: string)
     let active = true;
     let requestSequence = 0;
     setResult(null);
-    if (!key) return () => { active = false; };
+    if (!key || (!broadcastId && !tournamentId)) return () => { active = false; };
     const load = () => {
       const requestId = ++requestSequence;
       const request = broadcastId
         ? getPublishedTdLogos(broadcastId)
-        : getOwnTournamentLogos(ownerId, tournamentId!);
+        : tournamentId ? getOwnTournamentLogos(ownerId, tournamentId) : null;
+      if (!request) return;
       void request.then((logos) => {
         if (active && requestId === requestSequence) setResult({ key, logos });
       }).catch((error: unknown) => {

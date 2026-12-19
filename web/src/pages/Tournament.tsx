@@ -253,7 +253,11 @@ export default function Tournament() {
   const [isPayoutOverrideOpen, setIsPayoutOverrideOpen] = useState(false);
   const [isBracketExpanded, setIsBracketExpanded] = useState(false);
   const [broadcastConfig, setBroadcastConfig] = useState<BroadcastRuntimeConfig>(() => getBroadcastRuntimeConfig());
-  const [tdLogos, setTdLogos] = useState<TdBroadcastLogos | null>(null);
+  const [tdLogoState, setTdLogoState] = useState<{ tournamentId: string; logos: TdBroadcastLogos | null } | null>(null);
+  const tdLogos = tdLogoState?.tournamentId === currentTournament.id && currentTournament.id === id ? tdLogoState.logos : null;
+  const handleTdLogosChange = useCallback((logos: TdBroadcastLogos | null) => {
+    setTdLogoState({ tournamentId: currentTournament.id, logos });
+  }, [currentTournament.id]);
   const [cameraSourceId, setCameraSourceId] = useState('');
   const [cameraInputMode, setCameraInputMode] = useState<CameraInputMode>('QR');
   const [cameraConnectionState, setCameraConnectionState] = useState<'DISCONNECTED' | 'CONNECTED'>('DISCONNECTED');
@@ -3864,7 +3868,9 @@ export default function Tournament() {
                     </div>
                   </article>
 
-                  <TdLogoManager key={currentTournament.id} ownerId={currentUser.id} tournamentId={currentTournament.id} onChange={setTdLogos} />
+                  {currentTournament.id === id && (
+                    <TdLogoManager key={currentTournament.id} ownerId={currentUser.id} tournamentId={currentTournament.id} onChange={handleTdLogosChange} />
+                  )}
 
                   <div className="broadcast-grid">
                     <article className="broadcast-panel">
