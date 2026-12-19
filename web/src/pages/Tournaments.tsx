@@ -25,7 +25,6 @@ type TournamentRow = {
   updatedAt?: string;
   date?: string;
   location?: string;
-  game?: string;
   isTemplate?: boolean;
   tableCount?: number;
   seedingMethod?: string;
@@ -157,8 +156,7 @@ export default function Tournaments() {
     if (editingId === id) cancelEdit();
   };
 
-  const getStatusMeta = (status: string, isTemplate = false) => {
-    if (isTemplate) return { label: 'TEMPLATE', className: 'status template' };
+  const getStatusMeta = (status: string) => {
     const normalized = String(status || 'DRAFT').toUpperCase();
     if (normalized === 'COMPLETED') return { label: 'Completed', className: 'status completed' };
     if (normalized === 'ACTIVE') return { label: 'Active', className: 'status active' };
@@ -170,14 +168,6 @@ export default function Tournaments() {
     list: '☰',
     grid: '▦'
   } as const;
-
-  const formatIcon = (value: string) => {
-    const normalized = String(value || 'SINGLE_ELIMINATION').toUpperCase();
-    if (normalized.includes('DOUBLE')) return '🏆';
-    if (normalized.includes('MODIFIED')) return '🎯';
-    if (normalized.includes('CHIP')) return '🪙';
-    return '🏆';
-  };
 
   const rowPlayers = (count: number) => count > 0 ? `${count}` : '0';
 
@@ -457,7 +447,6 @@ export default function Tournaments() {
               <span className="col-name">Name</span>
               <span className="col-status">Status</span>
               <span className="col-format">Format</span>
-              <span className="col-game">Game</span>
               <span className="col-players">Players</span>
               <span className="col-date">Date</span>
               <span className="col-location">Location</span>
@@ -472,19 +461,17 @@ export default function Tournaments() {
                 const location = String((tournament as TournamentRow).location || 'Austin, TX');
                 const status = safeText(tournament.status, 'DRAFT');
                 const playerCount = Array.isArray(tournament.players) ? tournament.players.length : 0;
-                const gameName = String((tournament as TournamentRow).game || '9-Ball');
                 const dateValue = getEditableDate(tournament);
                 const createdDate = new Date(dateValue).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
                 const createdTime = new Date(dateValue).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
                 const isTemplate = Boolean((tournament as TournamentRow).isTemplate);
                 const isEditing = editingId === id;
                 const isSelected = selectedTournamentId === id;
-                const statusMeta = getStatusMeta(status, isTemplate);
+                const statusMeta = getStatusMeta(status);
 
                 return (
                   <article key={id} className={`tournament-row ${isSelected ? 'is-selected' : ''}`} onClick={() => setSelectedTournamentId(id)}>
                     <div className="name-cell">
-                      <div className="table-avatar" aria-hidden="true" />
                       <div className="name-stack">
                         <div className="name-line">
                           <strong>{isEditing ? (
@@ -497,7 +484,6 @@ export default function Tournaments() {
                           ) : (
                             name
                           )}</strong>
-                          {isTemplate && <span className="template-flag">TEMPLATE</span>}
                         </div>
                         {!isTemplate && <small>No Template</small>}
                       </div>
@@ -527,16 +513,8 @@ export default function Tournaments() {
                           ))}
                         </select>
                       ) : (
-                        <>
-                          <span className="meta-icon">{formatIcon(format)}</span>
-                          <span>{formatLabel(format)}</span>
-                        </>
+                        <span>{formatLabel(format)}</span>
                       )}
-                    </div>
-
-                    <div className="game-cell">
-                      <span className="meta-icon">🎱</span>
-                      <span>{gameName}</span>
                     </div>
 
                     <div className="players-cell">
