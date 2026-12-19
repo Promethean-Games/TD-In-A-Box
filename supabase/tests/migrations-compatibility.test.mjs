@@ -215,9 +215,40 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       set role authenticated;
       insert into public.broadcast_configs(tournament_id) values ('basic-fixture');
       insert into public.tournaments(id, owner_id, format) values ('premium-fixture', auth.uid(), 'MODIFIED_ELIMINATION');
+      select public.report_tournament_camera_presence('basic-fixture', '11111111-aaaa-4111-8111-111111111111', 2);
+      select public.report_tournament_camera_presence('basic-fixture', '22222222-aaaa-4111-8111-111111111111', 1);
+      select public.report_tournament_camera_presence('premium-fixture', '11111111-aaaa-4111-8111-111111111111', 3);
+    `);
+    await assert.rejects(db.exec("select * from public.admin_tournament_camera_counts(array['basic-fixture'])"), /administrator required/);
+    await assert.rejects(db.exec("select * from public.tournament_camera_presence"), /permission denied/);
+    await assert.rejects(db.exec("select public.report_tournament_camera_presence('basic-fixture', '11111111-aaaa-4111-8111-111111111111', 33)"), /Invalid camera presence/);
+    await db.exec(`select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false)`);
+    await assert.rejects(db.exec("select public.report_tournament_camera_presence('basic-fixture', '11111111-aaaa-4111-8111-111111111111', 1)"), /Synchronize your tournament/);
+    assert.deepEqual((await db.query("select * from public.admin_tournament_camera_counts(array['basic-fixture','premium-fixture','missing']) order by tournament_id")).rows, [
+      { tournament_id: 'basic-fixture', camera_count: 3 },
+      { tournament_id: 'premium-fixture', camera_count: 3 }
+    ]);
+    await db.exec(`
+      reset role;
+      update public.tournament_camera_presence set updated_at = now() - interval '91 seconds'
+        where tournament_id = 'basic-fixture' and session_id = '22222222-aaaa-4111-8111-111111111111';
+      set role authenticated;
+    `);
+    assert.equal((await db.query("select camera_count from public.admin_tournament_camera_counts(array['basic-fixture'])")).rows[0].camera_count, 2);
+    await db.exec(`
+      select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);
+      select public.report_tournament_camera_presence('basic-fixture', '11111111-aaaa-4111-8111-111111111111', 0);
+      select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);
+    `);
+    assert.equal((await db.query("select count(*)::int as count from public.admin_tournament_camera_counts(array['basic-fixture'])")).rows[0].count, 0);
+    await db.exec(`
       reset role;
       update public.profiles set tier = 'BASIC' where id = '11111111-1111-4111-8111-111111111111';
       set role authenticated;
+      select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);
+    `);
+    await assert.rejects(db.exec("select public.report_tournament_camera_presence('basic-fixture', '11111111-aaaa-4111-8111-111111111111', 1)"), /broadcast access/);
+    await db.exec(`
       update public.tournaments set payout_positions = 2 where id = 'premium-fixture';
       reset role;
       update public.profiles set status = 'SUSPENDED' where id = '11111111-1111-4111-8111-111111111111';

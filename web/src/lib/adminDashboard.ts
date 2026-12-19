@@ -196,6 +196,24 @@ export async function listAdminTournaments(page = 0, search = '', status = ''): 
   };
 }
 
+export async function listAdminTournamentCameraCounts(tournamentIds: string[]): Promise<Record<string, number>> {
+  if (tournamentIds.length === 0) return {};
+  const { data, error } = await requireSupabase().rpc('admin_tournament_camera_counts', {
+    p_tournament_ids: tournamentIds
+  });
+  if (error) throw new Error(`Unable to load camera counts: ${error.message}`);
+  if (!Array.isArray(data)) throw new Error('Unable to load camera counts: invalid response.');
+  const counts: Record<string, number> = Object.fromEntries(tournamentIds.map((id) => [id, 0]));
+  for (const row of data) {
+    if (!row || typeof row.tournament_id !== 'string' || typeof row.camera_count !== 'number' ||
+      !Number.isSafeInteger(row.camera_count) || row.camera_count < 0 || !tournamentIds.includes(row.tournament_id)) {
+      throw new Error('Unable to load camera counts: invalid response.');
+    }
+    counts[row.tournament_id] = row.camera_count;
+  }
+  return counts;
+}
+
 export async function listAdminParticipants(
   page = 0,
   search = '',

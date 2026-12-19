@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { inviteDirector, listDirectors, reconcileDirectorBilling, setDirectorComplimentaryTier, updateDirector, type AdminDirector } from '@/lib/adminDirectors';
+import { inviteDirector, listDirectors, reconcileDirectorBilling, sendDirectorPasswordReset, setDirectorComplimentaryTier, updateDirector, type AdminDirector } from '@/lib/adminDirectors';
 import { isSubscriptionTier, type SubscriptionTier } from '@/lib/subscription';
 
 export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
@@ -109,6 +109,18 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
     } finally { setBusy(false); }
   };
 
+  const sendPasswordReset = async (director: AdminDirector) => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const email = await sendDirectorPasswordReset(director.id);
+      setMessage(`Password reset email sent to ${email}.`);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Unable to send the password reset email.');
+    } finally { setBusy(false); }
+  };
+
   return (
     <div className="admin-page-content">
       <p className="admin-data-note">Deactivation preserves account and tournament records and does not cancel billing subscriptions.</p>
@@ -166,6 +178,8 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
                 <button type="button" className="admin-button admin-button--outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => {
                   setSelected(director); setName(director.name); setUsername(director.username ?? ''); setMode('edit'); setError(''); setMessage('');
                 }}>Edit</button>{' '}
+                <button type="button" className="admin-button admin-button--outline" disabled={busy}
+                  onClick={() => void sendPasswordReset(director)}>Send reset email</button>{' '}
                 <button type="button" className="admin-button admin-button--outline" disabled={busy || !director.billingReady}
                   title={!director.billingReady ? 'Billing synchronization is required before changing access.' : undefined}
                   onClick={() => { setTierDirector(director); setTier(director.complimentaryTier); setMode(null); setError(''); setMessage(''); }}>

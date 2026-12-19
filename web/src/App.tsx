@@ -9,6 +9,7 @@ import RequiredPasswordReset from '@/pages/RequiredPasswordReset';
 import PortalRouteGuard from '@/components/PortalRouteGuard';
 import TournamentSyncStatus from '@/components/TournamentSyncStatus';
 import { scheduleTournamentSync, startTournamentSync } from '@/lib/tournamentSync';
+import { stopTournamentCameraPresenceForOtherUser } from '@/lib/tournamentCameraPresence';
 
 // Pages
 import Dashboard from '@/pages/Dashboard';
@@ -37,6 +38,7 @@ import './App.css';
 function App() {
   const { hydrate } = useTournamentStore();
   const [, setAuthVersion] = useState(0);
+  const [cameraPresenceError, setCameraPresenceError] = useState('');
   const portalTarget = resolvePortalTarget(
     window.location.hostname,
     import.meta.env.VITE_PORTAL_TARGET ??
@@ -50,6 +52,14 @@ function App() {
   useEffect(() => {
     hydrate();
   }, [hydrate]);
+
+  useEffect(() => {
+    const handleError = (event: Event) => {
+      if (event instanceof CustomEvent && typeof event.detail === 'string') setCameraPresenceError(event.detail);
+    };
+    window.addEventListener('tdiab:camera-presence-error', handleError);
+    return () => window.removeEventListener('tdiab:camera-presence-error', handleError);
+  }, []);
 
   useEffect(() => {
     return startTdtvBroadcastDirectorySync();
@@ -79,6 +89,8 @@ function App() {
       });
 
     const unsubscribe = subscribeToAuthChanges((user) => {
+      stopTournamentCameraPresenceForOtherUser(user.id);
+      if (user.id === 'guest-user') setCameraPresenceError('');
       clearOwnedTdtvBroadcasts();
       hydrate();
       if (portalTarget === 'directors') window.setTimeout(scheduleTournamentSync, 0);
@@ -100,6 +112,7 @@ function App() {
 
   return (
     <AppRouter>
+      {cameraPresenceError && <div className="runtime-banner" role="alert">{cameraPresenceError}</div>}
       <AppLayout />
     </AppRouter>
   );
@@ -161,6 +174,7 @@ export function AppLayout() {
               <Routes>
                 <Route path="/login" element={<Login portalTarget="directors" />} />
                 <Route path="/camera-link/:pairCode" element={<CameraSender />} />
+                <Route path="/password-reset" element={<RequiredPasswordReset />} />
                 <Route element={<PortalRouteGuard portal="directors" />}>
                   <Route path="/" element={<Dashboard />} />
                   <Route path="/account" element={<AccountPage />} />

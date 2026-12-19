@@ -10,7 +10,7 @@ import { getCurrentUser, signOutCurrentUser } from '@/lib/auth';
 import {
   ADMIN_PAGE_SIZE, exportAuditEventsCsv, listAdminAuditEvents, listAdminChannels,
   countAdminSubscriptionsByStatus, countAdminTournamentsByStatus,
-  listAdminParticipants, listAdminSubscriptions, listAdminTournaments,
+  listAdminParticipants, listAdminSubscriptions, listAdminTournaments, listAdminTournamentCameraCounts,
   type AdminAuditEvent, type AdminChannel, type AdminSubscription,
   type AdminTournament, type AdminTournamentParticipant
 } from '@/lib/adminDashboard';
@@ -94,6 +94,7 @@ const moderationReasons: ModerationReason[] = [
 ];
 
 const tournamentOptionalColumns = [
+  { id: 'directorId', label: 'Director ID' },
   { id: 'date', label: 'Date' },
   { id: 'day', label: 'Day' },
   { id: 'time', label: 'Time' },
@@ -197,6 +198,52 @@ function Pagination({
   );
 }
 
+export function TournamentTable({ tournaments, visibleColumns, cameraCounts }: {
+  tournaments: AdminTournament[];
+  visibleColumns: Record<TournamentOptionalColumn, boolean>;
+  cameraCounts: Record<string, number> | null;
+}) {
+  return (
+    <div className="admin-table-scroll">
+      <table className="admin-table">
+        <thead>
+          <tr>
+            <th>Tournament</th>
+            {tournamentOptionalColumns.map((column) => visibleColumns[column.id] && <th key={column.id}>{column.label}</th>)}
+            <th>Venue ID</th><th>Format</th><th>Players</th><th>Cameras</th><th>Status</th><th>Updated</th>
+          </tr>
+        </thead>
+        <tbody>
+          {tournaments.map((tournament) => (
+            <tr key={tournament.id}>
+              <td><strong>{tournament.name}</strong><small>{tournament.id}</small></td>
+              {visibleColumns.directorId && <td>{tournament.owner_id ?? 'Unavailable'}</td>}
+              {visibleColumns.date && <td>{displayTournamentDatePart(tournament.tournament_date, 'date')}</td>}
+              {visibleColumns.day && <td>{displayTournamentDatePart(tournament.tournament_date, 'day')}</td>}
+              {visibleColumns.time && <td>{displayTournamentDatePart(tournament.tournament_date, 'time')}</td>}
+              {visibleColumns.directorEmail && <td>{tournament.director_email ?? 'Unavailable'}</td>}
+              {visibleColumns.location && <td>{tournament.location ?? 'Unavailable'}</td>}
+              {visibleColumns.totalPayout && (
+                <td>
+                  {tournament.total_payout === null
+                    ? 'Unavailable'
+                    : new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(tournament.total_payout)}
+                </td>
+              )}
+              <td>{tournament.venue_id ?? 'Unassigned'}</td>
+              <td>{prettyStatus(tournament.format)}</td>
+              <td>{tournament.player_count}</td>
+              <td>{cameraCounts?.[tournament.id] ?? 'Unavailable'}</td>
+              <td><StatusBadge status={tournament.status} /></td>
+              <td>{displayDate(tournament.updated_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function AdminConsole() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -218,7 +265,10 @@ export default function AdminConsole() {
   const [channels, setChannels] = useState<AdminChannel[]>([]);
   const [channelTotal, setChannelTotal] = useState(0);
   const [tournaments, setTournaments] = useState<AdminTournament[]>([]);
+  const [cameraCounts, setCameraCounts] = useState<Record<string, number> | null>(null);
+  const [cameraCountsError, setCameraCountsError] = useState('');
   const [visibleTournamentColumns, setVisibleTournamentColumns] = useState<Record<TournamentOptionalColumn, boolean>>({
+    directorId: true,
     date: true,
     day: true,
     time: true,
@@ -400,6 +450,35 @@ export default function AdminConsole() {
     void load();
     return () => { active = false; };
   }, [page, tablePage, debouncedSearch, statusFilter, tierFilter, auditCategoryFilter, participantMode, participantTournamentFilter, refreshKey]);
+
+  useEffect(() => {
+    if (page !== 'tournaments') return;
+    let active = true;
+    let pending = false;
+    setCameraCounts(null);
+    setCameraCountsError('');
+    const refresh = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const counts = await listAdminTournamentCameraCounts(tournaments.map((tournament) => tournament.id));
+        if (active) {
+          setCameraCounts(counts);
+          setCameraCountsError('');
+        }
+      } catch (loadError) {
+        if (active) {
+          setCameraCounts(null);
+          setCameraCountsError(loadError instanceof Error ? loadError.message : 'Unable to load camera counts.');
+        }
+      } finally {
+        pending = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 20_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [page, tournaments]);
 
   const liveBroadcasts = useMemo(
     () => broadcasts.filter((broadcast) => broadcast.status === 'LIVE'),
@@ -740,6 +819,7 @@ export default function AdminConsole() {
             <div className="admin-data-note">
               <AlertTriangle size={17} />New director tournaments appear here after synchronization. Offline changes appear when the director reconnects. Administrative edits and cancellation are withheld to protect bracket integrity.
             </div>
+            {cameraCountsError && <div className="admin-data-note" role="alert">{cameraCountsError}</div>}
             <Toolbar search={search} onSearch={setSearch} placeholder="Search tournament names">
               <label className="admin-select-label">
                 <span>Status</span>
@@ -772,43 +852,7 @@ export default function AdminConsole() {
               <EmptyState title="No shared tournaments found">New tournaments appear after their director synchronizes. Older browser-local tournaments are not imported automatically.</EmptyState>
             ) : tournaments.length > 0 && !error ? (
               <section className="admin-card">
-                <div className="admin-table-scroll">
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th>Tournament</th>
-                        <th>Director ID</th>
-                        {tournamentOptionalColumns.map((column) => visibleTournamentColumns[column.id] && <th key={column.id}>{column.label}</th>)}
-                        <th>Venue ID</th><th>Format</th><th>Players</th><th>Status</th><th>Updated</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tournaments.map((tournament) => (
-                        <tr key={tournament.id}>
-                          <td><strong>{tournament.name}</strong><small>{tournament.id}</small></td>
-                          <td>{tournament.owner_id ?? 'Unavailable'}</td>
-                          {visibleTournamentColumns.date && <td>{displayTournamentDatePart(tournament.tournament_date, 'date')}</td>}
-                          {visibleTournamentColumns.day && <td>{displayTournamentDatePart(tournament.tournament_date, 'day')}</td>}
-                          {visibleTournamentColumns.time && <td>{displayTournamentDatePart(tournament.tournament_date, 'time')}</td>}
-                          {visibleTournamentColumns.directorEmail && <td>{tournament.director_email ?? 'Unavailable'}</td>}
-                          {visibleTournamentColumns.location && <td>{tournament.location ?? 'Unavailable'}</td>}
-                          {visibleTournamentColumns.totalPayout && (
-                            <td>
-                              {tournament.total_payout === null
-                                ? 'Unavailable'
-                                : new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(tournament.total_payout)}
-                            </td>
-                          )}
-                          <td>{tournament.venue_id ?? 'Unassigned'}</td>
-                          <td>{prettyStatus(tournament.format)}</td>
-                          <td>{tournament.player_count}</td>
-                          <td><StatusBadge status={tournament.status} /></td>
-                          <td>{displayDate(tournament.updated_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <TournamentTable tournaments={tournaments} visibleColumns={visibleTournamentColumns} cameraCounts={cameraCounts} />
                 <Pagination page={tablePage} total={tournamentTotal} onChange={setTablePage} />
               </section>
             ) : null}

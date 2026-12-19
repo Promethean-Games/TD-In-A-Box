@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/supabase', () => ({ supabase: { rpc } }));
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc, functions: { invoke } } }));
 
-import { setDirectorComplimentaryTier, type AdminDirector } from './adminDirectors';
+import { sendDirectorPasswordReset, setDirectorComplimentaryTier, type AdminDirector } from './adminDirectors';
 
 const director: AdminDirector = {
   id: 'director-id', name: 'Director', email: 'td@example.com', username: 'director',
@@ -18,6 +19,23 @@ describe('director complimentary access changes', () => {
     expect(await setDirectorComplimentaryTier(director, 'BASIC')).toBe('PRO_PLUS');
     expect(rpc).toHaveBeenCalledWith('admin_set_director_complimentary_tier', {
       p_user_id: director.id, p_tier: 'BASIC', p_expected_tier: 'PRO', p_expected_paid_tier: 'PRO_PLUS'
+    });
+  });
+
+  describe('director password reset emails', () => {
+    beforeEach(() => { vi.resetAllMocks(); });
+
+    it('invokes the trusted reset function by director id and reports its email', async () => {
+      invoke.mockResolvedValue({ data: { success: true, email: 'td@example.com' }, error: null });
+      await expect(sendDirectorPasswordReset(director.id)).resolves.toBe('td@example.com');
+      expect(invoke).toHaveBeenCalledWith('admin-director-password-reset', { body: { userId: director.id } });
+    });
+
+    it('surfaces server errors and does not report uncertain responses as successful', async () => {
+      invoke.mockResolvedValue({ data: null, error: { message: 'forbidden' } });
+      await expect(sendDirectorPasswordReset(director.id)).rejects.toThrow('Unable to contact');
+      invoke.mockResolvedValue({ data: { success: false }, error: null });
+      await expect(sendDirectorPasswordReset(director.id)).rejects.toThrow('not confirmed');
     });
   });
 

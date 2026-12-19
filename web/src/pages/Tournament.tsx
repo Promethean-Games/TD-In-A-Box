@@ -114,6 +114,7 @@ import {
   stopRemotePhoneCameraSession,
   type RemotePhoneCameraSession
 } from '@/lib/remoteCameraPairing';
+import { clearTournamentNetworkCameraPresence, updateTournamentCameraPresence } from '@/lib/tournamentCameraPresence';
 import { getAppRouteUrl } from '@/lib/appPaths';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getPairingAvailabilityError } from '@/lib/webrtcPairing';
@@ -1412,6 +1413,20 @@ export default function Tournament() {
     if (cameraConnectionState === 'CONNECTED') return;
     void previewSelectedSource();
   }, [broadcastConfig.streamStatus, cameraConnectionState, cameraInputMode, previewSelectedSource, selectedCameraSource]);
+
+  useEffect(() => {
+    if (!id || currentTournament.id !== id || !isPayingMember || currentUser.id === 'guest-user') return;
+    updateTournamentCameraPresence(id, currentUser.id, {
+      connectedIds: connectedCameraIds,
+      selectedId: selectedCameraSource?.id ?? '',
+      activeStream: cameraInputMode === 'NETWORK' ? null : activePreviewStream,
+      networkPlaying: cameraInputMode === 'NETWORK' && workflowTab === 'BROADCAST' && previewVideoActive
+    });
+  }, [id, currentTournament.id, currentUser.id, isPayingMember, connectedCameraIds, selectedCameraSource?.id, activePreviewStream, cameraInputMode, workflowTab, previewVideoActive, phoneCameraSessions]);
+
+  useEffect(() => () => {
+    if (id) clearTournamentNetworkCameraPresence(id);
+  }, [id]);
 
   const hasEligibleBroadcastChannel = Boolean(
     selectedBroadcastChannel &&

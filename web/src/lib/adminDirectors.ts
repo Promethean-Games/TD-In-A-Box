@@ -74,6 +74,23 @@ export async function reconcileDirectorBilling(id: string): Promise<void> {
   if (!data || data.result !== 'applied') throw new Error('Billing synchronization did not complete.');
 }
 
+export async function sendDirectorPasswordReset(id: string): Promise<string> {
+  const { data, error } = await client().functions.invoke('admin-director-password-reset', { body: { userId: id } });
+  if (error) {
+    if (error.context instanceof Response) {
+      const details: unknown = await error.context.json().catch(() => null);
+      if (details && typeof details === 'object' && 'error' in details && typeof details.error === 'string') {
+        throw new Error(details.error);
+      }
+    }
+    throw new Error('Unable to contact the password reset service.');
+  }
+  if (!data || data.success !== true || typeof data.email !== 'string') {
+    throw new Error('Password reset email was not confirmed as sent.');
+  }
+  return data.email;
+}
+
 export async function updateDirector(id: string, name: string, username: string | null, status: 'ACTIVE' | 'INACTIVE'): Promise<void> {
   const { error } = await client().rpc('admin_update_director', { p_user_id: id, p_name: name, p_username: username, p_status: status });
   if (error) throw new Error(`Unable to update director: ${error.message}`);
