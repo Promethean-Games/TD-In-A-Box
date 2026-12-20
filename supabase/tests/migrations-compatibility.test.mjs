@@ -200,6 +200,10 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       insert into auth.users (id, email, raw_user_meta_data)
         values ('22222222-2222-4222-8222-222222222222', 'viewer2@example.invalid',
           '{"portal_target":"viewer","name":"Alice","first_name":"Alice","last_name":"Private","location":"Austin"}');
+      insert into public.tdtv_broadcasts
+        (broadcast_id, owner_id, tournament_id, channel_id, title, scheduled_start_at, status, heartbeat_at)
+        values ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111',
+          'viewer-chat', 'viewer-chat-channel', 'Viewer chat', now(), 'LIVE', now());
       set role authenticated;
       select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', false);
     `);
@@ -208,21 +212,29 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     await assert.rejects(db.exec("select public.provision_director(true)"), /Viewer accounts cannot/);
     await assert.rejects(db.exec("update public.viewer_profiles set first_name = 'Changed'"), /permission denied/);
     const viewerComment = await db.query(`select display_name from public.post_tdtv_comment(
-      '33333333-3333-4333-8333-333333333333', 'viewer-chat', 'Impersonated', 'Hello')`);
+      '33333333-3333-4333-8333-333333333333', 'aaaaaaaa-0000-4000-8000-000000000001', 'Impersonated', 'Hello')`);
     assert.deepEqual(viewerComment.rows, [{ display_name: 'Alice' }]);
     await db.exec(`select set_config('request.jwt.claims', '{"is_anonymous":true}', false)`);
     await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
-      '44444444-4444-4444-8444-444444444444', 'viewer-chat', 'Guest', 'Hello')`), /Sign in/);
+      '44444444-4444-4444-8444-444444444444', 'aaaaaaaa-0000-4000-8000-000000000001', 'Guest', 'Hello')`), /Sign in/);
     await db.exec(`select set_config('request.jwt.claims', '{}', false);
       select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false)`);
     assert.equal((await db.query('select count(*)::int as count from public.viewer_profiles')).rows[0].count, 0);
     assert.deepEqual((await db.query(`select display_name from public.post_tdtv_comment(
-      '44444444-4444-4444-8444-444444444444', 'viewer-chat', 'Fake', 'Hello')`)).rows,
+      '44444444-4444-4444-8444-444444444444', 'aaaaaaaa-0000-4000-8000-000000000001', 'Fake', 'Hello')`)).rows,
       [{ display_name: 'new-director' }]);
     await db.exec("set role anon");
-    assert.equal((await db.query("select count(*)::int as count from public.tdtv_comments where tournament_id = 'viewer-chat'")).rows[0].count, 2);
+    assert.equal((await db.query("select count(*)::int as count from public.tdtv_comments where tournament_id = 'aaaaaaaa-0000-4000-8000-000000000001'")).rows[0].count, 2);
     await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
-      '55555555-5555-4555-8555-555555555555', 'viewer-chat', 'Guest', 'Hello')`), /permission denied/);
+      '55555555-5555-4555-8555-555555555555', 'aaaaaaaa-0000-4000-8000-000000000001', 'Guest', 'Hello')`), /permission denied/);
+    await db.exec(`set role authenticated;
+      select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', false)`);
+    await assert.rejects(db.exec("select public.close_tdtv_comment_room('viewer-chat')"), /registered to your account/);
+    await db.exec("select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false)");
+    await db.exec("select public.close_tdtv_comment_room('viewer-chat')");
+    assert.equal((await db.query("select count(*)::int as count from public.tdtv_comments where tournament_id = 'aaaaaaaa-0000-4000-8000-000000000001'")).rows[0].count, 0);
+    await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
+      '44444444-4444-4444-8444-444444444444', 'aaaaaaaa-0000-4000-8000-000000000001', 'Fake', 'Hello')`), /closed/);
     await db.exec(`
       reset role;
       grant insert, delete on public.profiles to authenticated;
@@ -381,10 +393,23 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       'select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
       [firstBroadcast.broadcast_id, firstBroadcast.relay_session_id, 'channel-fixture', 'LIVE', firstBroadcast.updated_at]
     )).rows[0];
+    const postComment = (id, broadcastId) => db.query(
+      'select * from public.post_tdtv_comment($1, $2, $3, $4)',
+      [id, broadcastId, 'Ignored', 'Hello']
+    );
+    await postComment('66666666-6666-4666-8666-666666666666', firstBroadcast.broadcast_id);
+    await assert.rejects(postComment('77777777-7777-4777-8777-777777777777', 'channel-fixture'), /live broadcast/);
     await db.query(
       'select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
       [firstBroadcast.broadcast_id, firstBroadcast.relay_session_id, 'channel-fixture', 'ENDED', liveBroadcast.updated_at]
     );
+    assert.equal((await db.query('select count(*)::int as count from public.tdtv_comments where tournament_id = $1',
+      [firstBroadcast.broadcast_id])).rows[0].count, 0);
+    await assert.rejects(postComment('66666666-6666-4666-8666-666666666666', firstBroadcast.broadcast_id), /live broadcast/);
+    await db.exec('reset role');
+    assert.equal((await db.query('select count(*)::int as count from public.tdtv_comment_rooms where tournament_id = $1',
+      [firstBroadcast.broadcast_id])).rows[0].count, 0);
+    await db.exec('set role authenticated');
     await publish('broadcast-reuse-new');
     const reusedBroadcast = (await db.query(
       `select * from public.get_my_tdtv_broadcasts() where tournament_id = 'broadcast-reuse-new'`
@@ -401,6 +426,10 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       [reusedBroadcast.broadcast_id, reusedBroadcast.relay_session_id, 'channel-fixture', 'LIVE', reusedBroadcast.updated_at]
     )).rows[0];
     assert.equal(startedBroadcast.tournament_id, 'broadcast-reuse-new');
+    assert.notEqual(startedBroadcast.broadcast_id, firstBroadcast.broadcast_id);
+    assert.equal((await db.query('select count(*)::int as count from public.tdtv_comments where tournament_id = $1',
+      [startedBroadcast.broadcast_id])).rows[0].count, 0);
+    await postComment('77777777-7777-4777-8777-777777777777', startedBroadcast.broadcast_id);
     assert.equal(
       (await db.query(`select status from public.get_my_tdtv_broadcasts()
         where tournament_id = 'broadcast-reuse-old'`)).rows[0].status,
@@ -426,6 +455,12 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     const replacement = (await goLive('broadcast-handoff')).rows[0];
     assert.equal(replacement.status, 'LIVE');
     assert.notEqual(replacement.broadcast_id, startedBroadcast.broadcast_id);
+    assert.equal((await db.query('select count(*)::int as count from public.tdtv_comments where tournament_id = $1',
+      [replacement.broadcast_id])).rows[0].count, 0);
+    await db.exec('reset role');
+    assert.equal((await db.query('select count(*)::int as count from public.tdtv_comments where tournament_id = $1',
+      [startedBroadcast.broadcast_id])).rows[0].count, 0);
+    await db.exec('set role authenticated');
     assert.equal(
       (await db.query(`select status from public.get_my_tdtv_broadcasts()
         where tournament_id = 'broadcast-reuse-new'`)).rows[0].status,
@@ -459,9 +494,28 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     await assert.rejects(goLive('other-director'), /being used by another director/);
     await db.exec(`select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);`);
     assert.equal((await authorize(restarted)).rows[0].allowed, true);
+    await postComment('88888888-8888-4888-8888-888888888888', restarted.broadcast_id);
+    await db.exec('reset role');
+    await db.query("update public.tdtv_broadcasts set heartbeat_at = now() - interval '91 seconds' where broadcast_id = $1",
+      [restarted.broadcast_id]);
+    await db.exec('set role authenticated');
+    assert.equal((await db.query('select count(*)::int as count from public.tdtv_comments where tournament_id = $1',
+      [restarted.broadcast_id])).rows[0].count, 0);
+    await assert.rejects(postComment('99999999-9999-4999-8999-999999999999', restarted.broadcast_id), /live broadcast/);
+    await db.exec('reset role');
+    await db.query('update public.tdtv_broadcasts set heartbeat_at = now() where broadcast_id = $1',
+      [restarted.broadcast_id]);
+    assert.equal((await db.query('select count(*)::int as count from public.tdtv_comments where tournament_id = $1',
+      [restarted.broadcast_id])).rows[0].count, 0);
+    await db.exec('set role authenticated');
+    await postComment('99999999-9999-4999-8999-999999999999', restarted.broadcast_id);
     const standby = (await db.query('select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
       [restarted.broadcast_id, restarted.relay_session_id, 'channel-fixture', 'STANDBY', restarted.updated_at])).rows[0];
     assert.equal(standby.status, 'STANDBY');
+    await db.exec('reset role');
+    assert.equal((await db.query('select count(*)::int as count from public.tdtv_comments where tournament_id = $1',
+      [restarted.broadcast_id])).rows[0].count, 0);
+    await db.exec('set role authenticated');
     const afterStandby = (await goLive('broadcast-after-standby')).rows[0];
     assert.equal(afterStandby.status, 'LIVE');
     assert.equal((await db.query(`select status from public.get_my_tdtv_broadcasts()

@@ -60,7 +60,7 @@ describe('broadcast overlays', () => {
     expect(frames.map((frame) => frame.kind)).toEqual(['RACE']);
     expect(frames[0]?.title).toBe('Featured Table');
     expect(frames[0]?.players).toEqual(publication.players);
-    expect(frames[0]?.showScores).toBe(true);
+    expect(frames[0]?.showScores).toBe(false);
   });
 
   it('does not rotate slots for pro local-broadcast tiers', () => {

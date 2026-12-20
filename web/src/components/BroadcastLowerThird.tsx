@@ -21,22 +21,26 @@ function getColorPair(frame: BroadcastOverlayFrame): (typeof COLOR_PAIRS)[number
 export default function BroadcastLowerThird({ frame }: BroadcastLowerThirdProps) {
   const players = frame.players ?? [];
   const colorPair = getColorPair(frame);
+  const matchupPending = players.length < 2 ||
+    players.every((player) => !player.id && player.name === 'Open table');
 
   return (
-    <div className="broadcast-lower-third" aria-label={`${frame.title}: ${players.map((player) => player.name).join(' versus ')}`}>
-      {frame.title ? <div className="broadcast-lower-third__round">{frame.title}</div> : null}
-      <div className="broadcast-lower-third__match">
-        {players.slice(0, 2).map((player, index) => (
-          <div
-            key={`${player.id || player.name}-${index}`}
-            className={`broadcast-lower-third__player broadcast-lower-third__player--${colorPair[index]}`}
-          >
-            <strong>{player.name}</strong>
-            {frame.showScores ? <span>{player.score}</span> : null}
-          </div>
-        ))}
-        <div className="broadcast-lower-third__center" aria-hidden="true" />
-      </div>
+    <div className="broadcast-lower-third" aria-label={matchupPending ? 'Matchup pending' : players.map((player) => player.name).join(' versus ')}>
+      {matchupPending ? (
+        <div className="broadcast-lower-third__pending">Matchup pending</div>
+      ) : (
+        <div className="broadcast-lower-third__match">
+          {players.slice(0, 2).map((player, index) => (
+            <div
+              key={`${player.id || player.name}-${index}`}
+              className={`broadcast-lower-third__player broadcast-lower-third__player--${colorPair[index]}`}
+            >
+              <strong>{player.name}</strong>
+            </div>
+          ))}
+          <div className="broadcast-lower-third__center" aria-hidden="true" />
+        </div>
+      )}
     </div>
   );
 }

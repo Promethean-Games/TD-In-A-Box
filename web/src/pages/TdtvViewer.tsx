@@ -38,6 +38,23 @@ type FullscreenElement = HTMLElement & {
   msRequestFullscreen?: () => Promise<void> | void;
 };
 
+export function ViewerMatchOverlay({ frame }: { frame: BroadcastOverlayFrame | null }) {
+  const matchup = frame?.kind === 'RACE' ? frame : {
+    id: 'matchup-pending',
+    kind: 'RACE' as const,
+    label: 'Matchup',
+    title: '',
+    subtitle: '',
+    durationSeconds: 0,
+    showScores: false
+  };
+  return (
+    <div className="player-overlay player-overlay--compact player-overlay--race">
+      <BroadcastLowerThird frame={matchup} />
+    </div>
+  );
+}
+
 export default function TdtvViewer() {
   const { channelId } = useParams<{ channelId?: string }>();
   const navigate = useNavigate();
@@ -543,41 +560,12 @@ export default function TdtvViewer() {
                 </span>
               </div>
             ) : null}
-            <div
-              className={`player-overlay player-overlay--compact ${
-                activeOverlay?.kind === 'RACE' ? 'player-overlay--race' : ''
-              }`}
-            >
-              {isLobbyChannel ? (
-                <>
-                  <h1>{activeLobbySlide?.title ?? activeChannel.now}</h1>
-                  <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
-                </>
-              ) : activeOverlay?.kind === 'RACE' ? (
-                <BroadcastLowerThird frame={activeOverlay} />
-              ) : activeOverlay ? (
-                <>
-                  <h1>{activeOverlay.title}</h1>
-                  {activeOverlay.players ? (
-                    <div className="overlay-race-players">
-                      {activeOverlay.players.map((player, index) => (
-                        <div key={`${activeOverlay.id}-${player.id || index}`} className="overlay-race-player">
-                          <strong>{player.name}</strong>
-                          {activeOverlay.showScores ? <span>{player.score}</span> : null}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                  <p>{activeOverlay.subtitle}</p>
-                  {activeOverlay.caption ? <small className="overlay-caption">{activeOverlay.caption}</small> : null}
-                </>
-              ) : (
-                <>
-                  <h1>{activeChannel.now}</h1>
-                  <p>{`${activeChannel.venue} • ${activeChannel.location}`}</p>
-                </>
-              )}
-            </div>
+            {isLobbyChannel ? (
+              <div className="player-overlay player-overlay--compact">
+                <h1>{activeLobbySlide?.title ?? activeChannel.now}</h1>
+                <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
+              </div>
+            ) : <ViewerMatchOverlay frame={activeOverlay} />}
             <div className="player-controls">
               <button
                 type="button"

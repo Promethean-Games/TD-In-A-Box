@@ -22,7 +22,8 @@ describe('broadcast preview overlay', () => {
     expect(markup).toContain('Platform logos');
     expect(markup).toContain('Alice');
     expect(markup).toContain('Bob');
-    expect(markup).toContain('>2</span>');
+    expect(markup).not.toContain('>2</span>');
+    expect(markup).not.toContain('Round 1');
     expect(markup).not.toContain('Player A');
   });
 

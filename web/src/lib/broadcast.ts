@@ -446,7 +446,7 @@ export function getBroadcastOverlayFrames(
     title: publication.round || 'Featured table',
     subtitle: 'Current match-up',
     players: publication.players,
-    showScores: publication.overlayConfig?.raceTrackingEnabled ?? false
+    showScores: false
   }];
 }
 

@@ -24,7 +24,7 @@
 - `web/src/pages/Tournament.tsx` provides explicit schedule/update, go-live, standby, end and cancel actions. Editing a schedule passes the last observed `updated_at`; server-side row locking and a version check reject stale writes. Status transitions are row-locked and repeated identical submissions are idempotent.
 - `supabase/migrations/20261216010000_tdtv_persistent_broadcasts.sql` adds owner-private state and a public-safe directory projection, secured RPCs, RLS/grants, lifecycle transitions, entitlement checks, schedule validation, safe `public_info` allowlisting, realtime publication, and heartbeat expiry.
 - `web/src/pages/TdtvViewer.tsx` uses only public directory-backed publications on the standalone domain and retains refreshable channel deep links. It does not derive public loop content from local tournament/player records.
-- `web/src/store/tournamentStore.ts` closes both the existing tournament-keyed comment room and its public channel-keyed room at tournament completion, so public TDTV comments remain persistent until the tournament ends.
+- `web/src/store/tournamentStore.ts` closes the tournament's broadcast comment room at tournament completion. Broadcast lifecycle changes also clear comments; room keys use unique broadcast IDs rather than reusable channel IDs.
 - The database publication RPC rejects the conventional `channel-info` ID and an `Info` title. The application still performs canonical channel-name checks client-side; because channel assignments are not stored in the backend, a nonstandard Info channel ID cannot be independently resolved by SQL.
 
 ## API

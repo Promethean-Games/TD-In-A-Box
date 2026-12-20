@@ -6,20 +6,12 @@
   filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.42));
 }
 
-.broadcast-lower-third__round {
-  width: fit-content;
-  max-width: 100%;
-  padding: 3px 9px;
-  overflow: hidden;
-  border-left: 3px solid #fff;
-  background: rgba(5, 10, 17, 0.88);
-  font-size: clamp(0.58rem, calc(1.15 * var(--broadcast-viewport-unit, 1vw)), 0.78rem);
-  font-weight: 850;
-  letter-spacing: 0.12em;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
+.broadcast-lower-third__pending {
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(5, 10, 17, 0.9);
+  font-weight: 800;
+  text-align: center;
 }
 
 .broadcast-lower-third__match {
@@ -66,13 +58,6 @@
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
-}
-
-.broadcast-lower-third__player span {
-  flex: 0 0 auto;
-  font-size: clamp(1rem, calc(2.2 * var(--broadcast-viewport-unit, 1vw)), 1.55rem);
-  font-variant-numeric: tabular-nums;
-  font-weight: 900;
 }
 
 .broadcast-lower-third__player--red {

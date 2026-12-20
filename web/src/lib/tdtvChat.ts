@@ -74,7 +74,7 @@ export async function loadTdtvChat(tournamentId: string): Promise<{ messages: Td
   if (room.error) throw new Error(`Unable to load tournament comment status: ${room.error.message}`);
 
   return {
-    messages: (comments.data ?? [])
+    messages: (room.data?.closed_at ? [] : comments.data ?? [])
       .map((row) => mapStoredMessage(row as StoredTdtvChatMessage))
       .filter((message): message is TdtvChatMessage => Boolean(message))
       .reverse(),

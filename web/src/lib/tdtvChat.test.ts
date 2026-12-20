@@ -76,7 +76,7 @@ describe('persistent TDTV comments', () => {
     vi.restoreAllMocks();
   });
 
-  it('hydrates the latest persisted messages and the durable closed state', async () => {
+  it('does not hydrate messages from a closed room', async () => {
     mocks.from.mockImplementation((_table: string) => {
       const query: CommentQuery = {
         select: vi.fn((_columns: string): CommentQuery => query),
@@ -89,16 +89,36 @@ describe('persistent TDTV comments', () => {
     });
 
     await expect(loadTdtvChat('tournament-1')).resolves.toEqual({
-      messages: [{
-        id: storedComment.id,
-        name: 'Viewer',
-        text: 'Great match',
-        sentAt: new Date(storedComment.created_at).getTime()
-      }],
+      messages: [],
       ended: true
     });
     expect(mocks.from).toHaveBeenCalledWith('tdtv_comments');
     expect(mocks.from).toHaveBeenCalledWith('tdtv_comment_rooms');
+  });
+
+  it('hydrates live comments only for the requested broadcast', async () => {
+    const filters: Array<[string, string, string]> = [];
+    mocks.from.mockImplementation((table: string) => {
+      const query: CommentQuery = {
+        select: vi.fn((_columns: string): CommentQuery => query),
+        eq: vi.fn((column: string, value: string): CommentQuery => {
+          filters.push([table, column, value]);
+          return query;
+        }),
+        order: vi.fn((_column: string, _options: { ascending: boolean }): CommentQuery => query),
+        limit: vi.fn(async (_count: number) => ({ data: [storedComment], error: null })),
+        maybeSingle: vi.fn(async () => ({ data: null, error: null }))
+      };
+      return query;
+    });
+
+    const chat = await loadTdtvChat('broadcast-1');
+    expect(chat.ended).toBe(false);
+    expect(chat.messages).toHaveLength(1);
+    expect(filters).toEqual([
+      ['tdtv_comments', 'tournament_id', 'broadcast-1'],
+      ['tdtv_comment_rooms', 'tournament_id', 'broadcast-1']
+    ]);
   });
 
   it('persists comments through the validating RPC and uses its server timestamp', async () => {
@@ -147,18 +167,20 @@ describe('persistent TDTV comments', () => {
     });
   });
 
-  it('keeps public access read-only and restricts durable closure to authenticated server owners', () => {
+  it('keeps public access read-only and scopes live comments to broadcast records', () => {
     const migrationPath = fileURLToPath(new URL('../../../supabase/migrations/20261216000000_tdtv_persistent_comments.sql', import.meta.url));
     const migration = readFileSync(migrationPath, 'utf8');
+    const liveMigrationPath = fileURLToPath(new URL('../../../supabase/migrations/20261220110000_tdtv_live_comments.sql', import.meta.url));
+    const liveMigration = readFileSync(liveMigrationPath, 'utf8');
 
     expect(migration).toMatch(/enable row level security/i);
     expect(migration).toMatch(/grant select on public\.tdtv_comments to anon, authenticated/i);
     expect(migration).toMatch(/revoke execute on function public\.post_tdtv_comment[\s\S]+from anon/i);
     expect(migration).toMatch(/grant execute on function public\.post_tdtv_comment[\s\S]+to authenticated/i);
-    expect(migration).toMatch(/if author_id is null[\s\S]+Sign in or create a profile before commenting/i);
     expect(migration).toMatch(/revoke all on function public\.close_tdtv_comment_room[\s\S]+from public, anon/i);
     expect(migration).toMatch(/grant execute on function public\.close_tdtv_comment_room\(text\) to authenticated/i);
-    expect(migration).toMatch(/if auth\.uid\(\) is null then[\s\S]+Sign in with the tournament owner account/i);
-    expect(migration).toMatch(/t\.owner_id = auth\.uid\(\)/i);
+    expect(liveMigration).toMatch(/public\.tdtv_comment_broadcast_is_live\(tournament_id\)/i);
+    expect(liveMigration).toMatch(/b\.broadcast_id::text = p_tournament_id and b\.status = 'LIVE'/i);
+    expect(liveMigration).toMatch(/b\.owner_id = auth\.uid\(\) and b\.tournament_id = p_tournament_id/i);
   });
 });

@@ -107,11 +107,11 @@ npm run lint      # Check code quality
 
 The remote phone camera preview uses the host Broadcast Preview's crop and active overlays while the Broadcast tab is open. If another camera is selected, the phone still shows its own feed with those overlays and displays a notice. The overlay sync uses the paired WebRTC connection; the preview reports when host state is unavailable.
 
-### Persistent TDTV comments
+### Live TDTV comments
 
-Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the web app, then apply `supabase/migrations/20261216000000_tdtv_persistent_comments.sql` to the Supabase project. Comments are publicly readable and writable only through a validating database function; database row-level security prevents direct writes, and live delivery uses Postgres Changes. Do not put a service-role key in the web app.
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the web app and apply the Supabase migrations, including `20261220110000_tdtv_live_comments.sql`. Comments are scoped to the unique broadcast record, not its reusable channel, and are publicly readable only while that broadcast is live. Signed-in viewers post through a validating database function; row-level security prevents direct writes, and live delivery uses Postgres Changes. Do not put a service-role key in the web app.
 
-New director tournaments synchronize to `public.tournaments` when the director is online. Previously created browser-local tournaments are not imported automatically. The database close function accepts only an authenticated Supabase user who owns a matching server-side tournament record; an offline or unsynchronized tournament cannot be durably closed server-side. The client reports this failure rather than exposing a public close operation. Comments remain publicly readable after closure.
+Ending, cancelling, or taking a broadcast off air deletes its comments. If the heartbeat expires, comments immediately become inaccessible and are deleted when the broadcast resumes or changes state; a stopped server with no subsequent state change cannot run cleanup by itself. Completing a tournament also closes and clears its broadcast's comments. Applying the live-comments migration clears existing comment rooms because old channel-keyed comments cannot be reliably attributed to a tournament.
 
 Director portal builds cache the application shell for offline reopening after the director has signed in and the shell has installed. New tournaments and edits are retained locally while offline and retried after reconnecting. The shared copy uses revision checks; if another device changed it, synchronization pauses for that tournament until the director chooses the device or shared copy. Keep browser data until pending changes are synchronized. Offline access uses a previously verified local session and cannot confirm account suspension or tier changes until reconnection; shared writes are always authorized by the server.
 

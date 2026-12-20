@@ -30,6 +30,7 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'unavailable' | 'error'>('connecting');
   const channelRef = useRef<RealtimeChannel | null>(null);
   const chatEndedRef = useRef(false);
+  const generationRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -50,13 +51,15 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
   }, []);
 
   useEffect(() => {
+    const generationState = generationRef;
+    const generation = ++generationState.current;
     setMessages([]);
     setDraft('');
     setSendError('');
     setChatEnded(false);
     setConnection('connecting');
     chatEndedRef.current = false;
-    if (!tournamentId) {
+    if (!tournamentId || !isLive) {
       setConnection('unavailable');
       return;
     }
@@ -81,6 +84,7 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
       chatEndedRef.current = true;
       setChatEnded(true);
       setDraft('');
+      setMessages([]);
     };
     const channel = subscribeToTdtvChat(
       tournamentId,
@@ -97,7 +101,11 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
           if (hydrated) return;
           hydrated = true;
           void loadTdtvChat(tournamentId).then((chat) => {
-            if (!active) return;
+            if (!active || chatEndedRef.current) return;
+            if (chat.ended) {
+              setEnded();
+              return;
+            }
             setMessages((current) => {
               const byId = new Map(current.map((message) => [message.id, message]));
               chat.messages.forEach((message) => byId.set(message.id, message));
@@ -105,7 +113,6 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
                 .sort((left, right) => left.sentAt - right.sentAt)
                 .slice(-MAX_TDTV_CHAT_MESSAGES);
             });
-            if (chat.ended) setEnded();
           }).catch(() => {
             if (active) setConnection('error');
           });
@@ -126,10 +133,11 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
 
     return () => {
       active = false;
+      if (generationState.current === generation) generationState.current++;
       if (channelRef.current === channel) channelRef.current = null;
       if (supabase) void supabase.removeChannel(channel);
     };
-  }, [tournamentId]);
+  }, [tournamentId, isLive]);
 
   const submitComment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -140,6 +148,7 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
     if (!channelRef.current || connection !== 'connected' || chatEndedRef.current || !text || !tournamentId || !isLive) return;
 
     setSendError('');
+    const generation = generationRef.current;
     const id = globalThis.crypto?.randomUUID?.();
     if (!id) {
       setConnection('error');
@@ -147,7 +156,7 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
     }
     try {
       const message = await postTdtvChatMessage(tournamentId, { id, name: displayName, text });
-      if (!chatEndedRef.current) {
+      if (generation === generationRef.current && !chatEndedRef.current) {
         setMessages((current) => {
           const next = current.some((entry) => entry.id === message.id) ? current : [...current, message];
           return next.sort((left, right) => left.sentAt - right.sentAt).slice(-MAX_TDTV_CHAT_MESSAGES);
@@ -155,10 +164,12 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
         setDraft('');
       }
     } catch (error) {
+      if (generation !== generationRef.current) return;
       if (error instanceof Error && /closed|ended/i.test(error.message)) {
         chatEndedRef.current = true;
         setChatEnded(true);
         setDraft('');
+        setMessages([]);
       }
       setSendError(error instanceof Error ? error.message : 'Unable to send your comment.');
       return;
@@ -166,10 +177,10 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
   };
 
   const connectionLabel =
-    chatEnded
-      ? 'This tournament’s comments are closed'
-      : connection === 'connected' && !isLive
-        ? 'Viewing tournament comment history'
+    !isLive
+      ? 'Comments are only available during live broadcasts'
+      : chatEnded
+        ? 'This tournament’s comments are closed'
         : connection === 'connected'
           ? 'Connected'
           : connection === 'connecting'
@@ -179,7 +190,7 @@ export default function TdtvChat({ tournamentId, isLive }: TdtvChatProps) {
               : 'Comments are only available during live broadcasts';
   const chatIsOpen = isLive && !chatEnded;
   const isSignedIn = currentUser.id !== 'guest-user';
-  const visibleMessages = messages;
+  const visibleMessages = chatIsOpen ? messages : [];
 
   return (
     <section className="tdtv-chat" aria-label="Live broadcast comments">

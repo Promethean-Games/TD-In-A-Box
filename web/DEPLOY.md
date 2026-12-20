@@ -19,6 +19,13 @@ A fully functional, self-contained web tournament director application.
 - 💾 Auto-saves to browser storage
 - 📱 Responsive design (desktop, tablet, mobile)
 
+### Broadcast sound effects
+
+The director can enable sound effects in the broadcast controls. On watchtdtv.com,
+the player mute button also mutes the effects. Browsers may block playback until
+the user interacts with the page; effects play locally and are not mixed into
+the outgoing camera audio. Deploy both director and viewer portals to update them.
+
 ## Quick Start - Local Development
 
 ### Prerequisites
