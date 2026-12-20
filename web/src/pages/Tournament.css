@@ -2658,6 +2658,13 @@
   letter-spacing: 0.02em;
 }
 
+.camera-device-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
 .camera-pairing-code a {
   color: #9ad3ff;
 }

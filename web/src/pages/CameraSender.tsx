@@ -13,6 +13,7 @@ import { getTemporaryIceConfiguration } from '@/lib/turnIce';
 import { describeIceCandidate, describeSelectedCandidatePair } from '@/lib/webrtcDiagnostics';
 import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
 import { createPreviewStateReceiver, REMOTE_PREVIEW_CHANNEL, type RemoteCameraPreviewState } from '@/lib/remoteCameraPreview';
+import { REMOTE_CAMERA_STATUS_CHANNEL, sendBrowserCameraStatus } from '@/lib/remoteCameraStatus';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import './CameraSender.css';
 
@@ -474,6 +475,11 @@ export default function CameraSender() {
       peerRef.current = peer;
       peer.ondatachannel = (event) => {
         const channel = event.channel;
+        if (channel.label === REMOTE_CAMERA_STATUS_CHANNEL) {
+          channel.onopen = () => sendBrowserCameraStatus(channel);
+          channel.onerror = (error) => console.error('Remote camera status channel failed.', error);
+          return;
+        }
         if (channel.label !== REMOTE_PREVIEW_CHANNEL) return;
         const receive = createPreviewStateReceiver((state) => {
           if (peerRef.current === peer) setBroadcastPreview(state);

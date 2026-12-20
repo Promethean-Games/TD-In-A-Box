@@ -24,6 +24,7 @@ import { useTournamentStore } from '@/store/tournamentStore';
 import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { useBroadcastSounds } from '@/lib/broadcastSounds';
+import { useVideoReadiness } from '@/lib/videoReadiness';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -80,7 +81,7 @@ export default function TdtvViewer() {
     channelId: '', sessionId: undefined, mode: 'LIVE'
   });
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isVideoReady, setIsVideoReady] = useState(false);
+  const { isVideoReady, readiness } = useVideoReadiness();
   const [isVideoPaused, setIsVideoPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const playBroadcastSound = useBroadcastSounds(isMuted);
@@ -90,19 +91,6 @@ export default function TdtvViewer() {
   const [relayError, setRelayError] = useState<string | null>(null);
   const [relayNotice, setRelayNotice] = useState<string | null>(null);
   const [relayOverlay, setRelayOverlay] = useState<{ channelId: string; sessionId: string | undefined; frame: BroadcastOverlayFrame | null } | null>(null);
-  const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
-  const cameraTransitionTimerRef = useRef<number | null>(null);
-  const sourceTrackIdRef = useRef('');
-  const triggerCameraTransition = useCallback(() => {
-    setIsCameraTransitioning(true);
-    if (cameraTransitionTimerRef.current !== null) {
-      window.clearTimeout(cameraTransitionTimerRef.current);
-    }
-    cameraTransitionTimerRef.current = window.setTimeout(() => {
-      setIsCameraTransitioning(false);
-      cameraTransitionTimerRef.current = null;
-    }, 500);
-  }, []);
 
   const schedule = useMemo(() => channels
     .filter((channel) => channel.id !== TDTV_LOOP_CHANNEL_ID)
@@ -271,7 +259,6 @@ export default function TdtvViewer() {
           if (!cancelled) setRelayError(message);
         }, () => {
           if (!cancelled) {
-            triggerCameraTransition();
             playBroadcastSound('camera');
           }
         }, (message) => {
@@ -318,7 +305,7 @@ export default function TdtvViewer() {
         void relay.stop();
       }
     };
-  }, [activeChannel.id, activePublication?.relaySessionId, isLobbyChannel, resetStinger, startStinger, triggerCameraTransition, playBroadcastSound, playEndSound]);
+  }, [activeChannel.id, activePublication?.relaySessionId, isLobbyChannel, resetStinger, startStinger, playBroadcastSound, playEndSound]);
 
   useEffect(() => {
     if (!isReplay) return;
@@ -358,28 +345,12 @@ export default function TdtvViewer() {
 
   useEffect(() => {
     setIsVideoPaused(false);
-    setIsVideoReady(false);
-  }, [activeChannel.id]);
+    readiness.unavailable();
+  }, [activeChannel.id, readiness]);
 
   useEffect(() => {
-    setIsVideoReady(false);
-    sourceTrackIdRef.current = '';
-  }, [activeChannel.id, liveStreamUrl, streamHasLiveVideoTrack]);
-
-  useEffect(() => {
-    const nextTrackId = effectiveStream?.getVideoTracks()[0]?.id ?? '';
-    const previousTrackId = sourceTrackIdRef.current;
-    sourceTrackIdRef.current = nextTrackId;
-    if (nextTrackId && previousTrackId && nextTrackId !== previousTrackId) {
-      triggerCameraTransition();
-    }
-  }, [effectiveStream, triggerCameraTransition]);
-
-  useEffect(() => () => {
-    if (cameraTransitionTimerRef.current !== null) {
-      window.clearTimeout(cameraTransitionTimerRef.current);
-    }
-  }, []);
+    readiness.unavailable();
+  }, [activeChannel.id, activePublication?.relaySessionId, liveStreamUrl, streamHasLiveVideoTrack, readiness]);
 
   useEffect(() => {
     const video = liveVideoRef.current;
@@ -393,16 +364,18 @@ export default function TdtvViewer() {
     }
     video.muted = isMuted;
     video.playsInline = true;
+    let active = true;
     if (effectiveStream) {
       if (video.srcObject !== effectiveStream) {
         video.removeAttribute('src');
         video.srcObject = effectiveStream;
       }
       void video.play().catch((error) => {
-        setIsVideoReady(false);
+        if (!active) return;
+        readiness.unavailable();
         setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not start live video playback.');
       });
-      return;
+      return () => { active = false; };
     }
     if (video.src !== liveStreamUrl) {
       video.srcObject = null;
@@ -410,10 +383,12 @@ export default function TdtvViewer() {
       video.load();
     }
     void video.play().catch((error) => {
-      setIsVideoReady(false);
+      if (!active) return;
+      readiness.unavailable();
       setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not start live video playback.');
     });
-  }, [effectiveStream, isMuted, isLobbyChannel, liveStreamUrl, shouldAttemptLiveVideo]);
+    return () => { active = false; };
+  }, [effectiveStream, isMuted, isLobbyChannel, liveStreamUrl, shouldAttemptLiveVideo, readiness]);
 
   useEffect(() => {
     const video = liveVideoRef.current;
@@ -514,22 +489,22 @@ export default function TdtvViewer() {
             {shouldAttemptLiveVideo ? (
               <video
                 ref={liveVideoRef}
-                className={`viewer-live-video ${isVideoReady ? 'is-ready' : ''} ${isCameraTransitioning ? 'is-transitioning' : ''}`}
+                className={`viewer-live-video ${isVideoReady ? 'is-ready' : ''}`}
                 autoPlay
                 muted={isMuted}
                 playsInline
                 controls={false}
-                onLoadedData={() => setIsVideoReady(true)}
-                onCanPlay={() => setIsVideoReady(true)}
+                onLoadedData={readiness.playing}
+                onCanPlay={readiness.playing}
                 onPlaying={() => {
-                  setIsVideoReady(true);
+                  readiness.playing();
                   setIsVideoPaused(false);
                   setRelayError(null);
                 }}
-                onWaiting={() => setIsVideoReady(false)}
+                onWaiting={readiness.waiting}
                 onPause={() => setIsVideoPaused(true)}
                 onError={() => {
-                  setIsVideoReady(false);
+                  readiness.unavailable();
                   setRelayError('The selected channel source could not be played.');
                 }}
               />

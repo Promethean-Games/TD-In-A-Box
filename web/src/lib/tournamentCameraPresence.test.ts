@@ -7,7 +7,7 @@ function stream(state: MediaStreamTrackState): MediaStream {
 }
 
 function phone(cameraId: string, status: RemotePhoneCameraSession['status'], video: MediaStream | null): RemotePhoneCameraSession {
-  return { cameraId, status, stream: video, pairCode: '', setPreviewState: () => {}, stop: async () => {} };
+  return { cameraId, status, stream: video, deviceStatus: null, pairCode: '', setPreviewState: () => {}, stop: async () => {} };
 }
 
 describe('connected camera counts', () => {

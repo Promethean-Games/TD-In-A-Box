@@ -4080,6 +4080,10 @@ export default function Tournament() {
                                       <div className="camera-pairing-code">
                                         <b className="camera-pairing-camera-title">Phone Camera {cameraNumber}</b>
                                         <small>{session.status === 'connected' ? 'Connected and receiving video.' : session.error ?? `Scan this unique code to pair Camera ${cameraNumber}.`}</small>
+                                        <div className="camera-device-status" aria-label={`Phone Camera ${cameraNumber} device status`}>
+                                          <span>Battery: {session.deviceStatus?.batteryPercent != null ? `${session.deviceStatus.batteryPercent}%` : 'Unavailable'}</span>
+                                          <span>Wi-Fi signal: {session.deviceStatus?.wifiSignalLevel != null ? `${session.deviceStatus.wifiSignalLevel}/4` : 'Unavailable'}</span>
+                                        </div>
                                         <label className="control-group camera-inline-table-map">
                                           <span>Table coverage</span>
                                           <select

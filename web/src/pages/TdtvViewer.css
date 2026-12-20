@@ -96,11 +96,6 @@
   opacity: 1;
 }
 
-.viewer-live-video.is-transitioning {
-  opacity: 0;
-  transition-duration: 220ms;
-}
-
 .player-head {
   display: flex;
   justify-content: space-between;

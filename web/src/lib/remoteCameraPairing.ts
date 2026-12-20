@@ -7,6 +7,7 @@ import {
 } from '@/lib/webrtcPairing';
 import { getTemporaryIceConfiguration } from '@/lib/turnIce';
 import { createPreviewStateSender, REMOTE_PREVIEW_CHANNEL, type RemoteCameraPreviewState } from '@/lib/remoteCameraPreview';
+import { parseRemoteCameraStatus, REMOTE_CAMERA_STATUS_CHANNEL, type RemoteCameraStatus } from '@/lib/remoteCameraStatus';
 
 export const MAX_REMOTE_PHONE_CAMERAS = 3;
 
@@ -15,6 +16,7 @@ export interface RemotePhoneCameraSession {
   pairCode: string;
   status: 'waiting' | 'connecting' | 'connected' | 'error';
   stream: MediaStream | null;
+  deviceStatus: RemoteCameraStatus | null;
   error?: string;
   setPreviewState: (state: RemoteCameraPreviewState) => void;
   stop: () => Promise<void>;
@@ -73,6 +75,7 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
     pairCode,
     status: 'waiting',
     stream: null,
+    deviceStatus: null,
     setPreviewState: (state) => {
       previewState = state;
       if (sendPreviewState) sendPreviewState(state);
@@ -200,6 +203,22 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
       sendPreviewState = null;
     };
     previewChannel.onerror = (error) => console.error('Remote camera preview channel failed.', error);
+    const statusChannel = peer.createDataChannel(REMOTE_CAMERA_STATUS_CHANNEL);
+    statusChannel.onmessage = (event) => {
+      const deviceStatus = parseRemoteCameraStatus(event.data);
+      if (!deviceStatus) {
+        console.warn('Invalid phone camera status message.');
+        return;
+      }
+      if (!closed && (session.deviceStatus?.batteryPercent !== deviceStatus.batteryPercent ||
+        session.deviceStatus?.wifiSignalLevel !== deviceStatus.wifiSignalLevel)) {
+        updateSession({ deviceStatus });
+      }
+    };
+    statusChannel.onclose = () => {
+      if (!closed && session.deviceStatus) updateSession({ deviceStatus: null });
+    };
+    statusChannel.onerror = (error) => console.error('Remote camera status channel failed.', error);
 
     peer.onicecandidate = (event) => {
       if (!event.candidate || !signalClient || closed) return;
@@ -226,7 +245,7 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
       };
       event.track.onended = () => {
         if (closed) return;
-        updateSession({ stream: null, status: 'error', error: 'Phone camera video ended. Reconnect the phone.' });
+        updateSession({ stream: null, deviceStatus: null, status: 'error', error: 'Phone camera video ended. Reconnect the phone.' });
       };
     };
 
@@ -243,6 +262,7 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
       } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
         updateSession({
           status: 'error',
+          deviceStatus: null,
           error: `Phone camera connection ${peer.connectionState}. Reconnect the phone.`
         });
       }

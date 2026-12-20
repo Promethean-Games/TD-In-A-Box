@@ -7,6 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -41,6 +45,7 @@ import org.webrtc.Camera2Enumerator
 import org.webrtc.CameraVideoCapturer
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.DataChannel
 import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -59,6 +64,7 @@ import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
+import java.nio.ByteBuffer
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -110,6 +116,8 @@ class CameraSenderService : Service() {
     private val connectStartupLock = Any()
     private var startupPairCode: String? = null
     private var signalTransportRestartJob: Job? = null
+    private var statusChannel: DataChannel? = null
+    private var statusJob: Job? = null
 
     private var powerWakeLock: PowerManager.WakeLock? = null
     private var peerConnectionFactory: PeerConnectionFactory? = null
@@ -743,13 +751,70 @@ class CameraSenderService : Service() {
                 override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
                 override fun onAddStream(stream: org.webrtc.MediaStream) = Unit
                 override fun onRemoveStream(stream: org.webrtc.MediaStream) = Unit
-                override fun onDataChannel(dataChannel: org.webrtc.DataChannel) = Unit
+                override fun onDataChannel(dataChannel: DataChannel) {
+                    if (dataChannel.label() == "camera-status") attachStatusChannel(dataChannel)
+                }
                 override fun onRenegotiationNeeded() = Unit
                 override fun onAddTrack(receiver: org.webrtc.RtpReceiver, mediaStreams: Array<out org.webrtc.MediaStream>) = Unit
             }
         )
 
         return connection ?: error("Unable to create native WebRTC peer connection.")
+    }
+
+    private fun attachStatusChannel(channel: DataChannel) {
+        fun updateChannelState() {
+            serviceScope.launch {
+                if (statusChannel !== channel) return@launch
+                if (channel.state() != DataChannel.State.OPEN) {
+                    statusJob?.cancel()
+                    statusJob = null
+                    return@launch
+                }
+                if (statusJob?.isActive == true) return@launch
+                statusJob = launch {
+                    var lastStatus = ""
+                    while (statusChannel === channel && channel.state() == DataChannel.State.OPEN) {
+                        val status = cameraDeviceStatus()
+                        if (status != lastStatus) {
+                            val sent = channel.send(DataChannel.Buffer(ByteBuffer.wrap(status.toByteArray(Charsets.UTF_8)), false))
+                            if (sent) lastStatus = status
+                            else logConnectionReport("camera-status-send-failed", "Unable to send phone camera status.", "WARN")
+                        }
+                        delay(10_000)
+                    }
+                }
+            }
+        }
+        serviceScope.launch {
+            if (peerConnection == null) return@launch
+            statusJob?.cancel()
+            statusJob = null
+            statusChannel = channel
+            channel.registerObserver(object : DataChannel.Observer {
+                override fun onBufferedAmountChange(previousAmount: Long) = Unit
+                override fun onStateChange() = updateChannelState()
+                override fun onMessage(buffer: DataChannel.Buffer) = Unit
+            })
+            updateChannelState()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun cameraDeviceStatus(): String {
+        val battery = getSystemService(BatteryManager::class.java)
+            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            ?.takeIf { it in 0..100 }
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val activeNetwork = connectivity?.activeNetwork
+        val capabilities = activeNetwork?.let { connectivity?.getNetworkCapabilities(it) }
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val rssi = if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) wifi?.connectionInfo?.rssi else null
+        val signal = rssi?.takeIf { it in -126..0 }?.let { WifiManager.calculateSignalLevel(it, 5) }
+        return buildJsonObject {
+            if (battery == null) put("batteryPercent", JsonNull) else put("batteryPercent", battery)
+            if (signal == null) put("wifiSignalLevel", JsonNull) else put("wifiSignalLevel", signal)
+        }.toString()
     }
 
     private suspend fun handleSignalMessage(message: PairSignalMessagePayload) {
@@ -1462,6 +1527,9 @@ class CameraSenderService : Service() {
             reconnectJob = null
             signalTransportRestartJob?.cancel()
             signalTransportRestartJob = null
+            statusJob?.cancel()
+            statusJob = null
+            statusChannel = null
 
             currentSignalClient = signalClient
             signalClient = null

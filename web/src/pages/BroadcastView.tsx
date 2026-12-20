@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Rewind } from 'lucide-react';
 import {
@@ -22,6 +22,7 @@ import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import TdBroadcastLogos from '@/components/TdBroadcastLogos';
 import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
 import { useBroadcastSounds } from '@/lib/broadcastSounds';
+import { useVideoReadiness } from '@/lib/videoReadiness';
 import './BroadcastView.css';
 
 type FullscreenDoc = Document & {
@@ -62,8 +63,7 @@ export default function BroadcastView() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundEffectsMuted, setSoundEffectsMuted] = useState(true);
   const playBroadcastSound = useBroadcastSounds(soundEffectsMuted);
-  const [isVideoReady, setIsVideoReady] = useState(false);
-  const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
+  const { isVideoReady, readiness } = useVideoReadiness();
   const [status, setStatus] = useState<BroadcastStatus>(channel?.status ?? 'LIVE');
   const [isStreamRunning, setIsStreamRunning] = useState(channel?.status === 'LIVE');
   const [replayPresentation, setReplayPresentation] = useState<ReplayPresentationState>({
@@ -77,18 +77,6 @@ export default function BroadcastView() {
   const publishedStream = getPublishedBroadcastLiveStream(channel?.id);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
   const effectiveStream = relayStream ?? publishedStream;
-  const cameraTransitionTimerRef = useRef<number | null>(null);
-  const sourceTrackIdRef = useRef('');
-  const triggerCameraTransition = useCallback(() => {
-    setIsCameraTransitioning(true);
-    if (cameraTransitionTimerRef.current !== null) {
-      window.clearTimeout(cameraTransitionTimerRef.current);
-    }
-    cameraTransitionTimerRef.current = window.setTimeout(() => {
-      setIsCameraTransitioning(false);
-      cameraTransitionTimerRef.current = null;
-    }, 500);
-  }, []);
   const liveStreamUrl = activePublication?.streamUrl ?? '';
   const streamHasLiveVideoTrack = useMemo(
     () => Boolean(effectiveStream?.getVideoTracks().some((track) => track.readyState === 'live')),
@@ -149,7 +137,6 @@ export default function BroadcastView() {
           }
         }, undefined, () => {
           if (!cancelled) {
-            triggerCameraTransition();
             playBroadcastSound('camera');
           }
         }, undefined, (presentation) => {
@@ -182,7 +169,7 @@ export default function BroadcastView() {
     return () => {
       cancelled = true;
     };
-  }, [channel?.id, activePublication?.relaySessionId, resetStinger, startStinger, triggerCameraTransition, playBroadcastSound]);
+  }, [channel?.id, activePublication?.relaySessionId, resetStinger, startStinger, playBroadcastSound]);
 
   useEffect(() => {
     return () => {
@@ -228,8 +215,8 @@ export default function BroadcastView() {
   }, []);
 
   useEffect(() => {
-    setIsVideoReady(false);
-  }, [channel?.id, liveStreamUrl, streamHasLiveVideoTrack]);
+    readiness.unavailable();
+  }, [channel?.id, activePublication?.relaySessionId, liveStreamUrl, streamHasLiveVideoTrack, readiness]);
 
   useEffect(() => {
     const video = liveVideoRef.current;
@@ -243,40 +230,23 @@ export default function BroadcastView() {
     }
     video.muted = true;
     video.playsInline = true;
+    let active = true;
     if (effectiveStream) {
       if (video.srcObject !== effectiveStream) {
         video.removeAttribute('src');
         video.srcObject = effectiveStream;
       }
-      void video.play().catch(() => setIsVideoReady(false));
-      return;
+      void video.play().catch(() => { if (active) readiness.unavailable(); });
+      return () => { active = false; };
     }
     if (video.src !== liveStreamUrl) {
       video.srcObject = null;
       video.src = liveStreamUrl;
       video.load();
     }
-    void video.play().catch(() => setIsVideoReady(false));
-  }, [effectiveStream, liveStreamUrl, shouldAttemptLiveVideo]);
-
-  useEffect(() => {
-    sourceTrackIdRef.current = '';
-  }, [channel?.id]);
-
-  useEffect(() => {
-    const nextTrackId = effectiveStream?.getVideoTracks()[0]?.id ?? '';
-    const previousTrackId = sourceTrackIdRef.current;
-    sourceTrackIdRef.current = nextTrackId;
-    if (nextTrackId && previousTrackId && nextTrackId !== previousTrackId) {
-      triggerCameraTransition();
-    }
-  }, [effectiveStream, triggerCameraTransition]);
-
-  useEffect(() => () => {
-    if (cameraTransitionTimerRef.current !== null) {
-      window.clearTimeout(cameraTransitionTimerRef.current);
-    }
-  }, []);
+    void video.play().catch(() => { if (active) readiness.unavailable(); });
+    return () => { active = false; };
+  }, [effectiveStream, liveStreamUrl, shouldAttemptLiveVideo, readiness]);
 
   const toggleFullscreen = async () => {
     const doc = document as FullscreenDoc;
@@ -342,15 +312,16 @@ export default function BroadcastView() {
             {shouldAttemptLiveVideo ? (
               <video
                 ref={liveVideoRef}
-                className={`broadcast-live-video ${isVideoReady ? 'is-ready' : ''} ${isCameraTransitioning ? 'is-transitioning' : ''}`}
+                className={`broadcast-live-video ${isVideoReady ? 'is-ready' : ''}`}
                 autoPlay
                 muted
                 playsInline
                 controls={false}
-                onLoadedData={() => setIsVideoReady(true)}
-                onCanPlay={() => setIsVideoReady(true)}
-                onPlaying={() => setIsVideoReady(true)}
-                onError={() => setIsVideoReady(false)}
+                onLoadedData={readiness.playing}
+                onCanPlay={readiness.playing}
+                onPlaying={readiness.playing}
+                onWaiting={readiness.waiting}
+                onError={readiness.unavailable}
               />
             ) : null}
             <TdBroadcastLogos logos={tdLogos} />

@@ -37,6 +37,7 @@ describe('camera presence lifecycle', () => {
       cameraId: 'remote-phone-1',
       status: 'connected',
       stream: { getVideoTracks: () => [{ readyState: 'live' }] } as MediaStream,
+      deviceStatus: null,
       pairCode: '',
       setPreviewState: () => {},
       stop: async () => {}
