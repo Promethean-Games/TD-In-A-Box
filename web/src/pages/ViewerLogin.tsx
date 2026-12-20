@@ -8,8 +8,10 @@ import './Login.css';
 export default function ViewerLogin() {
   const navigate = useNavigate();
   const location = useLocation();
+  const isPlayerPortal = (typeof window !== 'undefined' && window.location.hostname.toLowerCase() === 'players.watchtdtv.com')
+    || import.meta.env.VITE_PORTAL_TARGET === 'players';
   const [mode, setMode] = useState<'sign-in' | 'register'>(
-    () => new URLSearchParams(location.search).get('mode') === 'register' ? 'register' : 'sign-in'
+    () => !isPlayerPortal && new URLSearchParams(location.search).get('mode') === 'register' ? 'register' : 'sign-in'
   );
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -94,9 +96,9 @@ export default function ViewerLogin() {
           </button>
         </form>
         <div className="login-footer">
-          <button type="button" className="login-switch" onClick={() => { setMode(mode === 'register' ? 'sign-in' : 'register'); setError(''); setMessage(''); }}>
+          {!isPlayerPortal && <button type="button" className="login-switch" onClick={() => { setMode(mode === 'register' ? 'sign-in' : 'register'); setError(''); setMessage(''); }}>
             {mode === 'register' ? 'Already have an account? Sign in' : 'Create a viewer profile'}
-          </button>
+          </button>}
           <button type="button" className="login-switch" onClick={() => void signOut()} disabled={busy}>Sign out</button>
           <Link className="login-link" to={destination}>Return to TDTV</Link>
         </div>

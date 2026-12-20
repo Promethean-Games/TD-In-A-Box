@@ -106,6 +106,7 @@ import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
 import { getBroadcastMatchPlayers, getBroadcastMatchRaceTo, getBroadcastTableMatch, getNextBroadcastMatch } from '@/lib/broadcastMatch';
 import { getNumberedRosterName, hasRosterName } from '@/lib/rosterNames';
+import { registerTournamentPlayer } from '@/lib/playerRegistration';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
 import {
   createRemotePhoneCameraSession,
@@ -252,6 +253,9 @@ export default function Tournament() {
   }), []);
 
   const [newPlayerName, setNewPlayerName] = useState('');
+  const [newPlayerEmail, setNewPlayerEmail] = useState('');
+  const [playerRegistrationError, setPlayerRegistrationError] = useState('');
+  const [playerRegistrationNotice, setPlayerRegistrationNotice] = useState('');
   const [duplicatePlayerName, setDuplicatePlayerName] = useState(false);
   const [seedingMode, setSeedingMode] = useState<TournamentSeedMode>('ENTERED');
   const [manualOrder, setManualOrder] = useState<string[]>([]);
@@ -321,6 +325,7 @@ export default function Tournament() {
   const [hostRelaySessionId, setHostRelaySessionId] = useState(() => broadcastHostSession.relay?.relaySessionId ?? '');
   const [tosConfirmChecked, setTosConfirmChecked] = useState(false);
   const [identityPromptOpenByPlayerId, setIdentityPromptOpenByPlayerId] = useState<Record<string, boolean>>({});
+  const [identityEmailByPlayerId, setIdentityEmailByPlayerId] = useState<Record<string, string>>({});
   const [activeBracketMatchId, setActiveBracketMatchId] = useState<string | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
@@ -1785,25 +1790,114 @@ export default function Tournament() {
     setIsManualSeedModalOpen(false);
   };
 
-  const handleAddPlayer = (e: React.FormEvent) => {
+  const handleAddPlayer = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newPlayerName.trim();
+    const email = newPlayerEmail.trim().toLowerCase();
+    setPlayerRegistrationError('');
+    setPlayerRegistrationNotice('');
     if (!trimmed) return;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setPlayerRegistrationError('Enter a valid email address or leave it blank for an anonymous player.');
+      return;
+    }
     if (hasRosterName(players.map((player) => player.displayName), trimmed)) {
       setDuplicatePlayerName(true);
       return;
     }
     if (addPlayer(currentTournament.id, trimmed)) {
+      const addedPlayer = useTournamentStore.getState().currentTournament?.players
+        .find((player) => player.displayName === trimmed);
       setNewPlayerName('');
+      setNewPlayerEmail('');
       setDuplicatePlayerName(false);
+      if (addedPlayer && !email) {
+        const updatedPlayers = useTournamentStore.getState().currentTournament?.players.map((player) =>
+          player.id === addedPlayer.id
+            ? { ...player, identityMode: 'LOCAL_ONLY' as const, universalProfileId: null }
+            : player
+        );
+        if (updatedPlayers) updateTournament(currentTournament.id, { players: updatedPlayers });
+        setPlayerRegistrationNotice(`${trimmed} was added as an anonymous local-only player.`);
+      } else if (addedPlayer) {
+        try {
+          const profile = createUniversalPlayerProfile(trimmed);
+          const result = await registerTournamentPlayer({
+            tournamentId: currentTournament.id,
+            playerId: addedPlayer.id,
+            displayName: trimmed,
+            email,
+            universalProfileId: profile.id
+          });
+          const updatedPlayers = useTournamentStore.getState().currentTournament?.players.map((player) =>
+            player.id === addedPlayer.id
+              ? {
+                  ...player,
+                  identityMode: 'LINKED' as const,
+                  universalProfileId: profile.id,
+                  email,
+                  accountStatus: result.status,
+                  accountUserId: result.userId
+                }
+              : player
+          );
+          if (updatedPlayers) updateTournament(currentTournament.id, { players: updatedPlayers });
+          setPlayerRegistrationNotice(
+            result.status === 'LINKED'
+              ? `${trimmed} was linked to an existing player account.`
+              : `A verification invitation was sent to ${email}.`
+          );
+        } catch (failure) {
+          setPlayerRegistrationError(failure instanceof Error ? failure.message : 'Unable to register the player account.');
+        }
+      }
     }
   };
 
-  const handleAddNumberedPlayer = () => {
+  const handleAddNumberedPlayer = async () => {
+    const email = newPlayerEmail.trim().toLowerCase();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setPlayerRegistrationError('Enter a valid email address or leave it blank for an anonymous player.');
+      return;
+    }
     const name = getNumberedRosterName(players.map((player) => player.displayName), newPlayerName);
     if (addPlayer(currentTournament.id, name)) {
+      const addedPlayer = useTournamentStore.getState().currentTournament?.players
+        .find((player) => player.displayName === name);
       setNewPlayerName('');
+      setNewPlayerEmail('');
       setDuplicatePlayerName(false);
+      if (addedPlayer && !email) {
+        const updatedPlayers = useTournamentStore.getState().currentTournament?.players.map((player) =>
+          player.id === addedPlayer.id
+            ? { ...player, identityMode: 'LOCAL_ONLY' as const, universalProfileId: null }
+            : player
+        );
+        if (updatedPlayers) updateTournament(currentTournament.id, { players: updatedPlayers });
+        setPlayerRegistrationNotice(`${name} was added as an anonymous local-only player.`);
+      } else if (addedPlayer) {
+        try {
+          const profile = createUniversalPlayerProfile(name);
+          const result = await registerTournamentPlayer({
+            tournamentId: currentTournament.id,
+            playerId: addedPlayer.id,
+            displayName: name,
+            email,
+            universalProfileId: profile.id
+          });
+          const updatedPlayers = useTournamentStore.getState().currentTournament?.players.map((player) =>
+            player.id === addedPlayer.id
+              ? { ...player, identityMode: 'LINKED' as const, universalProfileId: profile.id, email, accountStatus: result.status, accountUserId: result.userId }
+              : player
+          );
+          if (updatedPlayers) updateTournament(currentTournament.id, { players: updatedPlayers });
+          setPlayerRegistrationNotice(result.status === 'LINKED'
+            ? `${name} was linked to an existing player account.`
+            : `A verification invitation was sent to ${email}.`);
+        } catch (failure) {
+          setPlayerRegistrationError(failure instanceof Error ? failure.message : 'Unable to register the player account.');
+        }
+      }
     }
   };
 
@@ -2054,37 +2148,45 @@ export default function Tournament() {
     updateTournament(currentTournament.id, { players: updatedPlayers });
   };
 
-  const handleUseExistingPlayerProfile = (playerId: string) => {
-    if (!canUsePlayerIdentity) {
-      alert('Player Database and Universal Player ID tools require Pro, Pro+, Venue, or Internal access.');
-      return;
-    }
-    const player = players.find((entry) => entry.id === playerId);
-    if (!player) return;
-    const match = findUniversalPlayerProfileByName(player.displayName);
-    if (!match) {
-      alert(`No existing profile found for "${player.displayName}". Use "Create New Player Profile" or mark local-only.`);
-      return;
-    }
-    setPlayerIdentity(playerId, 'LINKED', match.id);
-    setIdentityPromptOpenByPlayerId((current) => ({ ...current, [playerId]: false }));
-  };
-
-  const handleCreatePlayerProfile = (playerId: string) => {
-    if (!canUsePlayerIdentity) {
-      alert('Player Database and Universal Player ID tools require Pro, Pro+, Venue, or Internal access.');
-      return;
-    }
-    const player = players.find((entry) => entry.id === playerId);
-    if (!player) return;
-    const profile = createUniversalPlayerProfile(player.displayName);
-    setPlayerIdentity(playerId, 'LINKED', profile.id);
-    setIdentityPromptOpenByPlayerId((current) => ({ ...current, [playerId]: false }));
-  };
-
   const handleSetPlayerLocalOnly = (playerId: string) => {
     setPlayerIdentity(playerId, 'LOCAL_ONLY', null);
     setIdentityPromptOpenByPlayerId((current) => ({ ...current, [playerId]: false }));
+  };
+
+  const handleRegisterPlayerAccount = async (playerId: string, universalProfileId: string) => {
+    const player = players.find((entry) => entry.id === playerId);
+    const email = (identityEmailByPlayerId[playerId] ?? '').trim().toLowerCase();
+    if (!player) return;
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setPlayerRegistrationError('A valid email address is required to register or link this player.');
+      return;
+    }
+    setPlayerRegistrationError('');
+    setPlayerRegistrationNotice('');
+    try {
+      const result = await registerTournamentPlayer({
+        tournamentId: currentTournament.id,
+        playerId,
+        displayName: player.displayName,
+        email,
+        universalProfileId
+      });
+      setPlayerIdentity(playerId, 'LINKED', universalProfileId);
+      const updatedPlayers = useTournamentStore.getState().currentTournament?.players.map((entry) =>
+        entry.id === playerId
+          ? { ...entry, identityMode: 'LINKED' as const, universalProfileId, email, accountStatus: result.status, accountUserId: result.userId }
+          : entry
+      );
+      if (updatedPlayers) updateTournament(currentTournament.id, { players: updatedPlayers });
+      setIdentityPromptOpenByPlayerId((current) => ({ ...current, [playerId]: false }));
+      setPlayerRegistrationNotice(
+        result.status === 'LINKED'
+          ? `${player.displayName} was linked to an existing player account.`
+          : `A verification invitation was sent to ${email}.`
+      );
+    } catch (failure) {
+      setPlayerRegistrationError(failure instanceof Error ? failure.message : 'Unable to register the player account.');
+    }
   };
 
   const handleSelectChannel = (channelId: string) => {
@@ -3569,7 +3671,7 @@ export default function Tournament() {
 
           {workflowTab === 'ROSTER' && (
             <div className="roster-builder">
-              <form onSubmit={handleAddPlayer} className="add-player-form">
+              <form onSubmit={(event) => void handleAddPlayer(event)} className="add-player-form">
                 <input
                   type="text"
                   className="player-input"
@@ -3579,15 +3681,26 @@ export default function Tournament() {
                   aria-describedby={duplicatePlayerName ? 'duplicate-player-name' : undefined}
                   disabled={currentTournament.bracketGenerated || isTournamentReadOnly}
                 />
+                <input
+                  type="email"
+                  className="player-input"
+                  placeholder="Player email (optional for account)"
+                  value={newPlayerEmail}
+                  onChange={(event) => setNewPlayerEmail(event.target.value)}
+                  autoComplete="email"
+                  disabled={currentTournament.bracketGenerated || isTournamentReadOnly}
+                />
                 <button type="submit" className="primary-action" disabled={currentTournament.bracketGenerated || isTournamentReadOnly}>
                   Add Player
                 </button>
               </form>
+              {playerRegistrationError && <div className="duplicate-player-notice" role="alert">{playerRegistrationError}</div>}
+              {playerRegistrationNotice && <div className="duplicate-player-notice" role="status">{playerRegistrationNotice}</div>}
 
               {duplicatePlayerName && !currentTournament.bracketGenerated && !isTournamentReadOnly && (
                 <div className="duplicate-player-notice" id="duplicate-player-name" role="alert">
                   <p>A player named <strong>{newPlayerName.trim()}</strong> is already on the roster. Add a last name to distinguish them, or use a number.</p>
-                  <button type="button" className="secondary-action" onClick={handleAddNumberedPlayer}>
+                  <button type="button" className="secondary-action" onClick={() => void handleAddNumberedPlayer()}>
                     Add as {getNumberedRosterName(players.map((player) => player.displayName), newPlayerName)}
                   </button>
                 </div>
@@ -3636,20 +3749,37 @@ export default function Tournament() {
                             <p>
                               Is this <strong>{player.displayName}</strong> from existing player records, should we create a new player profile, or keep local-only?
                             </p>
+                            <input
+                              type="email"
+                              className="player-input"
+                              placeholder="Email (required to create or link account)"
+                              value={identityEmailByPlayerId[player.id] ?? ''}
+                              onChange={(event) =>
+                                setIdentityEmailByPlayerId((current) => ({ ...current, [player.id]: event.target.value }))
+                              }
+                              autoComplete="email"
+                            />
                             <div className="player-identity-actions">
                               <button
                                 type="button"
                                 className="small-action-btn"
-                                onClick={() => handleUseExistingPlayerProfile(player.id)}
+                                onClick={() => {
+                                  const match = findUniversalPlayerProfileByName(player.displayName);
+                                  if (match) void handleRegisterPlayerAccount(player.id, match.id);
+                                  else setPlayerRegistrationError(`No existing profile found for "${player.displayName}". Create a new player profile instead.`);
+                                }}
                               >
-                                Use Existing Profile
+                                Link Existing Account
                               </button>
                               <button
                                 type="button"
                                 className="small-action-btn"
-                                onClick={() => handleCreatePlayerProfile(player.id)}
+                                onClick={() => {
+                                  const profile = createUniversalPlayerProfile(player.displayName);
+                                  void handleRegisterPlayerAccount(player.id, profile.id);
+                                }}
                               >
-                                Create New Player Profile
+                                Create & Register Account
                               </button>
                               <button
                                 type="button"

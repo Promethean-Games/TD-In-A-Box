@@ -42,6 +42,8 @@ describe('Tournament page', () => {
     expect(markup).toContain('images/promethean-header-logo.png');
     expect(markup).toContain('Live Billiards Tournaments');
     expect(markup).not.toContain('TDIAB');
+    expect(markup).toContain('Player email (optional for account)');
+    expect(markup).toContain('Add Player');
   });
 
   it('displays the rounded payout preview for each winner share', () => {

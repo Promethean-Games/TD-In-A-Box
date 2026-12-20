@@ -10,12 +10,15 @@ const targets = {
   },
   admin: {
     output: 'dist-admin'
+  },
+  players: {
+    output: 'dist-players'
   }
 };
 
 const target = targets[process.argv[2]];
 if (!target) {
-  throw new Error('Specify a portal target: directors or admin.');
+  throw new Error('Specify a portal target: directors, admin, or players.');
 }
 
 const scriptDirectory = resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -52,6 +55,9 @@ if (build.error) throw build.error;
 if (build.status !== 0) process.exit(build.status ?? 1);
 
 writeFileSync(resolve(webDirectory, target.output, '_redirects'), '/* /index.html 200\n');
+if (process.argv[2] === 'players') {
+  writeFileSync(resolve(webDirectory, target.output, 'CNAME'), 'players.watchtdtv.com\n');
+}
 if (process.argv[2] === 'directors') {
   const assets = readdirSync(resolve(webDirectory, target.output, 'assets'))
     .filter((name) => /\.(?:js|css)$/.test(name))

@@ -34,6 +34,9 @@ export interface Player {
   eliminated: boolean;
   identityMode: PlayerIdentityMode;
   universalProfileId: string | null;
+  email?: string;
+  accountStatus?: 'INVITED' | 'VERIFIED' | 'LINKED';
+  accountUserId?: string | null;
 }
 
 export interface Match {
@@ -428,7 +431,12 @@ export function normalizePlayer(player: Partial<Player> | null | undefined, fall
     universalProfileId:
       typeof player?.universalProfileId === 'string' && player.universalProfileId.length > 0
         ? player.universalProfileId
-        : null
+        : null,
+    email: typeof player?.email === 'string' ? player.email : undefined,
+    accountStatus: player?.accountStatus === 'INVITED' || player?.accountStatus === 'VERIFIED' || player?.accountStatus === 'LINKED'
+      ? player.accountStatus
+      : undefined,
+    accountUserId: typeof player?.accountUserId === 'string' ? player.accountUserId : null
   };
 }
 

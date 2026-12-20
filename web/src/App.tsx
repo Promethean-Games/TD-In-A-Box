@@ -23,6 +23,7 @@ import CameraSender from '@/pages/CameraSender';
 import TdtvViewer from '@/pages/TdtvViewer';
 import Login from '@/pages/Login';
 import ViewerLogin from '@/pages/ViewerLogin';
+import PlayerAccountPage from '@/pages/PlayerAccountPage';
 import PrivacyPolicy from '@/pages/PrivacyPolicy';
 import TermsOfService from '@/pages/TermsOfService';
 import AdminConsole from '@/pages/AdminConsole';
@@ -127,12 +128,14 @@ export function AppLayout() {
       (import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true' ? 'tdtv' : undefined)
   );
   const isPublicTdtvSite = portalTarget === 'tdtv';
+  const isPlayerPortal = portalTarget === 'players';
   const isAdminPortal = portalTarget === 'admin';
   const isStandaloneDocument = location.pathname === '/terms-of-service' ||
     location.pathname === '/privacy-policy';
   const isCameraLink = !isPublicTdtvSite && !isAdminPortal &&
     Boolean(matchPath('/camera-link/:pairCode', location.pathname));
   const isViewerOnly = isPublicTdtvSite ||
+    isPlayerPortal ||
     isStandaloneDocument ||
     location.pathname.startsWith('/tdtv') ||
     location.pathname.startsWith('/tv-guide') ||
@@ -149,13 +152,23 @@ export function AppLayout() {
         </div>
       )}
       {portalTarget === 'directors' && <TournamentSyncStatus />}
-      {!isPublicTdtvSite && !isCameraLink && !isStandaloneDocument && currentUser.requiresPasswordReset ? (
+      {!isPublicTdtvSite && !isPlayerPortal && !isCameraLink && !isStandaloneDocument && currentUser.requiresPasswordReset ? (
         <RequiredPasswordReset />
       ) : (
         <>
           {!isViewerOnly && !isAdminPortal && <Navigation />}
           <main className={`main-content ${isViewerOnly ? 'main-content--viewer' : ''}`}>
-            {isPublicTdtvSite ? (
+            {isPlayerPortal ? (
+              <Routes>
+                <Route path="/login" element={<ViewerLogin />} />
+                <Route path="/viewer-login" element={<ViewerLogin />} />
+                <Route path="/account" element={<PlayerAccountPage />} />
+                <Route path="/tdtv" element={<TdtvViewer />} />
+                <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
+                <Route path="/" element={<TdtvViewer />} />
+                <Route path="*" element={<TdtvViewer />} />
+              </Routes>
+            ) : isPublicTdtvSite ? (
               <Routes>
                 <Route path="/viewer-login" element={<ViewerLogin />} />
                 <Route path="/" element={<TdtvViewer />} />
