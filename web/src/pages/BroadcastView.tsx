@@ -21,6 +21,7 @@ import { useTournamentStore } from '@/store/tournamentStore';
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import TdBroadcastLogos from '@/components/TdBroadcastLogos';
 import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
+import { useBroadcastSounds } from '@/lib/broadcastSounds';
 import './BroadcastView.css';
 
 type FullscreenDoc = Document & {
@@ -59,6 +60,8 @@ export default function BroadcastView() {
   });
   const replayPresentationLastSeenAtRef = useRef(Date.now());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [soundEffectsMuted, setSoundEffectsMuted] = useState(true);
+  const playBroadcastSound = useBroadcastSounds(soundEffectsMuted);
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
   const [status, setStatus] = useState<BroadcastStatus>(channel?.status ?? 'LIVE');
@@ -123,6 +126,7 @@ export default function BroadcastView() {
     }
 
     let cancelled = false;
+    let receivedStream = false;
     setRelayStream(null);
     const livePresentation: ReplayPresentationState = { mode: 'LIVE', speed: 1, metadata: null };
     replayPresentationRef.current = livePresentation;
@@ -137,16 +141,33 @@ export default function BroadcastView() {
         const relay = await createViewerChannelRelay(channelKey, (stream) => {
           if (!cancelled) {
             if (!stream) resetStinger();
+            if (stream && !receivedStream) {
+              receivedStream = true;
+              playBroadcastSound('start');
+            }
             setRelayStream(stream);
           }
-        }, undefined, triggerCameraTransition, undefined, (presentation) => {
+        }, undefined, () => {
+          if (!cancelled) {
+            triggerCameraTransition();
+            playBroadcastSound('camera');
+          }
+        }, undefined, (presentation) => {
           if (!cancelled) {
             replayPresentationRef.current = presentation;
             replayPresentationLastSeenAtRef.current = Date.now();
             setReplayPresentation(presentation);
           }
         }, activePublication?.relaySessionId, () => {
-          if (!cancelled) startStinger();
+          if (!cancelled) {
+            startStinger();
+            playBroadcastSound('replay');
+          }
+        }, undefined, () => {
+          if (!cancelled && receivedStream) {
+            receivedStream = false;
+            playBroadcastSound('end');
+          }
         });
         if (cancelled) {
           await relay.stop();
@@ -161,7 +182,7 @@ export default function BroadcastView() {
     return () => {
       cancelled = true;
     };
-  }, [channel?.id, activePublication?.relaySessionId, resetStinger, startStinger, triggerCameraTransition]);
+  }, [channel?.id, activePublication?.relaySessionId, resetStinger, startStinger, triggerCameraTransition, playBroadcastSound]);
 
   useEffect(() => {
     return () => {
@@ -344,6 +365,9 @@ export default function BroadcastView() {
               </div>
               <button type="button" className="fullscreen-btn" onClick={toggleFullscreen}>
                 {isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+              </button>
+              <button type="button" className="fullscreen-btn" onClick={() => setSoundEffectsMuted((muted) => !muted)}>
+                {soundEffectsMuted ? 'Enable sound effects' : 'Mute sound effects'}
               </button>
             </div>
 

@@ -450,7 +450,8 @@ export async function createViewerChannelRelay(
   onPresentation?: (presentation: ReplayPresentationState) => void,
   relaySessionId?: string,
   onReplayTransition?: () => void,
-  onOverlay?: (overlay: BroadcastOverlayFrame | null) => void
+  onOverlay?: (overlay: BroadcastOverlayFrame | null) => void,
+  onHostStop?: () => void
 ): Promise<ViewerChannelRelay> {
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId, relaySessionId));
   const viewerId = randomRelayId();
@@ -535,6 +536,7 @@ export async function createViewerChannelRelay(
 
     if (message.type === 'host-stop') {
       if (!isClosed) {
+        onHostStop?.();
         onStream(null);
         onPresentation?.({ mode: 'LIVE', speed: 1, metadata: null });
         onOverlay?.(null);

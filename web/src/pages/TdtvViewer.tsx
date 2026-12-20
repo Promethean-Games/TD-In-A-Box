@@ -23,6 +23,7 @@ import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
 import { getPublicAssetPath } from '@/lib/appPaths';
+import { useBroadcastSounds } from '@/lib/broadcastSounds';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -65,6 +66,9 @@ export default function TdtvViewer() {
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [isVideoPaused, setIsVideoPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
+  const playBroadcastSound = useBroadcastSounds(isMuted);
+  const endedSoundSessionRef = useRef('');
+  const previousBroadcastRef = useRef<{ route: string | undefined; session: string; live: boolean } | null>(null);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
   const [relayError, setRelayError] = useState<string | null>(null);
   const [relayNotice, setRelayNotice] = useState<string | null>(null);
@@ -135,6 +139,21 @@ export default function TdtvViewer() {
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id, isPublicTdtvSite);
+  const playEndSound = useCallback((session: string) => {
+    if (!session || endedSoundSessionRef.current === session) return;
+    endedSoundSessionRef.current = session;
+    playBroadcastSound('end');
+  }, [playBroadcastSound]);
+  useEffect(() => {
+    const previous = previousBroadcastRef.current;
+    const session = activePublication?.relaySessionId ?? '';
+    const live = activePublication?.status === 'LIVE';
+    if (previous?.live && previous.route === channelId &&
+      (!live || previous.session !== session)) {
+      playEndSound(previous.session);
+    }
+    previousBroadcastRef.current = { route: channelId, session, live };
+  }, [activePublication?.relaySessionId, activePublication?.status, channelId, playEndSound]);
   const tdLogos = useTdBroadcastLogos(
     isLobbyChannel ? undefined : activePublication?.broadcastId,
     isLobbyChannel ? undefined : activePublication?.tournamentId
@@ -144,7 +163,7 @@ export default function TdtvViewer() {
   ) ?? null;
   const isChatLive = Boolean(
     !isLobbyChannel &&
-    activePublication?.tournamentId &&
+    activePublication?.broadcastId &&
     activePublication.status === 'LIVE' &&
     activeTournament?.status !== 'COMPLETED'
   );
@@ -204,6 +223,7 @@ export default function TdtvViewer() {
     }
 
     let cancelled = false;
+    let receivedStream = false;
     let retryTimer: number | null = null;
     setRelayStream(null);
     setRelayError(null);
@@ -221,22 +241,40 @@ export default function TdtvViewer() {
             if (!stream) resetStinger();
             setRelayStream(stream);
             if (stream) {
+              if (!receivedStream) {
+                receivedStream = true;
+                endedSoundSessionRef.current = '';
+                playBroadcastSound('start');
+              }
               setRelayError(null);
               setRelayNotice(null);
             }
           }
         }, (message) => {
           if (!cancelled) setRelayError(message);
-        }, triggerCameraTransition, (message) => {
+        }, () => {
+          if (!cancelled) {
+            triggerCameraTransition();
+            playBroadcastSound('camera');
+          }
+        }, (message) => {
           if (!cancelled) setRelayNotice(message);
         }, (presentation) => {
           if (!cancelled) {
             updatePresentation(presentation);
           }
         }, relaySessionId, () => {
-          if (!cancelled) startStinger();
+          if (!cancelled) {
+            startStinger();
+            playBroadcastSound('replay');
+          }
         }, (frame) => {
           if (!cancelled) setRelayOverlay({ channelId: channelKey, sessionId: relaySessionId, frame });
+        }, () => {
+          if (!cancelled && receivedStream) {
+            receivedStream = false;
+            playEndSound(relaySessionId ?? '');
+          }
         });
         if (cancelled) {
           await relay.stop();
@@ -263,7 +301,7 @@ export default function TdtvViewer() {
         void relay.stop();
       }
     };
-  }, [activeChannel.id, activePublication?.relaySessionId, isLobbyChannel, resetStinger, startStinger, triggerCameraTransition]);
+  }, [activeChannel.id, activePublication?.relaySessionId, isLobbyChannel, resetStinger, startStinger, triggerCameraTransition, playBroadcastSound, playEndSound]);
 
   useEffect(() => {
     if (!isReplay) return;
@@ -570,8 +608,8 @@ export default function TdtvViewer() {
             </div>
           </section>
           <TdtvChat
-            key={activePublication?.tournamentId ?? 'inactive'}
-            tournamentId={activePublication?.tournamentId ?? null}
+            key={activePublication?.broadcastId ?? 'inactive'}
+            tournamentId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
             isLive={isChatLive}
           />
           <TdtvBracket

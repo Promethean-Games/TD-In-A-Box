@@ -32,7 +32,8 @@ describe('viewer replay presentation signaling', () => {
   it('handles replay, targeted snapshots, return to live and host stop', async () => {
     const onPresentation = vi.fn();
     const onStream = vi.fn();
-    const relay = await createViewerChannelRelay('table', onStream, undefined, undefined, undefined, onPresentation, 'session');
+    const onHostStop = vi.fn();
+    const relay = await createViewerChannelRelay('table', onStream, undefined, undefined, undefined, onPresentation, 'session', undefined, undefined, onHostStop);
     const viewerId = channel.send.mock.calls[0][0].payload.viewerId as string;
     const replay = { mode: 'REPLAY', speed: 0.5, metadata: null };
     receiver({ payload: { type: 'host-presentation-state', viewerId: 'another-viewer', payload: replay } });
@@ -44,6 +45,7 @@ describe('viewer replay presentation signaling', () => {
     receiver({ payload: { type: 'host-stop' } });
     expect(onPresentation.mock.calls.map(([state]) => state.mode)).toEqual(['REPLAY', 'LIVE', 'REPLAY', 'LIVE']);
     expect(onStream).toHaveBeenCalledWith(null);
+    expect(onHostStop).toHaveBeenCalledOnce();
     await relay.stop();
   });
 
