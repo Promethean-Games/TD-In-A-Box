@@ -1,9 +1,15 @@
 import type { Match, Player } from '@/lib/tournament';
 import type { BroadcastPlayerScore } from '@/lib/broadcast';
 
-export function getBroadcastTableMatch(matches: Match[], tableNumber: number | null): Match | null {
+export function getBroadcastTableMatch(matches: Match[], tableNumber: number | null, assignments?: Record<string, string>): Match | null {
   if (tableNumber === null || !Number.isInteger(tableNumber) || tableNumber < 1) return null;
+  if (assignments) return matches.find((match) => match.id === assignments[String(tableNumber)]) ?? null;
   return matches[tableNumber - 1] ?? null;
+}
+
+export function getNextBroadcastMatch(matches: Match[], assignments: Record<string, string>): Match | null {
+  const assigned = new Set(Object.values(assignments));
+  return matches.find((match) => !assigned.has(match.id) && match.state === 'PENDING') ?? null;
 }
 
 export function getBroadcastMatchPlayers(match: Match | null, players: Player[]): [BroadcastPlayerScore, BroadcastPlayerScore] {

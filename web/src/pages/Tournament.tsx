@@ -9,8 +9,6 @@ import {
   Coins,
   Crown,
   Expand,
-  Eye,
-  EyeOff,
   GitBranch,
   Info,
   Layers3,
@@ -19,7 +17,6 @@ import {
   Radio,
   RotateCcw,
   SlidersHorizontal,
-  Trash2,
   Trophy,
   Users,
   Video
@@ -32,7 +29,6 @@ import {
   type BroadcastStatus,
   type BroadcastCameraSource,
   type BroadcastRuntimeConfig,
-  type BroadcastTimingSlot,
   clearPublishedBroadcastLiveStream,
   createBroadcastPublicationOverlayConfig,
   getBroadcastOverlayFrames,
@@ -72,6 +68,8 @@ import {
   createUniversalPlayerProfile,
   findUniversalPlayerProfileByName,
   getTournamentMatchQueue,
+  getTournamentCityState,
+  assignTournamentTables,
   getModifiedEliminationRacePlan,
   normalizePayoutPercentages
 } from '@/lib/tournament';
@@ -105,7 +103,7 @@ import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
 import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
-import { getBroadcastMatchPlayers, getBroadcastTableMatch } from '@/lib/broadcastMatch';
+import { getBroadcastMatchPlayers, getBroadcastTableMatch, getNextBroadcastMatch } from '@/lib/broadcastMatch';
 import { getNumberedRosterName, hasRosterName } from '@/lib/rosterNames';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
 import {
@@ -296,7 +294,6 @@ export default function Tournament() {
   const [savedHighlights, setSavedHighlights] = useState<SavedLocalHighlight[]>([]);
   const [replayStorageError, setReplayStorageError] = useState<string | null>(null);
   const [previewVideoActive, setPreviewVideoActive] = useState(false);
-  const [previewOverlayIndex, setPreviewOverlayIndex] = useState(0);
   const [networkCameraName, setNetworkCameraName] = useState('Network Camera');
   const [networkCameraUrl, setNetworkCameraUrl] = useState('');
   const [isGoLiveConfirmOpen, setIsGoLiveConfirmOpen] = useState(false);
@@ -590,9 +587,13 @@ export default function Tournament() {
           : [],
     [activeReadyMatches, currentTournament?.status, schedulableMatches, totalTables]
   );
+  const tableAssignments = useMemo(
+    () => assignTournamentTables(actionableMatches, totalTables, currentTournament?.tableAssignments),
+    [actionableMatches, currentTournament?.tableAssignments, totalTables]
+  );
   const buildReplayMetadata = useCallback((): ReplayMetadata => {
     const tableNumber = Number(broadcastConfig.cameraTableMap?.[broadcastConfig.cameraId] ?? 0);
-    const activeMatch = getBroadcastTableMatch(actionableMatches, tableNumber);
+    const activeMatch = getBroadcastTableMatch(actionableMatches, tableNumber, tableAssignments);
     const entrants = activeMatch?.entrants ?? [];
     const playerSnapshots = entrants.slice(0, 2).map((entrantId) => {
       const player = players.find((entry) => entry.id === entrantId);
@@ -627,7 +628,8 @@ export default function Tournament() {
     currentTournament,
     currentTdtvPublication?.channelId,
     players,
-    selectedBroadcastChannel
+    selectedBroadcastChannel,
+    tableAssignments
   ]);
   const replayMetadataGetterRef = useRef(buildReplayMetadata);
   replayMetadataGetterRef.current = buildReplayMetadata;
@@ -1218,19 +1220,21 @@ export default function Tournament() {
     if (!selectedChannel) return null;
 
     const status = statusOverride ?? broadcastConfig.streamStatus;
-    const activeMatch = getBroadcastTableMatch(actionableMatches, activeCameraTable);
+    const activeMatch = getBroadcastTableMatch(actionableMatches, activeCameraTable, tableAssignments);
+    const nextMatch = activeCameraTable && !activeMatch ? getNextBroadcastMatch(schedulableMatches, tableAssignments) : null;
+    const displayedMatch = activeMatch ?? nextMatch;
     const isComingSoon = status === 'UP_NEXT';
     const tableLabel = activeCameraTable ? `Table ${activeCameraTable}` : 'Table pending';
     const roundLabel = isComingSoon
       ? 'Coming Soon'
-      : activeMatch
-        ? `Round ${activeMatch.round} • Match ${activeMatch.slot + 1}`
+      : displayedMatch
+        ? `${nextMatch ? 'Up next • ' : ''}Round ${displayedMatch.round} • Match ${displayedMatch.slot + 1}`
         : tableLabel;
     const streamUrl = selectedCameraSource?.streamUrl?.trim() || undefined;
     const channelNumber = adminAssignedChannel?.channelId === selectedChannel.id
       ? adminAssignedChannel.channelNumber
       : padChannelNumberForDisplay(selectedChannel.number);
-    const publicationPlayers = getBroadcastMatchPlayers(activeMatch, players);
+    const publicationPlayers = getBroadcastMatchPlayers(displayedMatch, players);
     return {
       channelId: selectedChannel.id,
       channelNumber,
@@ -1241,8 +1245,8 @@ export default function Tournament() {
       now: isComingSoon ? 'Coming Soon' : currentTournament.name || 'Tournament stream',
       next: activeMatch ? `Round ${activeMatch.round}` : `Coverage ${tableLabel}`,
       venue: currentTournament.venueName || currentTournament.location || selectedChannel.entityName || 'Promethean Venue',
-      location: currentTournament.location || currentTournament.venueName || 'Local Event',
-      format: formatLabel(currentTournament.format),
+      location: getTournamentCityState(currentTournament) || currentTournament.location || currentTournament.venueName || 'Local Event',
+      format: currentTournament.gameFormat || formatLabel(currentTournament.format),
       round: roundLabel,
       players: publicationPlayers,
       cameraId: selectedCameraSource?.id ?? '',
@@ -1263,7 +1267,9 @@ export default function Tournament() {
     currentTournament,
     players,
     selectedBroadcastChannel,
-    selectedCameraSource
+    selectedCameraSource,
+    schedulableMatches,
+    tableAssignments
   ]);
 
   const previewPublication = useMemo(() => buildBroadcastPublication(), [buildBroadcastPublication]);
@@ -1271,8 +1277,9 @@ export default function Tournament() {
     () => getBroadcastOverlayFrames(previewPublication),
     [previewPublication]
   );
-  const activePreviewOverlay = previewOverlayFrames[previewOverlayIndex % Math.max(1, previewOverlayFrames.length)] ?? null;
-  const previewOverlayFrameIds = previewOverlayFrames.map((frame) => frame.id).join('|');
+  const activePreviewOverlay = previewOverlayFrames[0] ?? null;
+  const activePreviewOverlayRef = useRef(activePreviewOverlay);
+  activePreviewOverlayRef.current = activePreviewOverlay;
   const [previewAspectRatio, setPreviewAspectRatio] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth <= 640 ? 16 / 10 : 16 / 7
   );
@@ -1328,16 +1335,12 @@ export default function Tournament() {
   }, []);
 
   useEffect(() => {
-    setPreviewOverlayIndex(0);
-  }, [previewOverlayFrameIds]);
-
-  useEffect(() => {
-    if (previewOverlayFrames.length <= 1 || !activePreviewOverlay) return;
-    const timer = window.setTimeout(() => {
-      setPreviewOverlayIndex((index) => (index + 1) % previewOverlayFrames.length);
-    }, Math.max(1, activePreviewOverlay.durationSeconds) * 1000);
-    return () => window.clearTimeout(timer);
-  }, [activePreviewOverlay, previewOverlayFrames.length]);
+    const relay = liveRelayRef.current;
+    if (!relay) return;
+    void relay.updateOverlay(activePreviewOverlay).catch((error: unknown) => {
+      setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV match overlay.');
+    });
+  }, [activePreviewOverlay]);
 
   useEffect(() => {
     if (!currentTournament?.id) return;
@@ -1407,6 +1410,7 @@ export default function Tournament() {
         liveRelayRef.current = relay;
         broadcastHostSession.relay = relay;
         await relay.updatePresentation(replayPresentationRef.current);
+        await relay.updateOverlay(activePreviewOverlayRef.current);
       } catch (error) {
         if (!cancelled) {
           setCameraError(error instanceof Error ? error.message : 'Unable to relay live stream to TDTV viewers.');
@@ -1887,31 +1891,6 @@ export default function Tournament() {
       return next;
     });
   }, []);
-
-  const isProtectedTimingSlot = (slot: Pick<BroadcastTimingSlot, 'id' | 'kind' | 'permanent'>) =>
-    slot.permanent === true ||
-    slot.kind === 'LEADERBOARD' ||
-    slot.kind === 'RACE';
-
-  const handleToggleTimingSlotVisibility = (slot: BroadcastTimingSlot) => {
-    const nextEnabled = !slot.enabled;
-
-    updateBroadcastConfig((current) => {
-      const nextTimingSlots = current.timingSlots.map((entry) =>
-        entry.id === slot.id ? { ...entry, enabled: nextEnabled } : entry
-      );
-      return { ...current, timingSlots: nextTimingSlots };
-    });
-  };
-
-  const handleRemoveTimingSlot = (slot: BroadcastTimingSlot) => {
-    if (isProtectedTimingSlot(slot)) return;
-
-    updateBroadcastConfig((current) => {
-      const nextTimingSlots = current.timingSlots.filter((entry) => entry.id !== slot.id);
-      return { ...current, timingSlots: nextTimingSlots };
-    });
-  };
 
   const assignCameraToTable = (cameraId: string, tableNumber: number) => {
     const normalizedTable = Math.max(1, Math.min(totalTables, Math.floor(Number(tableNumber) || 1)));
@@ -3113,7 +3092,8 @@ export default function Tournament() {
         publicInfo: {
           now: publication.now,
           next: publication.next,
-          round: publication.round
+          round: publication.round,
+          location: publication.location
         }
       });
       setCameraError(null);
@@ -3146,7 +3126,7 @@ export default function Tournament() {
         scheduledStart: new Date().toISOString(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         status: 'LIVE',
-        publicInfo: { now: publication.now, next: publication.next, round: publication.round }
+        publicInfo: { now: publication.now, next: publication.next, round: publication.round, location: publication.location }
       });
       const oldRelay = broadcastHostSession.relay;
       let cleanupWarning = '';
@@ -3352,8 +3332,8 @@ export default function Tournament() {
     return `Round ${round}`;
   };
   const getDisplayTableForMatch = (matchId: string) => {
-    const matchIndex = actionableMatches.findIndex((match) => match.id === matchId);
-    return matchIndex >= 0 ? matchIndex + 1 : null;
+    const entry = Object.entries(tableAssignments).find(([, id]) => id === matchId);
+    return entry ? Number(entry[0]) : null;
   };
   const broadcastLiveTable =
     broadcastConfig.streamStatus === 'LIVE' && broadcastConfig.cameraId
@@ -4513,8 +4493,8 @@ export default function Tournament() {
                   </div>
 
                   <article className="broadcast-panel">
-                    <div className="broadcast-timing-slot-editor">
-                      <div className="broadcast-timing-slot-editor-head">
+                    <div className="broadcast-public-listing">
+                      <div className="broadcast-public-listing-head">
                         <strong>Public TDTV listing</strong>
                         <span>
                           {currentTdtvPublication
@@ -4564,65 +4544,6 @@ export default function Tournament() {
                               : 'End broadcast'}
                           </button>
                         )}
-                      </div>
-                    </div>
-                    <div className="broadcast-timing-slot-editor">
-                      <div className="broadcast-timing-slot-editor-head">
-                        <strong>Timing Slots</strong>
-                        <span>{broadcastConfig.timingSlots.filter((slot) => slot.kind !== 'SPONSOR' && slot.enabled).length} active</span>
-                      </div>
-                      <div className="broadcast-timing-slot-editor-list">
-                        {broadcastConfig.timingSlots.filter((slot) => slot.kind !== 'SPONSOR').map((slot) => {
-                          const eyeButtonLabel = slot.enabled ? 'Hide overlay' : 'Show overlay';
-                          const canDelete = !isProtectedTimingSlot(slot);
-
-                          return (
-                            <div key={slot.id} className={`broadcast-timing-slot-editor-row ${slot.enabled ? '' : 'broadcast-timing-slot-editor-row--hidden'}`}>
-                              <button
-                                type="button"
-                                className="slot-visibility-toggle"
-                                onClick={() => handleToggleTimingSlotVisibility(slot)}
-                                aria-label={eyeButtonLabel}
-                                title={eyeButtonLabel}
-                              >
-                                {slot.enabled ? <Eye size={16} /> : <EyeOff size={16} />}
-                              </button>
-                              <div>
-                                <strong>{slot.label}</strong>
-                                <span>{slot.kind}</span>
-                              </div>
-                              <div className="broadcast-timing-slot-editor-actions">
-                                {canDelete && (
-                                  <button
-                                    type="button"
-                                    className="small-action-btn danger-action"
-                                    onClick={() => handleRemoveTimingSlot(slot)}
-                                    aria-label={`Remove ${slot.label}`}
-                                    title={`Remove ${slot.label}`}
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                )}
-                                <input
-                                  type="number"
-                                  min={5}
-                                  value={slot.durationSeconds}
-                                  onChange={(event) => {
-                                    const nextDuration = Math.max(5, Number(event.target.value) || 5);
-                                    updateBroadcastConfig((current) => ({
-                                      ...current,
-                                      timingSlots: current.timingSlots.map((entry) =>
-                                        entry.id === slot.id
-                                          ? { ...entry, durationSeconds: nextDuration }
-                                          : entry
-                                      )
-                                    }));
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
                       </div>
                     </div>
                   </article>

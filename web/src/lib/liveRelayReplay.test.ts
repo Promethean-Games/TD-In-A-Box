@@ -73,4 +73,22 @@ describe('viewer replay presentation signaling', () => {
     expect(stinger.active).toBe(false);
     await relay.stop();
   });
+
+  it('accepts only valid match overlays targeted to this viewer and clears them on stop', async () => {
+    const onOverlay = vi.fn();
+    const relay = await createViewerChannelRelay('table', vi.fn(), undefined, undefined, undefined, undefined, 'session', undefined, onOverlay);
+    const viewerId = channel.send.mock.calls[0][0].payload.viewerId as string;
+    const frame = {
+      id: 'featured-match', kind: 'RACE', label: 'Featured Match', durationSeconds: 0,
+      title: 'Round 1', subtitle: 'Current match-up', showScores: false,
+      players: [{ id: 'a', name: 'Alice', score: 0 }, { id: 'b', name: 'Bob', score: 0 }]
+    };
+    receiver({ payload: { type: 'host-overlay-state', viewerId: 'other', payload: frame } });
+    receiver({ payload: { type: 'host-overlay-state', payload: { ...frame, players: [] } } });
+    expect(onOverlay).not.toHaveBeenCalled();
+    receiver({ payload: { type: 'host-overlay-state', viewerId, payload: frame } });
+    receiver({ payload: { type: 'host-stop' } });
+    expect(onOverlay.mock.calls).toEqual([[frame], [null]]);
+    await relay.stop();
+  });
 });

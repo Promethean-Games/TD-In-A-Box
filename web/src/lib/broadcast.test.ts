@@ -49,7 +49,7 @@ function buildPublication(overrides: Partial<BroadcastPublication> = {}): Broadc
 }
 
 describe('broadcast overlays', () => {
-  it('builds timed overlay frames from pro+ publication settings', () => {
+  it('builds a fixed match overlay from publication settings', () => {
     const config = createDefaultBroadcastRuntimeConfig();
     config.raceTrackingEnabled = true;
     const publication = buildPublication({
@@ -57,24 +57,13 @@ describe('broadcast overlays', () => {
     });
     const frames = getBroadcastOverlayFrames(publication);
 
-    expect(frames.map((frame) => frame.kind)).toEqual(['LEADERBOARD', 'RACE', 'SPONSOR', 'SPONSOR']);
-    expect(frames[0]?.title).toBe('Video test - navigation');
-    expect(frames[1]?.showScores).toBe(true);
+    expect(frames.map((frame) => frame.kind)).toEqual(['RACE']);
+    expect(frames[0]?.title).toBe('Featured Table');
+    expect(frames[0]?.players).toEqual(publication.players);
+    expect(frames[0]?.showScores).toBe(true);
   });
 
-  it('removes sponsor rotations when auto-rotation is disabled', () => {
-    const config = createDefaultBroadcastRuntimeConfig();
-    config.autoRotateSponsors = false;
-    const publication = buildPublication({
-      overlayConfig: createBroadcastPublicationOverlayConfig(config, 'PRO_PLUS')
-    });
-
-    const frames = getBroadcastOverlayFrames(publication);
-
-    expect(frames.map((frame) => frame.kind)).toEqual(['LEADERBOARD', 'RACE']);
-  });
-
-  it('filters advanced sponsor slots for pro local-broadcast tiers', () => {
+  it('does not rotate slots for pro local-broadcast tiers', () => {
     const config = createDefaultBroadcastRuntimeConfig();
     const publication = buildPublication({
       overlayConfig: createBroadcastPublicationOverlayConfig(config, 'PRO')
@@ -82,15 +71,15 @@ describe('broadcast overlays', () => {
 
     const frames = getBroadcastOverlayFrames(publication);
 
-    expect(frames.map((frame) => frame.kind)).toEqual(['LEADERBOARD', 'RACE']);
+    expect(frames.map((frame) => frame.kind)).toEqual(['RACE']);
   });
 
-  it('falls back to the legacy lower-third when no overlay snapshot exists', () => {
+  it('retains the match lower-third when no overlay snapshot exists', () => {
     const frames = getBroadcastOverlayFrames(buildPublication({ overlayConfig: undefined }));
 
     expect(frames).toHaveLength(1);
-    expect(frames[0]?.kind).toBe('DEFAULT');
-    expect(frames[0]?.subtitle).toBe('Parlor Room • Parlor Room');
+    expect(frames[0]?.kind).toBe('RACE');
+    expect(frames[0]?.players?.map((player) => player.name)).toEqual(['Player 1', 'Player 2']);
   });
 
   it('uses the dedicated public domain for broadcast channel links', () => {

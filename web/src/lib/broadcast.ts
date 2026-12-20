@@ -1,6 +1,5 @@
 import type { AccessTier } from '@/lib/subscription';
-import { hasEntitlement } from '@/lib/subscription';
-import type { Tournament } from '@/lib/tournament';
+import { getTournamentCityState, type Tournament } from '@/lib/tournament';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { isInfoChannelId, isInfoChannelName } from '@/lib/channel';
 import { getTdtvPublicChannelUrl } from '@/lib/tdtvDomain';
@@ -56,17 +55,6 @@ export interface BroadcastSponsorCard {
   permanent?: boolean;
 }
 
-export type BroadcastTimingSlotKind = 'SPONSOR' | 'LEADERBOARD' | 'RACE' | 'CUSTOM';
-
-export interface BroadcastTimingSlot {
-  id: string;
-  label: string;
-  kind: BroadcastTimingSlotKind;
-  durationSeconds: number;
-  enabled: boolean;
-  permanent?: boolean;
-}
-
 export interface BroadcastRuntimeConfig {
   cameraId: string;
   channelId: string;
@@ -74,9 +62,6 @@ export interface BroadcastRuntimeConfig {
   connectedCameraIds: string[];
   cameraTableMap: Record<string, number>;
   sponsorCards: BroadcastSponsorCard[];
-  timingSlots: BroadcastTimingSlot[];
-  overlayDurationSeconds: number;
-  autoRotateSponsors: boolean;
   raceTrackingEnabled: boolean;
   winnersRaceTo: number;
   losersRaceTo: number;
@@ -86,9 +71,6 @@ export interface BroadcastRuntimeConfig {
 export interface BroadcastPublicationOverlayConfig {
   accessTier: AccessTier;
   sponsorCards: BroadcastSponsorCard[];
-  timingSlots: BroadcastTimingSlot[];
-  overlayDurationSeconds: number;
-  autoRotateSponsors: boolean;
   raceTrackingEnabled: boolean;
   winnersRaceTo: number;
   losersRaceTo: number;
@@ -124,7 +106,7 @@ export interface BroadcastPublication {
 
 export interface BroadcastOverlayFrame {
   id: string;
-  kind: BroadcastTimingSlotKind | 'DEFAULT';
+  kind: 'SPONSOR' | 'LEADERBOARD' | 'RACE' | 'CUSTOM' | 'DEFAULT';
   label: string;
   durationSeconds: number;
   title: string;
@@ -170,35 +152,6 @@ export const DEFAULT_BROADCAST_SPONSOR_CARDS: BroadcastSponsorCard[] = [
     logoDataUrl: getPublicAssetPath('images/promethean-games-logo.png')
   }
 ];
-
-export function createDefaultBroadcastTimingSlots(): BroadcastTimingSlot[] {
-  return [
-    {
-      id: 'leaderboard-bracket-overlay',
-      label: 'Leaderboard / Bracket Overlay',
-      kind: 'LEADERBOARD',
-      durationSeconds: 15,
-      enabled: true,
-      permanent: true
-    },
-    {
-      id: 'race-lower-third-overlay',
-      label: 'Race Lower-Third',
-      kind: 'RACE',
-      durationSeconds: 30,
-      enabled: true,
-      permanent: true
-    },
-    ...DEFAULT_BROADCAST_SPONSOR_CARDS.map((sponsor) => ({
-      id: `slot-${sponsor.id}`,
-      label: `${sponsor.name} Sponsor Slot`,
-      kind: 'SPONSOR' as const,
-      durationSeconds: sponsor.durationSeconds,
-      enabled: sponsor.enabled,
-      permanent: sponsor.permanent ?? false
-    }))
-  ];
-}
 
 function getPermanentSponsorDefaults(id: string | undefined): BroadcastSponsorCard | null {
   if (!id) return null;
@@ -320,27 +273,9 @@ function normalizePublicationOverlayConfig(
   const sponsorCards = Array.isArray(raw.sponsorCards) && raw.sponsorCards.length > 0
     ? ensurePermanentSponsors(raw.sponsorCards.map((card) => normalizeSponsorCard(card)))
     : fallback.sponsorCards;
-  const timingSlots = Array.isArray(raw.timingSlots) && raw.timingSlots.length > 0
-    ? raw.timingSlots.map((slot) => ({
-        id: typeof slot.id === 'string' ? slot.id : `slot-${Date.now()}-${Math.random()}`,
-        label: typeof slot.label === 'string' && slot.label.trim().length > 0 ? slot.label : 'Overlay Slot',
-        kind:
-          slot.kind === 'SPONSOR' || slot.kind === 'LEADERBOARD' || slot.kind === 'RACE' || slot.kind === 'CUSTOM'
-            ? slot.kind
-            : 'CUSTOM',
-        durationSeconds: typeof slot.durationSeconds === 'number' ? Math.max(5, slot.durationSeconds) : 15,
-        enabled: Boolean(slot.enabled ?? true),
-        permanent: Boolean(slot.permanent ?? (slot.kind === 'LEADERBOARD' || slot.kind === 'RACE'))
-      }))
-    : fallback.timingSlots;
-
   return {
     accessTier,
     sponsorCards,
-    timingSlots,
-    overlayDurationSeconds:
-      typeof raw.overlayDurationSeconds === 'number' ? Math.max(1, raw.overlayDurationSeconds) : fallback.overlayDurationSeconds,
-    autoRotateSponsors: Boolean(raw.autoRotateSponsors ?? fallback.autoRotateSponsors),
     raceTrackingEnabled: Boolean(raw.raceTrackingEnabled ?? fallback.raceTrackingEnabled),
     winnersRaceTo: typeof raw.winnersRaceTo === 'number' ? Math.max(1, raw.winnersRaceTo) : fallback.winnersRaceTo,
     losersRaceTo: typeof raw.losersRaceTo === 'number' ? Math.max(1, raw.losersRaceTo) : fallback.losersRaceTo
@@ -380,9 +315,6 @@ export function createDefaultBroadcastRuntimeConfig(): BroadcastRuntimeConfig {
     connectedCameraIds: [],
     cameraTableMap: {},
     sponsorCards: ensurePermanentSponsors(getSystemBroadcastSponsorDefaults()),
-    timingSlots: createDefaultBroadcastTimingSlots(),
-    overlayDurationSeconds: 8,
-    autoRotateSponsors: true,
     raceTrackingEnabled: false,
     winnersRaceTo: 1,
     losersRaceTo: 1,
@@ -418,17 +350,6 @@ export function getBroadcastRuntimeConfig(): BroadcastRuntimeConfig {
           )
         : fallback.cameraTableMap;
 
-    const nextTimingSlots = Array.isArray(parsed.timingSlots) && parsed.timingSlots.length > 0
-      ? parsed.timingSlots.map((slot) => ({
-          id: typeof slot.id === 'string' ? slot.id : `slot-${Date.now()}-${Math.random()}`,
-          label: typeof slot.label === 'string' && slot.label.trim().length > 0 ? slot.label : 'Overlay Slot',
-          kind: slot.kind === 'SPONSOR' || slot.kind === 'LEADERBOARD' || slot.kind === 'RACE' || slot.kind === 'CUSTOM' ? slot.kind : 'CUSTOM',
-          durationSeconds: typeof slot.durationSeconds === 'number' ? Math.max(5, slot.durationSeconds) : 15,
-          enabled: Boolean(slot.enabled ?? true),
-          permanent: Boolean(slot.permanent ?? (slot.kind === 'LEADERBOARD' || slot.kind === 'RACE'))
-        }))
-      : fallback.timingSlots;
-
     const channelId = typeof parsed.channelId === 'string' ? parsed.channelId : fallback.channelId;
     return {
       cameraId: typeof parsed.cameraId === 'string' ? parsed.cameraId : nextCameraList[0]?.id ?? fallback.cameraId,
@@ -437,9 +358,6 @@ export function getBroadcastRuntimeConfig(): BroadcastRuntimeConfig {
       connectedCameraIds: nextConnectedCameraIds,
       cameraTableMap: nextCameraTableMap,
       sponsorCards: ensurePermanentSponsors(nextSponsorCards.map((card) => normalizeSponsorCard(card))),
-      timingSlots: nextTimingSlots,
-      overlayDurationSeconds: typeof parsed.overlayDurationSeconds === 'number' ? Math.max(1, parsed.overlayDurationSeconds) : fallback.overlayDurationSeconds,
-      autoRotateSponsors: Boolean(parsed.autoRotateSponsors ?? fallback.autoRotateSponsors),
       raceTrackingEnabled: Boolean(parsed.raceTrackingEnabled ?? fallback.raceTrackingEnabled),
       winnersRaceTo: typeof parsed.winnersRaceTo === 'number' ? Math.max(1, parsed.winnersRaceTo) : fallback.winnersRaceTo,
       losersRaceTo: typeof parsed.losersRaceTo === 'number' ? Math.max(1, parsed.losersRaceTo) : fallback.losersRaceTo,
@@ -467,16 +385,6 @@ export function createBroadcastPublicationOverlayConfig(
   return {
     accessTier,
     sponsorCards: ensurePermanentSponsors(config.sponsorCards.map((card) => normalizeSponsorCard(card))),
-    timingSlots: config.timingSlots.map((slot) => ({
-      id: slot.id,
-      label: slot.label,
-      kind: slot.kind,
-      durationSeconds: Math.max(5, Number(slot.durationSeconds) || 5),
-      enabled: Boolean(slot.enabled),
-      permanent: Boolean(slot.permanent)
-    })),
-    overlayDurationSeconds: Math.max(1, Number(config.overlayDurationSeconds) || 1),
-    autoRotateSponsors: Boolean(config.autoRotateSponsors),
     raceTrackingEnabled: Boolean(config.raceTrackingEnabled),
     winnersRaceTo: Math.max(1, Number(config.winnersRaceTo) || 1),
     losersRaceTo: Math.max(1, Number(config.losersRaceTo) || 1)
@@ -530,76 +438,16 @@ export function getBroadcastOverlayFrames(
 ): BroadcastOverlayFrame[] {
   if (!publication) return [];
 
-  const defaultFrame: BroadcastOverlayFrame = {
-    id: 'default-live-overlay',
-    kind: 'DEFAULT',
-    label: 'Live Coverage',
-    durationSeconds: publication.overlayConfig?.overlayDurationSeconds ?? 8,
-    title: publication.now || publication.tournamentName || 'Tournament stream',
-    subtitle: `${publication.venue} • ${publication.location}`,
-    caption: `${publication.format} • ${publication.round}`
-  };
-  const overlayConfig = publication.overlayConfig;
-  if (!overlayConfig) {
-    return [defaultFrame];
-  }
-
-  const canShowBasicOverlays = hasEntitlement(overlayConfig.accessTier, 'broadcast.overlays');
-  const canShowAdvancedOverlays = hasEntitlement(overlayConfig.accessTier, 'broadcast.overlays_advanced');
-  if (!canShowBasicOverlays) {
-    return [defaultFrame];
-  }
-
-  const frames = overlayConfig.timingSlots
-    .filter((slot) => slot.enabled && slot.kind !== 'SPONSOR')
-    .flatMap((slot): BroadcastOverlayFrame[] => {
-      if (slot.kind === 'CUSTOM') {
-        if (!canShowAdvancedOverlays) return [];
-        return [
-          {
-            id: slot.id,
-            kind: slot.kind,
-            label: slot.label,
-            durationSeconds: slot.durationSeconds,
-            title: publication.channelName,
-            subtitle: `${publication.tournamentName} • ${publication.format}`,
-            caption: publication.next ? `Up next: ${publication.next}` : `${publication.venue} • ${publication.location}`
-          }
-        ];
-      }
-
-      if (slot.kind === 'RACE') {
-        return [
-          {
-            id: slot.id,
-            kind: slot.kind,
-            label: slot.label,
-            durationSeconds: slot.durationSeconds,
-            title: publication.round || 'Featured table',
-            subtitle: overlayConfig.raceTrackingEnabled
-              ? `Winners race to ${overlayConfig.winnersRaceTo} • Losers race to ${overlayConfig.losersRaceTo}`
-              : 'Player introductions and current match-up',
-            caption: publication.next ? `Up next: ${publication.next}` : publication.format,
-            players: publication.players,
-            showScores: overlayConfig.raceTrackingEnabled
-          }
-        ];
-      }
-
-      return [
-        {
-          id: slot.id,
-          kind: slot.kind,
-          label: slot.label,
-          durationSeconds: slot.durationSeconds,
-          title: publication.now || publication.tournamentName || 'Tournament stream',
-          subtitle: `${publication.venue} • ${publication.location}`,
-          caption: `${publication.format} • ${publication.round}${publication.next ? ` • Up next: ${publication.next}` : ''}`
-        }
-      ];
-    });
-
-  return frames.length > 0 ? frames : [defaultFrame];
+  return [{
+    id: 'featured-match',
+    kind: 'RACE',
+    label: 'Featured Match',
+    durationSeconds: 0,
+    title: publication.round || 'Featured table',
+    subtitle: 'Current match-up',
+    players: publication.players,
+    showScores: publication.overlayConfig?.raceTrackingEnabled ?? false
+  }];
 }
 
 function publicationToChannel(publication: BroadcastPublication): BroadcastChannel {
@@ -918,8 +766,8 @@ export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[]
         : activeMatch ? `Round ${activeMatch.round}` : 'Open table',
       route: `/broadcast/${tournament.id}`,
       venue: tournament.venueName || tournament.location || 'Promethean Venue',
-      location: tournament.location || tournament.venueName || 'Local Event',
-      format: tournament.format.replace(/_/g, ' '),
+      location: getTournamentCityState(tournament) || tournament.location || tournament.venueName || 'Local Event',
+      format: tournament.gameFormat || tournament.format.replace(/_/g, ' '),
       round: scheduleState.isComingSoon ? 'Coming Soon' : activeMatch ? `Round ${activeMatch.round}` : 'Standby',
       watching: 128 + index * 21,
       players: safePlayers

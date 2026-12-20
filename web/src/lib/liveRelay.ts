@@ -3,6 +3,7 @@ import { getTemporaryIceConfiguration } from '@/lib/turnIce';
 import { authorizeLiveBroadcast, clearLiveBroadcastAuthorization, markLiveBroadcastAuthorized } from '@/lib/broadcastModeration';
 import { getTdtvBroadcastByChannelId, subscribeToTdtvBroadcastDirectory } from '@/lib/broadcastDirectory';
 import type { ReplayMetadata } from '@/lib/instantReplay';
+import type { BroadcastOverlayFrame } from '@/lib/broadcast';
 
 type RelayMessageType =
   | 'viewer-ready'
@@ -14,6 +15,7 @@ type RelayMessageType =
   | 'host-camera-transition'
   | 'host-replay-transition'
   | 'host-presentation-state'
+  | 'host-overlay-state'
   | 'host-stop';
 
 export interface ReplayPresentationState {
@@ -35,6 +37,7 @@ export interface HostChannelRelay {
   relaySessionId: string;
   updateStream: (stream: MediaStream) => Promise<void>;
   updatePresentation: (presentation: ReplayPresentationState) => Promise<void>;
+  updateOverlay: (overlay: BroadcastOverlayFrame | null) => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -73,6 +76,21 @@ function isReplayPresentationState(value: unknown): value is ReplayPresentationS
     typeof (player as Record<string, unknown>).name === 'string' &&
     typeof (player as Record<string, unknown>).score === 'number'
   ));
+}
+
+function isMatchOverlay(value: unknown): value is BroadcastOverlayFrame {
+  if (!value || typeof value !== 'object') return false;
+  const frame = value as Record<string, unknown>;
+  return frame.kind === 'RACE' && typeof frame.id === 'string' &&
+    typeof frame.label === 'string' && typeof frame.title === 'string' &&
+    typeof frame.subtitle === 'string' && typeof frame.durationSeconds === 'number' &&
+    typeof frame.showScores === 'boolean' && Array.isArray(frame.players) &&
+    frame.players.length === 2 && frame.players.every((player: unknown) => {
+      if (!player || typeof player !== 'object') return false;
+      const item = player as Record<string, unknown>;
+      return typeof item.id === 'string' && typeof item.name === 'string' &&
+        typeof item.score === 'number' && Number.isFinite(item.score);
+    });
 }
 
 async function subscribeRelayChannel(channelName: string) {
@@ -136,6 +154,7 @@ export async function createHostChannelRelay(
   let currentStream = initialStream;
   let pendingStreamSwitch: { stream: MediaStream; promise: Promise<void> } | null = null;
   let currentPresentation: ReplayPresentationState = { mode: 'LIVE', speed: 1, metadata: null };
+  let currentOverlay: BroadcastOverlayFrame | null = null;
   let streamPresentationMode: ReplayPresentationState['mode'] = 'LIVE';
   let hasInitialPresentation = false;
   let isClosed = false;
@@ -285,12 +304,20 @@ export async function createHostChannelRelay(
 
     if (message.type === 'viewer-ready' && message.viewerId) {
       void createPeerForViewer(message.viewerId)
-        .then(() => sendRelayMessage(relayChannel, {
-          type: 'host-presentation-state',
-          viewerId: message.viewerId,
-          payload: currentPresentation,
-          ts: Date.now()
-        }))
+        .then(async () => {
+          await sendRelayMessage(relayChannel, {
+            type: 'host-presentation-state',
+            viewerId: message.viewerId,
+            payload: currentPresentation,
+            ts: Date.now()
+          });
+          await sendRelayMessage(relayChannel, {
+            type: 'host-overlay-state',
+            viewerId: message.viewerId,
+            payload: currentOverlay,
+            ts: Date.now()
+          });
+        })
         .catch((error) => onError?.(relayErrorMessage(error, 'Failed to initialize viewer relay.')));
       return;
     }
@@ -402,6 +429,14 @@ export async function createHostChannelRelay(
         ts: Date.now()
       });
     },
+    updateOverlay: async (overlay: BroadcastOverlayFrame | null) => {
+      currentOverlay = overlay;
+      await sendRelayMessage(relayChannel, {
+        type: 'host-overlay-state',
+        payload: overlay,
+        ts: Date.now()
+      });
+    },
     stop: stopRelay
   };
 }
@@ -414,7 +449,8 @@ export async function createViewerChannelRelay(
   onDiagnostic?: (message: string) => void,
   onPresentation?: (presentation: ReplayPresentationState) => void,
   relaySessionId?: string,
-  onReplayTransition?: () => void
+  onReplayTransition?: () => void,
+  onOverlay?: (overlay: BroadcastOverlayFrame | null) => void
 ): Promise<ViewerChannelRelay> {
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId, relaySessionId));
   const viewerId = randomRelayId();
@@ -501,6 +537,7 @@ export async function createViewerChannelRelay(
       if (!isClosed) {
         onStream(null);
         onPresentation?.({ mode: 'LIVE', speed: 1, metadata: null });
+        onOverlay?.(null);
         hasReceivedOffer = false;
         remoteDescriptionTask = null;
         pendingIceCandidates.length = 0;
@@ -523,6 +560,14 @@ export async function createViewerChannelRelay(
       if ((!message.viewerId || message.viewerId === viewerId) && isReplayPresentationState(message.payload)) {
         const presentation = message.payload;
         onPresentation?.(presentation);
+      }
+      return;
+    }
+
+    if (message.type === 'host-overlay-state') {
+      if ((!message.viewerId || message.viewerId === viewerId) &&
+        (message.payload === null || isMatchOverlay(message.payload))) {
+        onOverlay?.(message.payload);
       }
       return;
     }

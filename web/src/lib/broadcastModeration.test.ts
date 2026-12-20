@@ -106,6 +106,7 @@ describe('broadcast moderation authorization', () => {
       onDirectoryChange = callback;
       return () => undefined;
     });
+
     const channel = {
       subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
       on: () => channel,
@@ -120,6 +121,38 @@ describe('broadcast moderation authorization', () => {
     expect(channel.send).toHaveBeenCalledWith(expect.objectContaining({
       payload: expect.objectContaining({ type: 'host-stop' })
     }));
+    await relay.stop();
+  });
+
+  it('sends the latest fixed matchup to viewers joining after it changes', async () => {
+    let receiver: ((message: { payload: unknown }) => void) | undefined;
+    const channel = {
+      subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
+      on: (_type: string, _filter: unknown, callback: typeof receiver) => { receiver = callback; return channel; },
+      send: vi.fn().mockResolvedValue('ok'),
+      unsubscribe: vi.fn().mockResolvedValue('ok')
+    };
+    mocks.channel.mockReturnValue(channel);
+    vi.stubGlobal('RTCPeerConnection', class {
+      connectionState = 'new';
+      localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
+      close = vi.fn();
+      addTrack = vi.fn();
+      createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
+      setLocalDescription = vi.fn().mockResolvedValue(undefined);
+    });
+    const stream = { getVideoTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream;
+    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', stream);
+    const frame: import('./broadcast').BroadcastOverlayFrame = {
+      id: 'featured-match', kind: 'RACE', label: 'Featured Match', durationSeconds: 0,
+      title: 'Round 1', subtitle: 'Current match-up', showScores: false,
+      players: [{ id: 'a', name: 'Alice', score: 0 }, { id: 'b', name: 'Bob', score: 0 }]
+    };
+    await relay.updateOverlay(frame);
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'late-viewer' } });
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ type: 'host-overlay-state', viewerId: 'late-viewer', payload: frame })
+    })));
     await relay.stop();
   });
 

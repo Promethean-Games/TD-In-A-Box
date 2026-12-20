@@ -8,7 +8,8 @@ import {
   getPublishedBroadcastLiveStream,
   subscribeToBroadcastPublications,
   getTdtvLobbySlides,
-  TDTV_LOOP_CHANNEL_ID
+  TDTV_LOOP_CHANNEL_ID,
+  type BroadcastOverlayFrame
 } from '@/lib/broadcast';
 import { createViewerChannelRelay, type ReplayPresentationState, type ViewerChannelRelay } from '@/lib/liveRelay';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
@@ -21,6 +22,7 @@ import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPla
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
+import { getPublicAssetPath } from '@/lib/appPaths';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -51,7 +53,6 @@ export default function TdtvViewer() {
   );
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [lobbySlideIndex, setLobbySlideIndex] = useState(0);
-  const [overlayIndex, setOverlayIndex] = useState(0);
   const playerRef = useRef<HTMLDivElement | null>(null);
   const liveVideoRef = useRef<HTMLVideoElement | null>(null);
   const relayRef = useRef<ViewerChannelRelay | null>(null);
@@ -67,6 +68,7 @@ export default function TdtvViewer() {
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
   const [relayError, setRelayError] = useState<string | null>(null);
   const [relayNotice, setRelayNotice] = useState<string | null>(null);
+  const [relayOverlay, setRelayOverlay] = useState<{ channelId: string; sessionId: string | undefined; frame: BroadcastOverlayFrame | null } | null>(null);
   const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
   const cameraTransitionTimerRef = useRef<number | null>(null);
   const sourceTrackIdRef = useRef('');
@@ -150,7 +152,9 @@ export default function TdtvViewer() {
     () => (isLobbyChannel ? [] : getBroadcastOverlayFrames(activePublication)),
     [activePublication, isLobbyChannel]
   );
-  const activeOverlay = overlayFrames[overlayIndex % Math.max(1, overlayFrames.length)] ?? null;
+  const activeOverlay = relayOverlay?.channelId === activeChannel.id && relayOverlay.sessionId === activePublication?.relaySessionId
+    ? relayOverlay.frame
+    : isPublicTdtvSite ? null : overlayFrames[0] ?? null;
   const publishedStream = getPublishedBroadcastLiveStream(activeChannel.id);
   const effectiveStream = relayStream ?? publishedStream;
   const isReplay = replayState.channelId === activeChannel.id &&
@@ -195,6 +199,7 @@ export default function TdtvViewer() {
         relayRef.current = null;
       }
       setRelayStream(null);
+      setRelayOverlay(null);
       return;
     }
 
@@ -230,6 +235,8 @@ export default function TdtvViewer() {
           }
         }, relaySessionId, () => {
           if (!cancelled) startStinger();
+        }, (frame) => {
+          if (!cancelled) setRelayOverlay({ channelId: channelKey, sessionId: relaySessionId, frame });
         });
         if (cancelled) {
           await relay.stop();
@@ -295,24 +302,9 @@ export default function TdtvViewer() {
   }, [isLobbyChannel, lobbySlides.length]);
 
   useEffect(() => {
-    setOverlayIndex(0);
-  }, [activeChannel.id, activePublication?.updatedAt, overlayFrames.length]);
-
-  useEffect(() => {
     setIsVideoPaused(false);
     setIsVideoReady(false);
   }, [activeChannel.id]);
-
-  useEffect(() => {
-    if (isLobbyChannel || overlayFrames.length <= 1) return;
-    const durationMs = Math.max(1, activeOverlay?.durationSeconds ?? 8) * 1000;
-    const timer = window.setTimeout(() => {
-      setOverlayIndex((current) => (current + 1) % overlayFrames.length);
-    }, durationMs);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [activeOverlay?.durationSeconds, activeOverlay?.id, isLobbyChannel, overlayFrames.length]);
 
   useEffect(() => {
     setIsVideoReady(false);
@@ -453,16 +445,8 @@ export default function TdtvViewer() {
   return (
     <div className="tdtv-viewer-page" tabIndex={0} onKeyDown={handleRemoteKeys}>
       <header className="viewer-header">
-        <div className="viewer-brand-lockup">
-          <div className="viewer-brand">
-            <strong>TDTV</strong>
-            <span>Live tournaments • Tournament broadcasts</span>
-          </div>
-          <div className="viewer-header-title">
-            <span>Tournament Director</span>
-            <strong>Broadcasting</strong>
-          </div>
-        </div>
+        <img className="viewer-header-logo viewer-header-logo--tdtv" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
+        <img className="viewer-header-logo viewer-header-logo--promethean" src={getPublicAssetPath('images/promethean-header-logo.png')} alt="Promethean Games" />
       </header>
 
       <div className="viewer-layout">

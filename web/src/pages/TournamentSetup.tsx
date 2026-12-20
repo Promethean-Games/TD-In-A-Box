@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import { useTournamentStore } from '@/store/tournamentStore';
-import { TournamentFormat, calculatePrizeContributionPerPlayer, getTemplateAdditionalSettings } from '@/lib/tournament';
+import { TournamentFormat, POOL_GAME_FORMATS, calculatePrizeContributionPerPlayer, getTemplateAdditionalSettings, isPoolGameFormat, type PoolGameFormat } from '@/lib/tournament';
 import { toLocalDateTimeInput } from '@/lib/tournamentDate';
 import {
   canCreateTemplates,
@@ -71,6 +71,7 @@ export default function TournamentSetup() {
   const { tournaments, createTournament } = useTournamentStore();
   const [name, setName] = useState('');
   const [format, setFormat] = useState<TournamentFormat>('SINGLE_ELIMINATION');
+  const [gameFormat, setGameFormat] = useState<PoolGameFormat | ''>('');
   const [isFormatMenuOpen, setIsFormatMenuOpen] = useState(false);
   const [isLocationMenuOpen, setIsLocationMenuOpen] = useState(false);
   const [entryFee, setEntryFee] = useState<number>(0);
@@ -87,6 +88,8 @@ export default function TournamentSetup() {
   const [losersRaceToAfterShift, setLosersRaceToAfterShift] = useState<number>(1);
   const [saveAsTemplate, setSaveAsTemplate] = useState(false);
   const [location, setLocation] = useState('');
+  const [city, setCity] = useState('');
+  const [state, setState] = useState('');
   const [venueId, setVenueId] = useState('');
   const [venueName, setVenueName] = useState('');
   const [eventDateTime, setEventDateTime] = useState('');
@@ -159,12 +162,15 @@ export default function TournamentSetup() {
     setSelectedTemplateId(template.id);
     setName(template.name || '');
     setFormat(template.format || 'SINGLE_ELIMINATION');
+    setGameFormat(template.gameFormat || '');
     setEntryFee(Number(template.entryFee || 0));
     setGreenFee(Number(template.greenFee || 0));
     setPayoutPositions(Math.max(1, Number(template.payoutPositions || 3)));
     setTableCount(Math.max(1, Number(template.tableCount || 1)));
     setRaceTo(templateRaceTo);
     setLocation(template.location || '');
+    setCity(template.city || '');
+    setState(template.state || '');
     setVenueId(template.venueId || (template.location ? 'custom' : ''));
     setVenueName(template.venueName || template.location || '');
     setEventDateTime(template.date ? toLocalDateTimeInput(template.date) : '');
@@ -233,6 +239,9 @@ export default function TournamentSetup() {
         winnersRaceToAfterShift: format === 'MODIFIED_ELIMINATION' ? normalizedWinnersRaceAfterShift : 1,
         losersRaceToAfterShift: format === 'MODIFIED_ELIMINATION' ? normalizedLosersRaceAfterShift : 1,
         location: finalLocation,
+        city,
+        state,
+        gameFormat: gameFormat || undefined,
         venueId: resolvedVenue?.id ?? (venueId || null),
         venueName: finalVenueName,
         date: eventDateTime ? new Date(eventDateTime).toISOString() : new Date().toISOString(),
@@ -325,6 +334,29 @@ export default function TournamentSetup() {
             </div>
 
             <div className="form-group">
+              <FieldLabel htmlFor="game-format" label="Format" hint="Choose which pool game will be played." />
+              <select
+                id="game-format"
+                className="form-input"
+                value={gameFormat}
+                onChange={(event) => setGameFormat(isPoolGameFormat(event.target.value) ? event.target.value : '')}
+              >
+                <option value="">Select a game format</option>
+                {POOL_GAME_FORMATS.map((option) => <option key={option} value={option}>{option}</option>)}
+              </select>
+            </div>
+
+            <div className="form-group">
+              <FieldLabel htmlFor="city" label="City" hint="The event city is shown on the public TDTV listing." />
+              <input id="city" className="form-input" type="text" maxLength={80} value={city} onChange={(event) => setCity(event.target.value)} />
+            </div>
+
+            <div className="form-group">
+              <FieldLabel htmlFor="state" label="State" hint="The event state is shown on the public TDTV listing." />
+              <input id="state" className="form-input" type="text" maxLength={80} value={state} onChange={(event) => setState(event.target.value)} />
+            </div>
+
+            <div className="form-group">
               <FieldLabel
                 label="Tournament Location *"
                 hint="Pick the venue or create a custom location. Platform venue records are used for unified channel and historical tracking."
@@ -406,7 +438,7 @@ export default function TournamentSetup() {
 
             <div className="form-group">
               <FieldLabel
-                label="Tournament Format *"
+                label="Bracket Format *"
                 hint="This determines the tournament rules and how players advance through the event."
               />
               <button

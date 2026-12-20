@@ -11,4 +11,17 @@ describe('tournament setup', () => {
     expect(markup).toContain('Include this tournament in a Tournament of Champions season');
     expect(markup.indexOf('Include this tournament')).toBeLessThan(markup.indexOf('Tournament Name'));
   });
+
+  it('offers pool game, city and state independently of bracket format', () => {
+    const markup = renderToStaticMarkup(
+      <StaticRouter location="/tournament/new"><TournamentSetup /></StaticRouter>
+    );
+    expect(markup).toContain('Bracket Format');
+    expect(markup).toContain('id="game-format"');
+    expect(markup).toContain('>8 Ball</option>');
+    expect(markup).toContain('>9 Ball</option>');
+    expect(markup).toContain('>10 Ball</option>');
+    expect(markup).toContain('id="city"');
+    expect(markup).toContain('id="state"');
+  });
 });

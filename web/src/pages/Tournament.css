@@ -2407,51 +2407,7 @@
   text-shadow: 0 0 10px rgba(116, 217, 255, 0.8);
 }
 
-.broadcast-timing-slot-list {
-  display: grid;
-  gap: 6px;
-}
-
-.broadcast-timing-slot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  padding: 8px 10px;
-}
-
-.broadcast-timing-slot div {
-  display: grid;
-  gap: 2px;
-}
-
-.broadcast-timing-slot strong {
-  font-size: 0.84rem;
-}
-
-.broadcast-timing-slot-kind {
-  font-size: 0.64rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.broadcast-timing-slot--leaderboard {
-  border-color: rgba(96, 165, 250, 0.32);
-}
-
-.broadcast-timing-slot--race {
-  border-color: rgba(248, 113, 113, 0.32);
-}
-
-.broadcast-timing-slot--sponsor {
-  border-color: rgba(168, 85, 247, 0.3);
-}
-
-.broadcast-timing-slot-editor {
+.broadcast-public-listing {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 12px;
   background: rgba(8, 13, 19, 0.9);
@@ -2460,98 +2416,16 @@
   gap: 8px;
 }
 
-.broadcast-timing-slot-editor-head {
+.broadcast-public-listing-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.broadcast-timing-slot-editor-head span {
+.broadcast-public-listing-head span {
   color: rgba(255, 255, 255, 0.7);
   font-size: 0.76rem;
-}
-
-.broadcast-timing-slot-editor-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.broadcast-timing-slot-editor-list {
-  display: grid;
-  gap: 8px;
-}
-
-.broadcast-timing-slot-editor-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 70px;
-  gap: 8px;
-  align-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
-  padding: 8px;
-}
-
-.broadcast-timing-slot-editor-row div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.broadcast-timing-slot-editor-row strong {
-  font-size: 0.82rem;
-}
-
-.broadcast-timing-slot-editor-row span {
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.68);
-}
-
-.broadcast-timing-slot-editor-row input[type='number'] {
-  width: 100%;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(8, 12, 17, 0.9);
-  color: white;
-  padding: 6px 8px;
-}
-
-.broadcast-timing-slot-editor-row--hidden {
-  opacity: 0.68;
-}
-
-.broadcast-timing-slot-editor-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.slot-visibility-toggle {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
-  color: #e2e8f0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: opacity 180ms ease, border-color 180ms ease, background 180ms ease;
-}
-
-.slot-visibility-toggle:not(:disabled):hover {
-  border-color: rgba(96, 165, 250, 0.4);
-  background: rgba(59, 130, 246, 0.12);
-}
-
-.slot-visibility-toggle:disabled {
-  cursor: not-allowed;
-  opacity: 0.7;
 }
 
 .broadcast-checklist {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getBroadcastMatchPlayers, getBroadcastTableMatch } from './broadcastMatch';
-import { TournamentEngine, buildDefaultPayoutPercentages, type Match, type Player, type Tournament } from './tournament';
+import { getBroadcastMatchPlayers, getBroadcastTableMatch, getNextBroadcastMatch } from './broadcastMatch';
+import { TournamentEngine, assignTournamentTables, buildDefaultPayoutPercentages, type Match, type Player, type Tournament } from './tournament';
 
 function match(id: string, slot: number, entrants: string[]): Match {
   return { id, round: 1, slot, entrants, winnerId: null, loserId: null, state: 'READY', result: null };
@@ -46,6 +46,16 @@ describe('broadcast table match', () => {
     ]);
   });
 
+  it('keeps ongoing matches on their tables and fills the vacancy with the first waiting match', () => {
+    const waiting = { ...match('waiting', 2, ['e', 'f']), state: 'PENDING' as const };
+    const assignments = assignTournamentTables(tableMatches, 2);
+    const after = assignTournamentTables([fifth, { ...waiting, state: 'READY' }], 2, assignments);
+    expect(assignments).toEqual({ 1: 'match-1', 2: 'match-5' });
+    expect(after).toEqual({ 1: 'waiting', 2: 'match-5' });
+    expect(getBroadcastTableMatch([fifth, waiting], 2, after)?.id).toBe('match-5');
+    expect(getNextBroadcastMatch([fifth, waiting], { 2: fifth.id })?.id).toBe('waiting');
+  });
+
   it.each([
     { playerCount: 16, expectedSlot: 0 },
     { playerCount: 12, expectedSlot: 4 }
@@ -71,5 +81,11 @@ describe('broadcast table match', () => {
     const selected = getBroadcastTableMatch(tableMatches, 1);
     expect(selected?.slot).toBe(expectedSlot);
     expect(getBroadcastMatchPlayers(selected, entrants).map((entry) => entry.id)).toEqual(selected?.entrants);
+    const firstTable = started.tableAssignments?.['1'];
+    const secondTable = started.tableAssignments?.['2'];
+    const firstMatch = started.matches.find((entry) => entry.id === firstTable)!;
+    const progressed = TournamentEngine.completeMatch(started, firstMatch.id, firstMatch.entrants[0]);
+    expect(progressed.tableAssignments?.['2']).toBe(secondTable);
+    expect(progressed.tableAssignments?.['1']).not.toBe(firstTable);
   });
 });

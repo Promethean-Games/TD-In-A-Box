@@ -5,6 +5,17 @@ import { isSupabaseConfigured } from './supabase';
 import { hasRosterName } from './rosterNames';
 
 export type TournamentFormat = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION' | 'CHIP_TOURNAMENT' | 'MODIFIED_ELIMINATION';
+export type PoolGameFormat = '8 Ball' | '9 Ball' | '10 Ball';
+export const POOL_GAME_FORMATS: readonly PoolGameFormat[] = ['8 Ball', '9 Ball', '10 Ball'];
+
+export function isPoolGameFormat(value: unknown): value is PoolGameFormat {
+  return typeof value === 'string' && POOL_GAME_FORMATS.some((format) => format === value);
+}
+
+export function getTournamentCityState(tournament: Pick<Tournament, 'city' | 'state'>): string {
+  return [tournament.city?.trim(), tournament.state?.trim()].filter(Boolean).join(', ');
+}
+
 export type TournamentSeedMode = 'ENTERED' | 'ALPHABETICAL' | 'RANDOM' | 'MANUAL';
 export type TournamentStatus = 'DRAFT' | 'READY' | 'ACTIVE' | 'COMPLETED';
 export type MatchState = 'PENDING' | 'READY' | 'IN_PROGRESS' | 'COMPLETE' | 'BYE';
@@ -73,12 +84,14 @@ export interface Tournament {
   id: string;
   name: string;
   format: TournamentFormat;
+  gameFormat?: PoolGameFormat;
   status: TournamentStatus;
   seedingMethod: TournamentSeedMode;
   tableCount: number;
   isTemplate: boolean;
   players: Player[];
   matches: Match[];
+  tableAssignments?: Record<string, string>;
   result?: TournamentResult | null;
   bracketGenerated: boolean;
   entryFee: number;
@@ -94,6 +107,8 @@ export interface Tournament {
   losersRaceToAfterShift: number;
   payouts: PayoutBreakdown[];
   location?: string;
+  city?: string;
+  state?: string;
   venueId?: string | null;
   venueName?: string;
   date?: string;
@@ -109,7 +124,7 @@ export type TournamentCreateConfig = Partial<Pick<Tournament,
   'entryFee' | 'greenFee' | 'addedMoney' | 'deductions' | 'payoutPositions' | 'payoutPercentages' |
   'isTemplate' | 'tableCount' | 'seedingMethod' | 'winnersRaceTo' | 'losersRaceTo' |
   'raceShiftStartRound' | 'winnersRaceToAfterShift' | 'losersRaceToAfterShift' |
-  'location' | 'venueId' | 'venueName' | 'date' | 'tocSeasonId' | 'tocEventDate'
+  'location' | 'city' | 'state' | 'gameFormat' | 'venueId' | 'venueName' | 'date' | 'tocSeasonId' | 'tocEventDate'
 >>;
 
 export function getTemplateAdditionalSettings(template: Tournament | undefined): TournamentCreateConfig {
@@ -129,6 +144,34 @@ export interface TournamentSync {
   dirty: boolean;
   deleted: boolean;
   conflict?: { revision: number; snapshot: Tournament | null; deleted: boolean };
+}
+
+export function assignTournamentTables(
+  matches: Match[],
+  tableCount: number,
+  previous: Record<string, string> = {}
+): Record<string, string> {
+  const eligible = matches.filter((match) =>
+    match.state !== 'COMPLETE' && match.state !== 'BYE' && match.entrants.length === 2 &&
+    (match.sourceDependencies ?? []).every((dependency) => (match.resolvedDependencies ?? []).includes(dependency))
+  ).sort((a, b) => a.round - b.round || a.slot - b.slot);
+  const active = eligible.filter((match) => match.state === 'READY' || match.state === 'IN_PROGRESS');
+  const ready = active.length ? active : eligible.filter((match) => match.state === 'PENDING');
+  const remaining = new Set(ready.map((match) => match.id));
+  const assignments: Record<string, string> = {};
+  const count = Math.max(1, Math.floor(tableCount || 1));
+  for (let table = 1; table <= count; table += 1) {
+    const id = previous[String(table)];
+    if (id && remaining.delete(id)) assignments[String(table)] = id;
+  }
+  for (let table = 1; table <= count; table += 1) {
+    if (assignments[String(table)]) continue;
+    const next = ready.find((match) => remaining.has(match.id));
+    if (!next) break;
+    assignments[String(table)] = next.id;
+    remaining.delete(next.id);
+  }
+  return assignments;
 }
 
 export function calculatePrizeContributionPerPlayer(entryFee: number, greenFee: number): number {
@@ -447,6 +490,10 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
     isTemplate: Boolean(tournament.isTemplate),
     players: rawPlayers.map((p, index) => normalizePlayer(p, index + 1)),
     matches: matchesWithSlots,
+    tableAssignments: tournament.tableAssignments && typeof tournament.tableAssignments === 'object'
+      ? Object.fromEntries(Object.entries(tournament.tableAssignments).filter(([table, id]) =>
+        /^[1-9]\d*$/.test(table) && typeof id === 'string'))
+      : undefined,
     result: tournament.result && typeof tournament.result === 'object'
       ? {
           winnerId: typeof tournament.result.winnerId === 'string' ? tournament.result.winnerId : null,
@@ -487,7 +534,10 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
       format === 'MODIFIED_ELIMINATION' ? defaultRaceSettings.losersRaceToAfterShift : 1
     ),
     payouts: Array.isArray(tournament.payouts) ? tournament.payouts : [],
+    gameFormat: isPoolGameFormat(tournament.gameFormat) ? tournament.gameFormat : undefined,
     location: typeof tournament.location === 'string' && tournament.location.trim().length > 0 ? tournament.location.trim() : undefined,
+    city: typeof tournament.city === 'string' && tournament.city.trim().length > 0 ? tournament.city.trim() : undefined,
+    state: typeof tournament.state === 'string' && tournament.state.trim().length > 0 ? tournament.state.trim() : undefined,
     venueId: typeof tournament.venueId === 'string' && tournament.venueId.trim().length > 0 ? tournament.venueId : null,
     venueName: typeof tournament.venueName === 'string' && tournament.venueName.trim().length > 0 ? tournament.venueName.trim() : undefined,
     date: typeof tournament.date === 'string' && tournament.date ? tournament.date : undefined,
@@ -649,7 +699,10 @@ export class TournamentDatabase {
       tocSeasonId: config.tocSeasonId ?? null,
       tocEventDate: config.tocEventDate,
       tocPlacements: [],
+      gameFormat: isPoolGameFormat(config.gameFormat) ? config.gameFormat : undefined,
       location: typeof config.location === 'string' && config.location.trim().length > 0 ? config.location.trim() : undefined,
+      city: typeof config.city === 'string' && config.city.trim().length > 0 ? config.city.trim() : undefined,
+      state: typeof config.state === 'string' && config.state.trim().length > 0 ? config.state.trim() : undefined,
       venueId: typeof config.venueId === 'string' && config.venueId.trim().length > 0 ? config.venueId : null,
       venueName: typeof config.venueName === 'string' && config.venueName.trim().length > 0 ? config.venueName.trim() : undefined,
       date: typeof config.date === 'string' && config.date ? config.date : new Date().toISOString(),
@@ -866,15 +919,16 @@ export class TournamentEngine {
     }
 
     const refreshedMatches = (tournament.format === 'DOUBLE_ELIMINATION' && tournament.matches.some((match) => match.stage)
-      ? this.scheduleDoubleEliminationMatches(tournament.matches, tournament.tableCount)
+      ? this.scheduleDoubleEliminationMatches(tournament.matches, tournament.tableCount, tournament.tableAssignments)
       : this.refreshFutureMatches(tournament.matches.map((match) => ({
       ...match,
       entrants: Array.isArray(match.entrants) ? [...match.entrants.filter(Boolean)] : []
-    })), tournament.tableCount));
+    })), tournament.tableCount, tournament.tableAssignments));
     const withPayouts = TournamentEngine.calculatePayouts(tournament);
     return db.update({
       ...tournament,
       matches: refreshedMatches,
+      tableAssignments: assignTournamentTables(refreshedMatches, tournament.tableCount, tournament.tableAssignments),
       payouts: withPayouts.payouts,
       status: 'ACTIVE'
     });
@@ -984,7 +1038,8 @@ export class TournamentEngine {
       return p;
     });
 
-    const nextMatches = this.refreshFutureMatches(updatedMatches, tournament.tableCount);
+    const previousAssignments = assignTournamentTables(tournament.matches, tournament.tableCount, tournament.tableAssignments);
+    const nextMatches = this.refreshFutureMatches(updatedMatches, tournament.tableCount, previousAssignments);
     let finalStatus = tournament.status === 'READY' ? 'ACTIVE' : tournament.status;
 
     const maxRound = Math.max(...nextMatches.map((m) => m.round));
@@ -1002,6 +1057,7 @@ export class TournamentEngine {
     const finalTournament = {
       ...tournament,
       matches: nextMatches,
+      tableAssignments: assignTournamentTables(nextMatches, tournament.tableCount, previousAssignments),
       players: updatedPlayers,
       status: finalStatus
     };
@@ -1090,13 +1146,15 @@ export class TournamentEngine {
     } else if (match.stage === 'RESET_FINAL') {
       status = 'COMPLETED';
     }
+    const previousAssignments = assignTournamentTables(tournament.matches, tournament.tableCount, tournament.tableAssignments);
     if (tournament.tableCount > 0) {
-      matches = this.scheduleDoubleEliminationMatches(matches, tournament.tableCount);
+      matches = this.scheduleDoubleEliminationMatches(matches, tournament.tableCount, previousAssignments);
     }
 
     const finalTournament: Tournament = {
       ...tournament,
       matches,
+      tableAssignments: assignTournamentTables(matches, tournament.tableCount, previousAssignments),
       players,
       status,
       result:
@@ -1308,17 +1366,24 @@ export class TournamentEngine {
     return matches;
   }
 
-  private static scheduleDoubleEliminationMatches(matches: Match[], tableCount: number): Match[] {
+  private static scheduleDoubleEliminationMatches(
+    matches: Match[], tableCount: number, assignments: Record<string, string> = {}
+  ): Match[] {
     const tableLimit = Math.max(1, Math.floor(tableCount));
     const openSlots = Math.max(0, tableLimit - matches.filter((match) => match.state === 'IN_PROGRESS').length);
-    let scheduled = 0;
+    const assigned = new Set(Object.values(assignments));
+    const candidates = matches.filter((match) => match.state !== 'COMPLETE' && match.state !== 'BYE' &&
+      match.state !== 'IN_PROGRESS' && match.entrants.length === 2)
+      .sort((a, b) => a.round - b.round || a.slot - b.slot);
+    const ready = new Set([
+      ...candidates.filter((match) => assigned.has(match.id)),
+      ...candidates.filter((match) => !assigned.has(match.id))
+    ].slice(0, openSlots).map((match) => match.id));
     return matches.map((match) => {
       if (match.state === 'COMPLETE' || match.state === 'BYE' || match.state === 'IN_PROGRESS' || match.entrants.length !== 2) {
         return match;
       }
-      const ready = scheduled < openSlots;
-      scheduled += 1;
-      return { ...match, state: ready ? 'READY' : 'PENDING' };
+      return { ...match, state: ready.has(match.id) ? 'READY' : 'PENDING' };
     });
   }
 
@@ -1378,7 +1443,7 @@ export class TournamentEngine {
     return null;
   }
 
-  private static refreshFutureMatches(matches: Match[], tableCount = 0): Match[] {
+  private static refreshFutureMatches(matches: Match[], tableCount = 0, assignments: Record<string, string> = {}): Match[] {
     const updated = matches.map((match) => ({
       ...match,
       entrants: Array.isArray(match.entrants) ? [...match.entrants.filter(Boolean)] : []
@@ -1443,7 +1508,12 @@ export class TournamentEngine {
       const openTableSlots = Math.max(0, tableLimit - inProgressMatches.length);
       const readyIds = new Set<string>();
 
-      for (const match of schedulableMatches) {
+      const assigned = new Set(Object.values(assignments));
+      const prioritizedMatches = [
+        ...schedulableMatches.filter((match) => assigned.has(match.id)),
+        ...schedulableMatches.filter((match) => !assigned.has(match.id))
+      ];
+      for (const match of prioritizedMatches) {
         if (inProgressIds.has(match.id)) continue;
         if (readyIds.size < openTableSlots) {
           readyIds.add(match.id);

@@ -16,6 +16,7 @@ import {
   refreshTdtvBroadcastDirectory,
   subscribeToTdtvBroadcastDirectoryRefresh
 } from './broadcastDirectory';
+import { getBroadcastPublications } from './broadcast';
 
 const row = (tournament: string, status: string, id: string, session: string) => ({
   broadcast_id: id,
@@ -56,6 +57,22 @@ describe('TDTV channel handoff', () => {
   beforeEach(() => {
     clearOwnedTdtvBroadcasts();
     mocks.rpc.mockReset();
+  });
+
+  it('makes city and state from public broadcast information available to visitors', async () => {
+    const listing = {
+      ...row('event', 'LIVE', 'event-id', 'event-session'),
+      venue_name: 'Pool Hall',
+      format: '9 Ball',
+      public_info: { location: 'Austin, Texas' }
+    };
+    mocks.rpc.mockResolvedValueOnce({ data: [listing], error: null });
+    await refreshTdtvBroadcastDirectory();
+    expect(getBroadcastPublications(true).find((entry) => entry.broadcastId === 'event-id')).toMatchObject({
+      venue: 'Pool Hall',
+      location: 'Austin, Texas',
+      format: '9 Ball'
+    });
   });
 
   it('keeps tournament history distinct and targets the requested broadcast session', async () => {
