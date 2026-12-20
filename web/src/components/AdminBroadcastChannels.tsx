@@ -99,6 +99,7 @@ export default function AdminBroadcastChannels({ broadcasts, loaded, error }: {
               </label>
             ))}
           </fieldset>
+          <p>Only scheduled or standby broadcasts can be reassigned. The destination must be unoccupied.</p>
           {notice && <p role="status">{notice}</p>}
           {editError && <div className="admin-alert admin-alert--error" role="alert">{editError}</div>}
           {filtered.length === 0 ? (
@@ -112,7 +113,7 @@ export default function AdminBroadcastChannels({ broadcasts, loaded, error }: {
                     {visible.map((entry) => (
                       <tr key={entry.broadcastId}>
                         <td>{editing?.entry.broadcastId === entry.broadcastId ? (
-                          <div>
+                          <div className="admin-channel-edit">
                             <label>Channel ID <input aria-label="New channel ID" maxLength={64} value={editing.channelId} onChange={(event) => setEditing({ ...editing, channelId: event.target.value })} /></label>
                             <label>Channel number <input aria-label="New channel number" inputMode="numeric" maxLength={12} value={editing.channelNumber} onChange={(event) => setEditing({ ...editing, channelNumber: event.target.value })} /></label>
                           </div>
@@ -123,10 +124,10 @@ export default function AdminBroadcastChannels({ broadcasts, loaded, error }: {
                         {visibleColumns.status && <td><span className={`admin-status admin-status--${entry.status === 'LIVE' ? 'success' : entry.status === 'INTERRUPTED' ? 'danger' : 'neutral'}`}>{entry.status.replace(/_/g, ' ')}</span></td>}
                         {visibleColumns.updated && <td>{Number.isNaN(Date.parse(entry.updatedAt)) ? 'Unavailable' : new Date(entry.updatedAt).toLocaleString()}</td>}
                         <td>{editing?.entry.broadcastId === entry.broadcastId ? (
-                          <><button type="button" disabled={saving} onClick={() => void saveAssignment()}>{saving ? 'Saving…' : 'Save'}</button>{' '}
-                            <button type="button" disabled={saving} onClick={() => { setEditing(null); setEditError(''); }}>Cancel</button></>
+                          <><button className="admin-button admin-button--primary" type="button" disabled={saving} onClick={() => void saveAssignment()}>{saving ? 'Saving…' : 'Save'}</button>{' '}
+                            <button className="admin-button admin-button--secondary" type="button" disabled={saving} onClick={() => { setEditing(null); setEditError(''); }}>Cancel</button></>
                         ) : (
-                          <button type="button" disabled={saving || (entry.status !== 'SCHEDULED' && entry.status !== 'STANDBY')}
+                          <button className="admin-button admin-button--secondary" type="button" disabled={saving || (entry.status !== 'SCHEDULED' && entry.status !== 'STANDBY')}
                             title={entry.status !== 'SCHEDULED' && entry.status !== 'STANDBY' ? 'Only scheduled or standby broadcasts can be reassigned.' : undefined}
                             onClick={() => { setNotice(''); setEditError(''); setEditing({ entry, channelId: entry.channelId, channelNumber: entry.channelNumber }); }}>
                             Assign channel

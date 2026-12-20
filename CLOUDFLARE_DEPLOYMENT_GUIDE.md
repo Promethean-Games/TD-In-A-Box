@@ -92,6 +92,10 @@ intended Supabase project:
   configuration. It requires exactly one matching Auth account with
   `email_confirmed_at` set and fails explicitly otherwise. The trusted-admin
   RLS check also requires confirmed email ownership.
+- `20261219180000_admin_broadcast_assignment.sql` — enables trusted-admin
+  channel assignment for scheduled or standby TDTV broadcasts. Deploy the
+  updated admin and director portals together after applying this migration;
+  the director portal must honor administrator-assigned channels.
 
 The migration updates trusted Supabase `app_metadata` and the matching profile;
 it never grants privileges through editable user metadata. The RLS helper

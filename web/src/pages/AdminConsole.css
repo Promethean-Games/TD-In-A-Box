@@ -958,6 +958,19 @@ button.admin-stat:hover {
   margin-bottom: 16px;
 }
 
+.admin-channel-edit,
+.admin-channel-edit label {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-channel-edit input {
+  min-width: 180px;
+  padding: 8px;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+}
+
 .admin-search {
   min-width: min(100%, 340px);
   min-height: 42px;

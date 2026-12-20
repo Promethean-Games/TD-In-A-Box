@@ -8,6 +8,7 @@ vi.mock('@/lib/supabase', () => ({
 
 import {
   clearOwnedTdtvBroadcasts,
+  assignAdminBroadcastChannel,
   endTdtvBroadcast,
   getOwnedTdtvBroadcastByTournamentId,
   goLiveTdtvBroadcast,
@@ -96,5 +97,32 @@ describe('TDTV channel handoff', () => {
     expect(getOwnedTdtvBroadcastByTournamentId('old')?.status).toBe('ENDED');
     expect(getOwnedTdtvBroadcastByTournamentId('new')?.broadcastId).toBe('new-id');
     expect(mocks.rpc).toHaveBeenLastCalledWith('go_live_tdtv_broadcast', expect.any(Object));
+  });
+
+  it('refreshes an owner’s assignment when the public directory changes', async () => {
+    const original = row('owned', 'STANDBY', 'broadcast-id', 'session');
+    mocks.rpc.mockResolvedValueOnce({ data: [original], error: null });
+    await refreshOwnedTdtvBroadcasts();
+    const moved = { ...original, channel_id: 'channel-2', channel_number: '02', updated_at: '2026-12-19T13:00:00Z' };
+    mocks.rpc.mockResolvedValueOnce({ data: [moved], error: null });
+    mocks.rpc.mockResolvedValueOnce({ data: [{ ...moved, admin_assigned_channel: true }], error: null });
+    await refreshTdtvBroadcastDirectory();
+    expect(getOwnedTdtvBroadcastByTournamentId('owned')).toMatchObject({
+      channelId: 'channel-2', channelNumber: '02', adminAssignedChannel: true
+    });
+  });
+
+  it('uses the trusted assignment RPC and surfaces failures', async () => {
+    mocks.rpc.mockResolvedValueOnce({ error: { message: 'channel occupied' } });
+    await expect(assignAdminBroadcastChannel('broadcast-id', 'channel-2', '02', 'timestamp'))
+      .rejects.toThrow('channel occupied');
+    expect(mocks.rpc).toHaveBeenLastCalledWith('admin_assign_tdtv_broadcast', {
+      p_broadcast_id: 'broadcast-id', p_channel_id: 'channel-2',
+      p_channel_number: '02', p_expected_updated_at: 'timestamp'
+    });
+    mocks.rpc.mockResolvedValueOnce({ error: null });
+    mocks.rpc.mockResolvedValueOnce({ error: { message: 'offline' } });
+    await expect(assignAdminBroadcastChannel('broadcast-id', 'channel-2', '02', 'timestamp'))
+      .rejects.toThrow('assignment was saved, but the directory could not be refreshed');
   });
 });

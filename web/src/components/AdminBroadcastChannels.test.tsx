@@ -29,6 +29,18 @@ describe('admin broadcast channels', () => {
     expect(markup).toContain('Test Venue');
     expect(markup).toContain('LIVE');
     expect(markup).toContain('separate from shared channel records');
+    expect(markup).toContain('Broadcast channel table columns');
+    for (const label of ['Channel ID', 'Tournament title', 'Venue', 'Broadcast status', 'Last updated']) {
+      expect(markup).toContain(label);
+    }
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Assign channel<\/button>/);
+  });
+
+  it('allows assigning a scheduled or standby broadcast', () => {
+    for (const status of ['SCHEDULED', 'STANDBY'] as const) {
+      const markup = renderToStaticMarkup(<AdminBroadcastChannels broadcasts={[{ ...broadcast, status }]} loaded error="" />);
+      expect(markup).toMatch(/<button(?![^>]*disabled)[^>]*>Assign channel<\/button>/);
+    }
   });
 
   it('filters by channel, tournament, venue and broadcast status', () => {

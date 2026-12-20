@@ -497,10 +497,12 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     const moved = (await db.query(`select * from public.get_my_tdtv_broadcasts()
       where tournament_id = 'admin-assignment'`)).rows[0];
     assert.equal(moved.admin_assigned_channel, true);
-    await assert.rejects(db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
-      tournament_id: 'admin-assignment', channel_id: 'channel-source', channel_number: '02',
-      title: 'Assignment test', scheduled_start_at: new Date().toISOString(), expected_updated_at: moved.updated_at
-    })]), /administrator|changed elsewhere/);
+    await assert.rejects(db.query(`select public.publish_tdtv_broadcast(
+      jsonb_build_object('tournament_id', 'admin-assignment', 'channel_id', 'channel-source',
+        'channel_number', '02', 'title', 'Assignment test', 'scheduled_start_at', now(),
+        'expected_updated_at', updated_at))
+      from public.get_my_tdtv_broadcasts() where broadcast_id = $1`, [assignment.broadcast_id]),
+    /assigned by the platform administrator/);
     const movedLive = (await db.query('select * from public.go_live_tdtv_broadcast($1::jsonb)', [JSON.stringify({
       tournament_id: 'admin-assignment', channel_id: 'channel-target', channel_number: '03',
       title: 'Assignment test', scheduled_start_at: new Date().toISOString()
