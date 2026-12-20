@@ -515,13 +515,28 @@ export default function Tournament() {
   const canUseQrCamera = isPayingMember;
   const canUseUsbCamera = isPayingMember;
   const canUseNetworkCamera = canAccessEntitlement(currentUser, 'broadcast.tdtv');
-  const selectedBroadcastChannel =
-    allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
-    allowedBroadcastChannels[0] ??
-    null;
   const currentTdtvPublication = currentTournament?.id
     ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
     : null;
+  const adminAssignedChannel = currentTdtvPublication?.adminAssignedChannel &&
+    currentTdtvPublication.status !== 'ENDED' && currentTdtvPublication.status !== 'CANCELLED'
+    ? currentTdtvPublication : null;
+  const selectedBroadcastChannel = useMemo(() => {
+    if (adminAssignedChannel) {
+      return {
+        id: adminAssignedChannel.channelId,
+        number: Number(adminAssignedChannel.channelNumber),
+        type: 'TD' as const,
+        status: 'ACTIVE' as const,
+        entityType: 'TD' as const,
+        entityId: currentUser.id,
+        entityName: 'Assigned by TDTV',
+        createdAt: adminAssignedChannel.updatedAt
+      };
+    }
+    return allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
+      allowedBroadcastChannels[0] ?? null;
+  }, [adminAssignedChannel, allowedBroadcastChannels, broadcastConfig.channelId, currentUser.id]);
   const canUsePlayerIdentity = canAccessEntitlement(currentUser, 'players.universal_id');
   const maxCameraFeeds = getTierLimit(accessTier, 'cameraFeeds');
   const canUseInstantReplay = canAccessEntitlement(currentUser, 'broadcast.instant_replay');
@@ -1184,7 +1199,9 @@ export default function Tournament() {
         ? `Round ${activeMatch.round} • Match ${activeMatch.slot + 1}`
         : tableLabel;
     const streamUrl = selectedCameraSource?.streamUrl?.trim() || undefined;
-    const channelNumber = padChannelNumberForDisplay(selectedChannel.number);
+    const channelNumber = adminAssignedChannel?.channelId === selectedChannel.id
+      ? adminAssignedChannel.channelNumber
+      : padChannelNumberForDisplay(selectedChannel.number);
     const publicationPlayers = getBroadcastMatchPlayers(activeMatch, players);
     return {
       channelId: selectedChannel.id,
@@ -1210,6 +1227,7 @@ export default function Tournament() {
     };
   }, [
     accessTier,
+    adminAssignedChannel,
     activeCameraTable,
     actionableMatches,
     allowedBroadcastChannels,
@@ -1502,7 +1520,7 @@ export default function Tournament() {
 
   const hasEligibleBroadcastChannel = Boolean(
     selectedBroadcastChannel &&
-      allowedBroadcastChannels.some((channel) => channel.id === selectedBroadcastChannel.id)
+      (adminAssignedChannel || allowedBroadcastChannels.some((channel) => channel.id === selectedBroadcastChannel.id))
   );
   const hasLivePreviewTrack = Boolean(activePreviewStream?.getVideoTracks().some((track) => track.readyState === 'live'));
   const hasConnectedCameraFeed =
@@ -4561,7 +4579,11 @@ export default function Tournament() {
                             ))}
                           </ul>
                         </div>
-                        {allowedBroadcastChannels.length === 0 ? (
+                        {adminAssignedChannel && selectedBroadcastChannel ? (
+                          <p className="broadcast-copy">
+                            This tournament is assigned to channel {adminAssignedChannel.channelNumber} by the platform administrator.
+                          </p>
+                        ) : allowedBroadcastChannels.length === 0 ? (
                           <p className="broadcast-copy">
                             No eligible channels are assigned to this account yet.
                           </p>

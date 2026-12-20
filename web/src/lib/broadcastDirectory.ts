@@ -25,6 +25,7 @@ export interface TdtvBroadcastDirectoryEntry {
   publicInfo: Record<string, string>;
   updatedAt: string;
   heartbeatAt: string | null;
+  adminAssignedChannel?: boolean;
 }
 
 export interface TdtvBroadcastPublishInput {
@@ -68,6 +69,7 @@ interface DatabaseBroadcastRow {
   public_info?: Record<string, unknown> | null;
   updated_at: string;
   heartbeat_at?: string | null;
+  admin_assigned_channel?: boolean;
 }
 
 function mapBroadcastRow(row: DatabaseBroadcastRow): TdtvBroadcastDirectoryEntry {
@@ -89,7 +91,8 @@ function mapBroadcastRow(row: DatabaseBroadcastRow): TdtvBroadcastDirectoryEntry
     status: row.status,
     publicInfo,
     updatedAt: row.updated_at,
-    heartbeatAt: row.heartbeat_at ?? null
+    heartbeatAt: row.heartbeat_at ?? null,
+    adminAssignedChannel: row.admin_assigned_channel === true
   };
 }
 
@@ -140,9 +143,37 @@ export async function refreshTdtvBroadcastDirectory(): Promise<void> {
   const { data, error } = await supabase.rpc('get_tdtv_broadcast_directory');
   if (error) throw new Error(`Unable to load the TDTV broadcast directory: ${error.message}`);
   const rows = Array.isArray(data) ? data as DatabaseBroadcastRow[] : [];
-  replaceDirectory(rows.map(mapBroadcastRow));
+  const entries = rows.map(mapBroadcastRow);
+  const ownedChanged = Array.from(ownedDirectory.values()).some((owned) => {
+    const updated = entries.find((entry) => entry.broadcastId === owned.broadcastId);
+    return updated && (updated.channelId !== owned.channelId || updated.channelNumber !== owned.channelNumber ||
+      updated.updatedAt !== owned.updatedAt);
+  });
+  if (ownedChanged) await refreshOwnedTdtvBroadcasts();
+  replaceDirectory(entries);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(DIRECTORY_REFRESHED_EVENT));
+  }
+}
+
+export async function assignAdminBroadcastChannel(
+  broadcastId: string,
+  channelId: string,
+  channelNumber: string,
+  expectedUpdatedAt: string
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase is required to assign a broadcast channel.');
+  const { error } = await supabase.rpc('admin_assign_tdtv_broadcast', {
+    p_broadcast_id: broadcastId,
+    p_channel_id: channelId,
+    p_channel_number: channelNumber,
+    p_expected_updated_at: expectedUpdatedAt
+  });
+  if (error) throw new Error(error.message);
+  try {
+    await refreshTdtvBroadcastDirectory();
+  } catch (refreshError) {
+    throw new Error(`The assignment was saved, but the directory could not be refreshed: ${refreshError instanceof Error ? refreshError.message : 'Unknown error'}`);
   }
 }
 

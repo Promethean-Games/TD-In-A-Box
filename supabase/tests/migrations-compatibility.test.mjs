@@ -473,6 +473,42 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     assert.equal(afterScheduled.status, 'LIVE');
     assert.equal((await db.query(`select status from public.get_my_tdtv_broadcasts()
       where tournament_id = 'broadcast-scheduled'`)).rows[0].status, 'ENDED');
+    await db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
+      tournament_id: 'admin-assignment', channel_id: 'channel-source', channel_number: '02',
+      title: 'Assignment test', scheduled_start_at: new Date().toISOString()
+    })]);
+    const assignment = (await db.query(`select * from public.get_my_tdtv_broadcasts()
+      where tournament_id = 'admin-assignment'`)).rows[0];
+    const assign = (id, number, timestamp = `(select updated_at from public.get_tdtv_broadcast_directory() where broadcast_id = '${assignment.broadcast_id}')`) =>
+      db.query(`select public.admin_assign_tdtv_broadcast($1, $2, $3, ${timestamp})`, [assignment.broadcast_id, id, number]);
+    await assert.rejects(assign('channel-target', '03'), /administrator required/);
+    await db.exec(`select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
+    await assert.rejects(assign('channel-fixture', '01'), /already has an active broadcast/);
+    await assert.rejects(assign('other-channel', '1'), /channel number is already in use/);
+    await assert.rejects(assign('channel-target', '03', "'2000-01-01'::timestamptz"), /changed elsewhere/);
+    await assert.rejects(assign('channel-00-loop', '03'), /valid broadcast channel/);
+    await assign('channel-target', '03');
+    const directoryEntry = (await db.query(`select channel_id, channel_number from public.get_tdtv_broadcast_directory()
+      where broadcast_id = $1`, [assignment.broadcast_id])).rows[0];
+    assert.deepEqual(directoryEntry, { channel_id: 'channel-target', channel_number: '03' });
+    assert.equal((await db.query(`select count(*)::int as count from public.platform_admin_audit_events
+      where action = 'broadcast_channel_assigned' and entity_id = $1`, [assignment.broadcast_id])).rows[0].count, 1);
+    await db.exec(`select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);`);
+    const moved = (await db.query(`select * from public.get_my_tdtv_broadcasts()
+      where tournament_id = 'admin-assignment'`)).rows[0];
+    assert.equal(moved.admin_assigned_channel, true);
+    await assert.rejects(db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
+      tournament_id: 'admin-assignment', channel_id: 'channel-source', channel_number: '02',
+      title: 'Assignment test', scheduled_start_at: new Date().toISOString(), expected_updated_at: moved.updated_at
+    })]), /administrator|changed elsewhere/);
+    const movedLive = (await db.query('select * from public.go_live_tdtv_broadcast($1::jsonb)', [JSON.stringify({
+      tournament_id: 'admin-assignment', channel_id: 'channel-target', channel_number: '03',
+      title: 'Assignment test', scheduled_start_at: new Date().toISOString()
+    })])).rows[0];
+    assert.equal(movedLive.channel_id, 'channel-target');
+    assert.equal(movedLive.status, 'LIVE');
+    await db.exec(`select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
+    await assert.rejects(assign('channel-another', '04'), /director must stop the live broadcast/);
   } finally {
     await db.close();
   }
