@@ -339,6 +339,9 @@ export default function Tournament() {
   const replayCaptureLockRef = useRef(false);
   const replayVideoRef = useRef<HTMLVideoElement | null>(null);
   const replayOutputStreamRef = useRef<MediaStream | null>(null);
+  const replayAiringRef = useRef(false);
+  const replayLiveStreamRef = useRef(activePreviewStream);
+  replayLiveStreamRef.current = activePreviewStream;
   const replayPresentationRef = useRef<ReplayPresentationState>({ mode: 'LIVE', speed: 1, metadata: null });
   const lastSentReplayPresentationRef = useRef('');
   const pendingIncomingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
@@ -733,6 +736,8 @@ export default function Tournament() {
   }, []);
 
   const handleReturnToLive = useCallback(() => {
+    if (!replayAiringRef.current) return;
+    replayAiringRef.current = false;
     replayVideoRef.current?.pause();
     const outgoing = replayOutputStreamRef.current;
     replayOutputStreamRef.current = null;
@@ -756,30 +761,38 @@ export default function Tournament() {
       captureStream?: () => MediaStream;
       mozCaptureStream?: () => MediaStream;
     }) | null;
-    if (!video || !replayClip || !replayVideoReady) return;
+    if (!video || !replayClip || !replayVideoReady || replayAiringRef.current) return;
     const captureStream = video.captureStream ?? video.mozCaptureStream;
     if (!captureStream) {
       setReplayBufferError('Replay broadcasting is unavailable in this browser.');
       return;
     }
+    let output: MediaStream | null = null;
+    let started = false;
     try {
       video.pause();
       video.playbackRate = replaySpeed;
       video.currentTime = replayStartMs / 1000;
-      const output = captureStream.call(video);
+      output = captureStream.call(video);
       if (!output.getVideoTracks().some((track) => track.readyState === 'live')) {
         throw new Error('The browser did not provide a playable replay video track.');
       }
       replayOutputStreamRef.current?.getTracks().forEach((track) => track.stop());
       replayOutputStreamRef.current = output;
+      replayAiringRef.current = true;
+      started = true;
       setReplayOutputStream(output);
       setIsReplayAiring(true);
-      setReplayPreviewPlaying(true);
       const metadata = getReplayMetadataAt(replayClip, replayStartMs);
       publishReplayPresentation({ mode: 'REPLAY', speed: replaySpeed, metadata });
+      const relay = liveRelayRef.current;
+      if (!relay) throw new Error('The live broadcast relay is not connected. Reconnect before airing replay.');
       await video.play();
-      if (liveRelayRef.current) await liveRelayRef.current.updateStream(output);
+      if (!replayAiringRef.current || replayOutputStreamRef.current !== output) return;
+      await relay.updateStream(output);
     } catch (error) {
+      if (started && replayOutputStreamRef.current !== output) return;
+      if (!started) output?.getTracks().forEach((track) => track.stop());
       handleReturnToLive();
       setReplayBufferError(error instanceof Error ? error.message : 'Unable to air the selected replay.');
     }
@@ -805,7 +818,7 @@ export default function Tournament() {
     if (currentOffsetMs >= replayEndMs) {
       video.pause();
       setReplayPreviewPlaying(false);
-      if (isReplayAiring) handleReturnToLive();
+      if (replayAiringRef.current) handleReturnToLive();
       return;
     }
     if (isReplayAiring) {
@@ -933,8 +946,21 @@ export default function Tournament() {
   }, [currentUser?.email, currentUser?.id, refreshSavedHighlights]);
 
   useEffect(() => () => {
-    replayOutputStreamRef.current?.getTracks().forEach((track) => track.stop());
+    const outgoing = replayOutputStreamRef.current;
+    const relay = liveRelayRef.current;
+    const liveStream = replayLiveStreamRef.current;
     replayOutputStreamRef.current = null;
+    replayAiringRef.current = false;
+    if (!outgoing) return;
+    if (!relay || !liveStream) {
+      outgoing.getTracks().forEach((track) => track.stop());
+      console.warn('Unable to restore the live feed after leaving the replay: the relay or camera is unavailable.');
+      return;
+    }
+    void relay.updatePresentation({ mode: 'LIVE', speed: 1, metadata: null })
+      .then(() => relay.updateStream(liveStream))
+      .catch((error: unknown) => console.error('Unable to restore the live feed after leaving the replay.', error))
+      .finally(() => outgoing.getTracks().forEach((track) => track.stop()));
   }, []);
   const connectedFeedCount = mappedConnectedCameraIds.length;
   const usbAndCaptureSources = useMemo(
@@ -3793,8 +3819,8 @@ export default function Tournament() {
             </div>
           )}
 
-          {workflowTab === 'BROADCAST' && (
-            <div className="broadcast-tab">
+          {(workflowTab === 'BROADCAST' || isReplayAiring) && (
+            <div className="broadcast-tab" hidden={workflowTab !== 'BROADCAST'}>
               {!isPayingMember ? (
                 <div className="broadcast-upgrade-card broadcast-upgrade-card--basic">
                   <div className="broadcast-upgrade-hero">
@@ -4262,6 +4288,7 @@ export default function Tournament() {
                               !replayCaptureSupported ||
                               replayAvailableMs <= 0 ||
                               replayCapturePending ||
+                              isReplayAiring ||
                               broadcastConfig.streamStatus !== 'LIVE'
                             }
                           >
@@ -4281,7 +4308,7 @@ export default function Tournament() {
                               <video
                                 ref={replayVideoRef}
                                 src={replayClipUrl || undefined}
-                                controls
+                                controls={!isReplayAiring}
                                 playsInline
                                 onLoadedMetadata={(event) => {
                                   const video = event.currentTarget;
@@ -4294,7 +4321,13 @@ export default function Tournament() {
                                 onPause={() => setReplayPreviewPlaying(false)}
                                 onEnded={() => {
                                   setReplayPreviewPlaying(false);
-                                  if (isReplayAiring) handleReturnToLive();
+                                  if (replayAiringRef.current) handleReturnToLive();
+                                }}
+                                onError={() => {
+                                  if (replayAiringRef.current) {
+                                    handleReturnToLive();
+                                    setReplayBufferError('Replay playback failed. Returning to the live camera feed.');
+                                  }
                                 }}
                                 aria-label="Captured instant replay preview"
                               />
@@ -4319,7 +4352,7 @@ export default function Tournament() {
                                   type="button"
                                   key={seconds}
                                   className="secondary-action"
-                                  disabled={!replayClip}
+                                  disabled={!replayClip || isReplayAiring}
                                   onClick={() => {
                                     const nextEnd = replayClip.durationMs;
                                     setReplayEndMs(nextEnd);
@@ -4339,6 +4372,7 @@ export default function Tournament() {
                                 max={Math.max(0, replayEndMs - 1_000)}
                                 step={100}
                                 value={replayStartMs}
+                                disabled={isReplayAiring}
                                 onChange={(event) => {
                                   const start = Number(event.target.value);
                                   setReplayStartMs(start);
@@ -4354,6 +4388,7 @@ export default function Tournament() {
                                 max={replayClip.durationMs}
                                 step={100}
                                 value={replayEndMs}
+                                disabled={isReplayAiring}
                                 onChange={(event) => setReplayEndMs(Number(event.target.value))}
                               />
                             </label>
@@ -4367,7 +4402,7 @@ export default function Tournament() {
                                   if (video.paused) void video.play().catch((error) => setReplayBufferError(error.message));
                                   else video.pause();
                                 }}
-                                disabled={!replayVideoReady}
+                                disabled={!replayVideoReady || isReplayAiring}
                               >
                                 {replayPreviewPlaying ? <Pause size={15} /> : <Play size={15} />}
                                 {replayPreviewPlaying ? 'Pause' : 'Play'}
@@ -4381,7 +4416,7 @@ export default function Tournament() {
                                   video.currentTime = replayStartMs / 1000;
                                   void video.play().catch((error) => setReplayBufferError(error.message));
                                 }}
-                                disabled={!replayVideoReady}
+                                disabled={!replayVideoReady || isReplayAiring}
                               >
                                 <RotateCcw size={15} /> Restart
                               </button>
@@ -4389,6 +4424,7 @@ export default function Tournament() {
                                 type="button"
                                 className="secondary-action"
                                 onClick={() => setReplaySpeed((speed) => speed === 1 ? 0.5 : 1)}
+                                disabled={isReplayAiring}
                               >
                                 {replaySpeed === 1 ? '0.5× Slow motion' : 'Normal speed'}
                               </button>
@@ -4398,6 +4434,8 @@ export default function Tournament() {
                                 onClick={() => void handleAirReplay()}
                                 disabled={
                                   !replayVideoReady ||
+                                  isReplayAiring ||
+                                  replayCapturePending ||
                                   !canUseInstantReplay ||
                                   broadcastConfig.streamStatus !== 'LIVE' ||
                                   !selectedBroadcastChannel
@@ -4449,7 +4487,7 @@ export default function Tournament() {
                                       </span>
                                     </div>
                                     <div className="replay-editor-actions">
-                                      <button type="button" className="secondary-action" onClick={() => handleOpenSavedHighlight(highlight)}>Preview</button>
+                                      <button type="button" className="secondary-action" disabled={isReplayAiring} onClick={() => handleOpenSavedHighlight(highlight)}>Preview</button>
                                       <button type="button" className="secondary-action" onClick={() => void handleRenameSavedHighlight(highlight)}>Rename</button>
                                       <button type="button" className="secondary-action" onClick={() => handleExportSavedHighlight(highlight)}>Export</button>
                                       <button type="button" className="secondary-action" onClick={() => void handleDeleteSavedHighlight(highlight)}>Delete</button>

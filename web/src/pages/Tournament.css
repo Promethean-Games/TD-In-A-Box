@@ -387,6 +387,10 @@
   gap: 14px;
 }
 
+.broadcast-tab[hidden] {
+  display: none;
+}
+
 .add-player-form {
   display: flex;
   gap: 12px;

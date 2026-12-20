@@ -165,10 +165,14 @@ describe('broadcast moderation authorization', () => {
     expect(replaceTrack).toHaveBeenCalledWith(replayTrack);
     await relay.updatePresentation({ mode: 'LIVE', speed: 1, metadata: null });
     const returning = relay.updateStream(live);
-    await vi.advanceTimersByTimeAsync(220);
-    await returning;
+    const duplicateReturn = relay.updateStream(live);
+    await vi.advanceTimersByTimeAsync(219);
+    expect(replaceTrack).toHaveBeenLastCalledWith(replayTrack);
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all([returning, duplicateReturn]);
     expect(channel.send.mock.calls.filter(([message]) => message.payload.type === 'host-replay-transition')).toHaveLength(2);
     expect(replaceTrack).toHaveBeenLastCalledWith(liveTrack);
+    expect(replaceTrack).toHaveBeenCalledTimes(2);
     await relay.stop();
   });
 });
