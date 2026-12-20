@@ -59,9 +59,6 @@ export default function Dashboard() {
           <Link className="sidebar-link" to="/tournaments">
             <span className="icon">🏆</span> Tournaments
           </Link>
-          <Link className="sidebar-link" to="/tournaments">
-            <span className="icon">🧭</span> Manage Events
-          </Link>
           <Link className="sidebar-link" to="/toc">
             <span className="icon">📚</span> Tournament of Champions
           </Link>
