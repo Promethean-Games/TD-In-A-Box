@@ -102,6 +102,13 @@ assets, limited to PNG or WebP images of at most 1 MB and 2048 × 2048 pixels.
 Removing a logo from a placement does not delete its public file because other
 tournaments may still use it. Viewer updates can take up to 15 seconds.
 
+The TDTV viewer bracket requires migrations through
+`20261220070000_tdtv_public_bracket.sql` and an updated TDTV build. It shows
+only bracket information from the published tournament's shared director
+snapshot; tournaments without a synced snapshot show as unavailable. While the
+accordion is open, it refreshes every 10 seconds after the director's changes
+have synchronized. It does not expose the full tournament snapshot.
+
 The bootstrap does not alter `application_reports`, existing Auth credentials,
 or other user accounts' Auth metadata.
 

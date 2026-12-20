@@ -1,0 +1,82 @@
+.tdtv-bracket {
+  min-width: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.tdtv-bracket summary {
+  padding: 16px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tdtv-bracket summary:focus-visible {
+  outline: 2px solid #ff4d5d;
+  outline-offset: -3px;
+}
+
+.tdtv-bracket__content {
+  min-width: 0;
+  padding: 0 16px 16px;
+}
+
+.tdtv-bracket__message,
+.tdtv-bracket__error {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.tdtv-bracket__error {
+  color: #ff9ca6;
+  margin-bottom: 10px;
+}
+
+.tdtv-bracket__board {
+  display: flex;
+  gap: 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.tdtv-bracket__round {
+  flex: 0 0 210px;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.tdtv-bracket__round h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.tdtv-bracket__match {
+  display: grid;
+  gap: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 10px;
+  background: #101721;
+}
+
+.tdtv-bracket__match-label,
+.tdtv-bracket__score {
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 0.75rem;
+}
+
+.tdtv-bracket__entrant {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+}
+
+.tdtv-bracket__entrant.is-winner {
+  color: #7dffc2;
+  font-weight: 700;
+}

@@ -16,6 +16,7 @@ import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
 import TdBroadcastLogos from '@/components/TdBroadcastLogos';
 import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
 import TdtvChat from '@/components/TdtvChat';
+import TdtvBracket from '@/components/TdtvBracket';
 import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import { useTournamentStore } from '@/store/tournamentStore';
@@ -585,6 +586,10 @@ export default function TdtvViewer() {
             key={activePublication?.tournamentId ?? 'inactive'}
             tournamentId={activePublication?.tournamentId ?? null}
             isLive={isChatLive}
+          />
+          <TdtvBracket
+            key={activePublication?.broadcastId ?? 'inactive'}
+            broadcastId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
           />
           <section className="viewer-info">
             <div>
