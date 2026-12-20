@@ -106,6 +106,7 @@ import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
 import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
 import { getBroadcastMatchPlayers, getBroadcastTableMatch } from '@/lib/broadcastMatch';
+import { getNumberedRosterName, hasRosterName } from '@/lib/rosterNames';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
 import {
   createRemotePhoneCameraSession,
@@ -242,6 +243,7 @@ export default function Tournament() {
   }), []);
 
   const [newPlayerName, setNewPlayerName] = useState('');
+  const [duplicatePlayerName, setDuplicatePlayerName] = useState(false);
   const [seedingMode, setSeedingMode] = useState<TournamentSeedMode>('ENTERED');
   const [manualOrder, setManualOrder] = useState<string[]>([]);
   const [manualSeedDraftOrder, setManualSeedDraftOrder] = useState<string[]>([]);
@@ -1725,8 +1727,22 @@ export default function Tournament() {
     e.preventDefault();
     const trimmed = newPlayerName.trim();
     if (!trimmed) return;
-    addPlayer(currentTournament.id, trimmed);
-    setNewPlayerName('');
+    if (hasRosterName(players.map((player) => player.displayName), trimmed)) {
+      setDuplicatePlayerName(true);
+      return;
+    }
+    if (addPlayer(currentTournament.id, trimmed)) {
+      setNewPlayerName('');
+      setDuplicatePlayerName(false);
+    }
+  };
+
+  const handleAddNumberedPlayer = () => {
+    const name = getNumberedRosterName(players.map((player) => player.displayName), newPlayerName);
+    if (addPlayer(currentTournament.id, name)) {
+      setNewPlayerName('');
+      setDuplicatePlayerName(false);
+    }
   };
 
   const handleCreateBracket = () => {
@@ -3517,13 +3533,23 @@ export default function Tournament() {
                   className="player-input"
                   placeholder="Player name"
                   value={newPlayerName}
-                  onChange={(e) => setNewPlayerName(e.target.value)}
+                  onChange={(e) => { setNewPlayerName(e.target.value); setDuplicatePlayerName(false); }}
+                  aria-describedby={duplicatePlayerName ? 'duplicate-player-name' : undefined}
                   disabled={currentTournament.bracketGenerated || isTournamentReadOnly}
                 />
                 <button type="submit" className="primary-action" disabled={currentTournament.bracketGenerated || isTournamentReadOnly}>
                   Add Player
                 </button>
               </form>
+
+              {duplicatePlayerName && !currentTournament.bracketGenerated && !isTournamentReadOnly && (
+                <div className="duplicate-player-notice" id="duplicate-player-name" role="alert">
+                  <p>A player named <strong>{newPlayerName.trim()}</strong> is already on the roster. Add a last name to distinguish them, or use a number.</p>
+                  <button type="button" className="secondary-action" onClick={handleAddNumberedPlayer}>
+                    Add as {getNumberedRosterName(players.map((player) => player.displayName), newPlayerName)}
+                  </button>
+                </div>
+              )}
 
               <div className="player-list">
                 {rosterDisplayIds.map((playerId) => {

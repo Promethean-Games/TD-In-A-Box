@@ -20,14 +20,14 @@ describe('instant replay stinger', () => {
     expect(state.active).toBe(false);
   });
 
-  it('uses the supplied image and holds it for half a second between the sweeps', () => {
+  it('uses the supplied image and holds it for three seconds between the sweeps', () => {
     const markup = renderToStaticMarkup(<ReplayStinger state={initialStingerState} onFinish={vi.fn()} />);
     expect(markup).toContain('images/instant-replay-stinger.png');
     const css = readFileSync(new URL('./ReplayStinger.css', import.meta.url), 'utf8');
-    expect(css).toContain('replay-stinger-sweep 940ms');
+    expect(css).toContain('replay-stinger-sweep 3440ms');
     const matches = css.match(/([\d.]+)%,\s*([\d.]+)%\s*\{\s*transform:\s*translateX\(0\)/);
     expect(matches).not.toBeNull();
-    expect((Number(matches?.[2]) - Number(matches?.[1])) * 940 / 100).toBeCloseTo(500, 1);
+    expect((Number(matches?.[2]) - Number(matches?.[1])) * 3440 / 100).toBeCloseTo(3000, 1);
     expect(css).toContain('translateX(100%)');
     expect(css).toContain('translateX(-100%)');
   });

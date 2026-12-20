@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { calculatePayoutGroups, doubleEliminationPlacementGroups, singleEliminationPlacementGroups, type PayoutResult } from './payout';
 import { canAccessDirectorPortal, getCurrentUser } from './auth';
 import { isSupabaseConfigured } from './supabase';
+import { hasRosterName } from './rosterNames';
 
 export type TournamentFormat = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION' | 'CHIP_TOURNAMENT' | 'MODIFIED_ELIMINATION';
 export type TournamentSeedMode = 'ENTERED' | 'ALPHABETICAL' | 'RANDOM' | 'MANUAL';
@@ -751,10 +752,15 @@ export class TournamentEngine {
     if (tournament.bracketGenerated) {
       throw new Error('Cannot add players after bracket is generated');
     }
+    const name = playerName.trim();
+    if (!name) throw new Error('Enter a player name.');
+    if (hasRosterName(tournament.players.map((player) => player.displayName), name)) {
+      throw new Error('A player with this name is already on the roster. Add a last name or use a number.');
+    }
 
     const player: Player = {
       id: uuidv4(),
-      displayName: playerName,
+      displayName: name,
       entryOrder: tournament.players.length + 1,
       seed: tournament.players.length + 1,
       status: 'REGISTERED',

@@ -24,12 +24,12 @@
 
 .replay-stinger__sweep--active {
   visibility: visible;
-  animation: replay-stinger-sweep 940ms linear both;
+  animation: replay-stinger-sweep 3440ms linear both;
 }
 
 @keyframes replay-stinger-sweep {
   0% { transform: translateX(100%); }
-  23.404%, 76.596% { transform: translateX(0); }
+  6.39535%, 93.60465% { transform: translateX(0); }
   100% { transform: translateX(-100%); }
 }
 
@@ -40,6 +40,6 @@
 
   @keyframes replay-stinger-reduced {
     0%, 100% { opacity: 0; }
-    23.404%, 76.596% { opacity: 1; }
+    6.39535%, 93.60465% { opacity: 1; }
   }
 }

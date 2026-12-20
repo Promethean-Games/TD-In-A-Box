@@ -403,6 +403,17 @@
   padding: 12px 14px;
 }
 
+.duplicate-player-notice {
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 195, 86, 0.5);
+  border-radius: 12px;
+  background: rgba(255, 195, 86, 0.08);
+}
+
+.duplicate-player-notice p {
+  margin: 0 0 10px;
+}
+
 .player-list {
   display: grid;
   gap: 10px;

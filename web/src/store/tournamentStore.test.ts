@@ -54,6 +54,19 @@ afterAll(() => {
 });
 
 describe('tournament participant tier capacity', () => {
+  it('rejects duplicate names and preserves failed submissions', () => {
+    const tournament = tournamentModule.db.create('Name test', 'SINGLE_ELIMINATION');
+    const store = storeModule.useTournamentStore.getState();
+    expect(store.addPlayer(tournament.id, 'Alan')).toBe(true);
+    expect(store.addPlayer(tournament.id, ' alan ')).toBe(false);
+    expect(storeModule.useTournamentStore.getState().error).toContain('already on the roster');
+    expect(tournamentModule.db.getById(tournament.id)?.players.map((player) => player.displayName)).toEqual(['Alan']);
+    expect(store.addPlayer(tournament.id, 'Alan2')).toBe(true);
+    expect(store.addPlayer(tournament.id, 'Alan Smith')).toBe(true);
+    expect(tournamentModule.db.getById(tournament.id)?.players.map((player) => player.displayName))
+      .toEqual(['Alan', 'Alan2', 'Alan Smith']);
+  });
+
   it('reuses saved template settings without copying event state', async () => {
     const { PLATFORM_ADMIN_EMAIL } = await import('../lib/auth');
     storage.setItem('tdiab_current_user', JSON.stringify({

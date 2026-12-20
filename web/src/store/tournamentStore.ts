@@ -51,7 +51,7 @@ export interface TournamentStore {
   ) => Tournament;
   fetchTournaments: () => void;
   fetchTournament: (id: string) => void;
-  addPlayer: (tournamentId: string, playerName: string) => void;
+  addPlayer: (tournamentId: string, playerName: string) => boolean;
   removePlayer: (tournamentId: string, playerId: string) => void;
   updateTournament: (tournamentId: string, updates: Partial<Tournament>) => void;
   deleteTournament: (tournamentId: string) => void;
@@ -174,8 +174,10 @@ export const useTournamentStore = create<TournamentStore>()(
               tournaments: state.tournaments.map((t) => (t.id === updated.id ? updated : t)),
               loading: false
             }));
+            return true;
           } catch (error) {
             set({ error: `Failed to add player: ${error}`, loading: false });
+            return false;
           }
         },
 
