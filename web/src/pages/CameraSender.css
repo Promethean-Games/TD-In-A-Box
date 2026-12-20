@@ -35,18 +35,13 @@
   border-right: 1px solid rgba(255, 255, 255, 0.16);
 }
 
-.camera-remote-brand strong {
-  font-size: clamp(2.2rem, 11vw, 3rem);
-  line-height: 0.92;
-  letter-spacing: -0.09em;
-  color: #ff445d;
-  font-weight: 900;
+.camera-remote-brand img {
+  width: clamp(110px, 35vw, 165px);
+  height: auto;
 }
 
 .camera-remote-brand span {
   font-size: 0.62rem;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
   color: rgba(255, 255, 255, 0.72);
 }
 

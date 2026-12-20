@@ -109,7 +109,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
           <span className="login-eyebrow">{portalTarget === 'admin' ? 'Restricted administration' : 'Secure access'}</span>
           <h1>
             {mode === 'sign-in'
-              ? portalTarget === 'admin' ? 'Sign in to TD in a Box Admin' : 'Sign in to the TD portal'
+              ? portalTarget === 'admin' ? 'Sign in to TDTV Admin' : 'Sign in to the TD portal'
               : 'Create your TD profile'}
           </h1>
           <p>

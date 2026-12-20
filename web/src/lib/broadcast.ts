@@ -139,7 +139,7 @@ export const DEFAULT_BROADCAST_SPONSOR_CARDS: BroadcastSponsorCard[] = [
     enabled: true,
     permanent: true,
     marketingBlip:
-      'Thanks for watching — and thanks to the TDs & venues making live pool possible. Want your tournament on TDTV? Ask about TDIAB.',
+      'Thanks for watching — and thanks to the TDs & venues making live pool possible. Want your tournament on TDTV? Ask about TDTV.',
     logoDataUrl: getPublicAssetPath('images/tdtv-network-logo.png')
   },
   {
@@ -661,7 +661,7 @@ export function getTdtvLobbySlides(tournaments: Tournament[]): TdtvLoopSlide[] {
     {
       id: 'tutorial',
       title: 'Quick tutorial',
-      body: 'Use TD in a Box broadcast hub: pair camera, arm overlay, then go live to your assigned TDTV channel.'
+      body: 'Use the TDTV broadcast hub: pair camera, arm overlay, then go live to your assigned TDTV channel.'
     },
     {
       id: 'venues',

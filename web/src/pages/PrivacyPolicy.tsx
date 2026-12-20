@@ -5,10 +5,10 @@ export default function PrivacyPolicy() {
     <div className="legal-page">
       <div className="legal-card">
         <p className="legal-kicker">Privacy Policy</p>
-        <h1>TD in a Box Privacy Policy</h1>
+        <h1>TDTV Privacy Policy</h1>
 
         <p>
-          TD in a Box is a tournament management and live broadcasting product designed to help tournament
+          TDTV is a tournament management and live broadcasting product designed to help tournament
           directors create events, manage players, and stream tournament activity. This privacy policy explains
           how we handle data in the current architecture and what users should expect from the service.
         </p>
@@ -16,7 +16,7 @@ export default function PrivacyPolicy() {
         <h2>Information We Handle</h2>
         <p>
           We do not sell personal data or collect it beyond what is needed to provide, secure, support, and
-          maintain TD in a Box. This may include account and sign-in information, subscription status when
+          maintain TDTV. This may include account and sign-in information, subscription status when
           applicable, support requests, and service diagnostics. Tournament directors may enter event details,
           player names, brackets, results, payouts, and venue information; we process this information to
           provide the tournament and broadcast features they choose to use.
@@ -61,7 +61,7 @@ export default function PrivacyPolicy() {
         <h2>Contact</h2>
         <p>
           For privacy questions, contact the product team through the official support channel associated with the
-          TD in a Box deployment or product owner.
+          TDTV deployment or product owner.
         </p>
       </div>
     </div>

@@ -115,7 +115,7 @@ import {
   type RemotePhoneCameraSession
 } from '@/lib/remoteCameraPairing';
 import { clearTournamentNetworkCameraPresence, stopTournamentCameraPresence, updateTournamentCameraPresence } from '@/lib/tournamentCameraPresence';
-import { getAppRouteUrl } from '@/lib/appPaths';
+import { getAppRouteUrl, getPublicAssetPath } from '@/lib/appPaths';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getPairingAvailabilityError } from '@/lib/webrtcPairing';
 import { createApplicationReport } from '@/lib/applicationReports';
@@ -183,6 +183,15 @@ const EMPTY_TOURNAMENT: Tournament = {
 
 function formatLabel(value: string): string {
   return value.replace(/_/g, ' ');
+}
+
+export function ReplayErrorMessage({ error, captureSupported }: { error: string; captureSupported: boolean }) {
+  return (
+    <>
+      {error}
+      {!captureSupported && <strong className="replay-browser-advice"> Use another browser, such as Chrome, for instant replay.</strong>}
+    </>
+  );
 }
 
 export function WinnerShareLabel({ position, share, amount, formatter }: {
@@ -376,7 +385,7 @@ export default function Tournament() {
         stack_trace: `stage=${stage}; pairCode=${pairCode}; detail=${detail}`,
         thread_name: 'main',
         package_name: 'web.tdiab.host',
-        app_name: 'TD in a Box Host',
+        app_name: 'TDTV Host',
         version_name: '1.0',
         version_code: 1,
         build_type: import.meta.env.MODE || 'web',
@@ -3390,10 +3399,11 @@ export default function Tournament() {
       <section className="tournament-header-shell">
         <div className="tournament-brand-bar">
           <div className="tournament-brand-lockup">
-            <strong className="tournament-brand-wordmark">TDIAB</strong>
-            <span>Tournament Director in a Box</span>
+            <img className="tournament-brand-wordmark" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
+            <span>Live Billiards Tournaments</span>
           </div>
           <div className="tournament-brand-status">
+            <img className="tournament-promethean-logo" src={getPublicAssetPath('images/promethean-header-logo.png')} alt="Promethean Games" />
             <span className={`tournament-live-chip tournament-live-chip--${currentTournament.status.toLowerCase()}`}>
               <Play size={14} strokeWidth={2.4} />
               {tournamentStatusLabel}
@@ -4247,7 +4257,7 @@ export default function Tournament() {
                                 ? broadcastConfig.streamStatus !== 'LIVE'
                                   ? 'Go live to initialize the rolling replay buffer.'
                                   : replayBufferError
-                                    ? replayBufferError
+                                    ? <ReplayErrorMessage error={replayBufferError} captureSupported={replayCaptureSupported} />
                                     : `Buffer ${replayAvailableMs >= 30_000 ? 'ready' : 'initializing'} · ${Math.floor(replayAvailableMs / 1000)}s / 30s`
                                 : 'Instant replay and highlight capture require Pro+ or Venue access.'}
                             </p>
@@ -4611,7 +4621,7 @@ export default function Tournament() {
             <div className="broadcast-modal-backdrop" role="dialog" aria-modal="true" aria-label="Confirm go live">
               <div className="broadcast-modal">
                 <h3>Confirm broadcast launch</h3>
-                <p>Before going live, agree to TD in a Box broadcast terms.</p>
+                <p>Before going live, agree to TDTV broadcast terms.</p>
                 <p>Going live replaces your existing broadcast on this channel, if any.</p>
                 <label className="broadcast-check-row">
                   <input

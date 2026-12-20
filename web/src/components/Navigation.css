@@ -27,8 +27,22 @@
   letter-spacing: -0.04em;
 }
 
-.global-nav__brand strong {
-  font-size: 1.18rem;
+.global-nav__brand-lockup {
+  display: grid;
+  gap: 2px;
+}
+
+.global-nav__brand-lockup img {
+  width: 130px;
+  height: 38px;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.global-nav__brand-lockup small {
+  font-size: 0.62rem;
+  letter-spacing: 0;
+  font-weight: 600;
 }
 
 .global-nav__links {
@@ -144,8 +158,8 @@
     display: none;
   }
 
-  .global-nav__brand strong {
-    font-size: 1rem;
+  .global-nav__brand-lockup img {
+    width: 110px;
   }
 }
 .global-nav__links a.global-nav__upgrade {

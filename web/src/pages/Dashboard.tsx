@@ -4,6 +4,7 @@ import { getCurrentUser, getUserTierLabel } from '@/lib/auth';
 import { useTournamentStore } from '@/store/tournamentStore';
 import DirectorWelcomeModal from '@/components/DirectorWelcomeModal';
 import { trackConversion } from '@/lib/conversionAnalytics';
+import { getPublicAssetPath } from '@/lib/appPaths';
 import './Dashboard.css';
 
 export default function Dashboard() {
@@ -49,7 +50,8 @@ export default function Dashboard() {
       <DirectorWelcomeModal user={currentUser} />
       <aside className="dashboard-sidebar">
         <div className="sidebar-brand">
-          <div className="brand-mark">TD<span className="accent">IAB</span></div>
+          <img className="brand-mark" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
+          <span>Live Billiards Tournaments</span>
         </div>
 
         <nav className="sidebar-nav" aria-label="Sidebar navigation">

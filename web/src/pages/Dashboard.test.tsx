@@ -24,6 +24,8 @@ describe('director dashboard', () => {
   it('shows actual director and tournament data without sample metrics or events', () => {
     const markup = renderToStaticMarkup(<StaticRouter location="/"><Dashboard /></StaticRouter>);
     expect(markup).toContain('Welcome back, Taylor.');
+    expect(markup).toContain('images/tdtv-header-logo.png');
+    expect(markup).toContain('Live Billiards Tournaments');
     expect(markup).toContain('Live event');
     expect(markup).not.toContain('Completed event');
     expect(markup).not.toContain('Round 16');

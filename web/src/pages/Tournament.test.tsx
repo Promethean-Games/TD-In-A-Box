@@ -4,9 +4,26 @@ import { Route, Routes } from 'react-router-dom';
 import { StaticRouter } from 'react-router-dom/server';
 import { describe, expect, it } from 'vitest';
 import { TournamentEngine, type Tournament as TournamentModel } from '../lib/tournament';
-import Tournament, { WinnerShareLabel } from './Tournament';
+import Tournament, { ReplayErrorMessage, WinnerShareLabel } from './Tournament';
 
 describe('Tournament page', () => {
+  it('recommends another browser in bold when replay capture is unsupported', () => {
+    const markup = renderToString(createElement(ReplayErrorMessage, {
+      error: 'Instant replay is unavailable in this browser.',
+      captureSupported: false
+    }));
+    expect(markup).toContain('Instant replay is unavailable in this browser.');
+    expect(markup).toContain('<strong class="replay-browser-advice"> Use another browser, such as Chrome, for instant replay.</strong>');
+  });
+
+  it('does not recommend a different browser for other replay errors', () => {
+    const markup = renderToString(createElement(ReplayErrorMessage, {
+      error: 'Unable to capture replay.',
+      captureSupported: true
+    }));
+    expect(markup).not.toContain('Chrome');
+  });
+
   it('renders the tournament route without a runtime initialization error', () => {
     const markup = renderToString(
       createElement(
@@ -21,6 +38,10 @@ describe('Tournament page', () => {
     );
 
     expect(markup).toContain('Draft Roster');
+    expect(markup).toContain('images/tdtv-header-logo.png');
+    expect(markup).toContain('images/promethean-header-logo.png');
+    expect(markup).toContain('Live Billiards Tournaments');
+    expect(markup).not.toContain('TDIAB');
   });
 
   it('displays the rounded payout preview for each winner share', () => {

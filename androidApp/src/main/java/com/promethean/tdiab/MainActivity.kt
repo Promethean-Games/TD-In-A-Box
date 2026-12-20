@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.KeyboardOptions
@@ -1138,8 +1141,11 @@ private fun Sidebar() {
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column {
-            Text("TDIAB", color = Color(0xFFF6F7F9), fontWeight = FontWeight.Black, fontSize = 32.sp, letterSpacing = 1.sp)
-            Text("TOURNAMENTS. PLAYERS. BROADCASTS.", color = Color(0xFF8F97A5), fontSize = 10.sp, letterSpacing = 1.3.sp, modifier = Modifier.padding(top = 4.dp))
+            Image(painter = painterResource(R.drawable.tdtv_header_logo), contentDescription = "TDTV",
+                contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(52.dp))
+            Text("Live Billiards Tournaments", color = Color(0xFF8F97A5), fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+            Image(painter = painterResource(R.drawable.promethean_header_logo), contentDescription = "Promethean Games",
+                contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(50.dp).padding(top = 8.dp))
             Spacer(modifier = Modifier.height(24.dp))
             MenuItem("Dashboard")
             MenuItem("Tournaments")

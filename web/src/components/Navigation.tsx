@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { getCurrentUser, getUserTierLabel, hasPermission } from '@/lib/auth';
 import './Navigation.css';
 import { trackConversion } from '@/lib/conversionAnalytics';
+import { getPublicAssetPath } from '@/lib/appPaths';
 
 export default function Navigation() {
   const location = useLocation();
@@ -29,8 +30,10 @@ export default function Navigation() {
     <header className="global-nav">
       <div className="global-nav__inner">
         <Link to={isPlatformAdmin ? '/admin' : '/'} className="global-nav__brand">
-          <span aria-hidden="true">🎱</span>
-          <strong>TD in a Box</strong>
+          <span className="global-nav__brand-lockup">
+            <img src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
+            <small>Live Billiards Tournaments</small>
+          </span>
         </Link>
 
         <button

@@ -232,17 +232,9 @@
   line-height: 1;
 }
 
-.admin-brand__word {
-  font-size: 2rem;
-  font-style: italic;
-  font-weight: 900;
-  letter-spacing: -0.07em;
-}
-
-.admin-brand__word span {
-  margin-left: 5px;
-  color: var(--admin-primary);
-  font-size: 1.65rem;
+.admin-brand__logo {
+  width: 154px;
+  height: auto;
 }
 
 .admin-brand__label {

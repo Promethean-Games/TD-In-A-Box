@@ -136,15 +136,25 @@
 }
 
 .tournament-brand-wordmark {
-  font-size: 2rem;
-  letter-spacing: -0.08em;
+  width: min(180px, 100%);
+  height: auto;
 }
 
 .tournament-brand-lockup span {
   font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
   color: rgba(255, 255, 255, 0.66);
+}
+
+.tournament-brand-status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.tournament-promethean-logo {
+  width: min(180px, 40vw);
+  height: auto;
 }
 
 .tournament-live-chip {
@@ -3315,6 +3325,10 @@
   margin: 5px 0 0;
   color: rgba(255, 255, 255, 0.7);
   font-size: 0.82rem;
+}
+
+.instant-replay-heading .replay-browser-advice {
+  font-size: inherit;
 }
 
 .replay-airing-label {

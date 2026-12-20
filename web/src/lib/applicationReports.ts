@@ -82,7 +82,7 @@ export function normalizeApplicationReport(
     stack_trace: String(report.stack_trace ?? ''),
     thread_name: String(report.thread_name ?? 'main'),
     package_name: String(report.package_name ?? 'com.promethean.tdiab'),
-    app_name: String(report.app_name ?? 'TD in a Box'),
+    app_name: String(report.app_name ?? 'TDTV'),
     version_name: String(report.version_name ?? 'unknown'),
     version_code: Number(report.version_code ?? 0),
     build_type: String(report.build_type ?? 'debug'),

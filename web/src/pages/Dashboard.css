@@ -24,14 +24,16 @@
 }
 
 .sidebar-brand .brand-mark {
-  font-size: 2.2rem;
-  font-weight: 900;
-  letter-spacing: -0.08em;
-  color: var(--text-primary);
+  display: block;
+  width: min(100%, 170px);
+  height: auto;
 }
 
-.sidebar-brand .brand-mark .accent {
-  color: var(--primary);
+.sidebar-brand > span {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-primary);
+  font-size: 0.72rem;
 }
 
 .sidebar-nav {

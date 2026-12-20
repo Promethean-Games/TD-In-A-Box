@@ -388,9 +388,19 @@
 }
 
 .viewer-brand-lockup {
-  display: flex;
-  align-items: center;
-  gap: 24px;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  width: 46%;
+}
+
+.viewer-brand-lockup .viewer-header-logo {
+  max-width: 100%;
+}
+
+.viewer-brand-lockup > span {
+  color: #c2d5ca;
+  font-size: 0.72rem;
 }
 
 .viewer-brand strong {

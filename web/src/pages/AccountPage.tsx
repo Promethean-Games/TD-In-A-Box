@@ -262,7 +262,7 @@ export default function AccountPage() {
                 <label>Role</label>
                 <div className="value">
                   {isPlatformAdmin ? (
-                    <span className="admin-identity-pill" title="Platform Administrator — Full access to TDIAB network management.">
+                    <span className="admin-identity-pill" title="Platform Administrator — Full access to TDTV network management.">
                       <span aria-hidden="true">🔒</span>
                       PLATFORM ADMIN
                       <span aria-hidden="true">✓</span>

@@ -445,7 +445,10 @@ export default function TdtvViewer() {
   return (
     <div className="tdtv-viewer-page" tabIndex={0} onKeyDown={handleRemoteKeys}>
       <header className="viewer-header">
-        <img className="viewer-header-logo viewer-header-logo--tdtv" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
+        <div className="viewer-brand-lockup">
+          <img className="viewer-header-logo viewer-header-logo--tdtv" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
+          <span>Live Billiards Tournaments</span>
+        </div>
         <img className="viewer-header-logo viewer-header-logo--promethean" src={getPublicAssetPath('images/promethean-header-logo.png')} alt="Promethean Games" />
       </header>
 

@@ -20,6 +20,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +66,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -549,18 +552,16 @@ private fun BrandHeader() {
                 .border(1.dp, Color(0x2FFFFFFF), RoundedCornerShape(24.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Text(
-                "TDTV",
-                color = Color(0xFFFF425B),
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Black,
-                lineHeight = 32.sp
+            Image(
+                painter = painterResource(R.drawable.tdtv_header_logo),
+                contentDescription = "TDTV",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().height(40.dp)
             )
             Text(
-                "TDIAB NETWORK",
+                "Live Billiards Tournaments",
                 color = Color(0xFFB9C6D8),
-                fontSize = 10.sp,
-                letterSpacing = 2.sp
+                fontSize = 10.sp
             )
         }
         Column(
@@ -774,7 +775,7 @@ private fun PairCodePanel(
 @Composable
 private fun SetupGuideSection() {
     val steps = listOf(
-        "Open Tournament Broadcast" to "Start a broadcast from the TDIAB app on the host device.",
+        "Open Tournament Broadcast" to "Start a broadcast from the TDTV app on the host device.",
         "Get Pair Code" to "Copy the code from the broadcast tab so this phone can join the session.",
         "Connect Camera" to "Enter the code here and tap Connect Camera."
     )

@@ -13,6 +13,7 @@ import { getTemporaryIceConfiguration } from '@/lib/turnIce';
 import { describeIceCandidate, describeSelectedCandidatePair } from '@/lib/webrtcDiagnostics';
 import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
 import { createPreviewStateReceiver, REMOTE_PREVIEW_CHANNEL, type RemoteCameraPreviewState } from '@/lib/remoteCameraPreview';
+import { getPublicAssetPath } from '@/lib/appPaths';
 import './CameraSender.css';
 
 type FullscreenDoc = Document & {
@@ -94,7 +95,7 @@ export default function CameraSender() {
       stack_trace: `stage=${stage}; pairCode=${pairCode}; detail=${detail}`,
       thread_name: 'main',
       package_name: 'web.tdiab.sender',
-      app_name: 'TD in a Box Sender',
+      app_name: 'TDTV Sender',
       version_name: '1.0',
       version_code: 1,
       build_type: import.meta.env.MODE || 'web',
@@ -689,8 +690,8 @@ export default function CameraSender() {
       <header className="camera-remote-header">
         <div className="camera-remote-brandbar">
           <div className="camera-remote-brand">
-            <strong>TDTV</strong>
-            <span>TDIAB Network</span>
+            <img src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
+            <span>Live Billiards Tournaments</span>
           </div>
           <div className="camera-remote-brand-copy">
             <h1>Remote Camera</h1>

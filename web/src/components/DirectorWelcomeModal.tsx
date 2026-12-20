@@ -51,7 +51,7 @@ export default function DirectorWelcomeModal({ user }: { user: AppUser }) {
     <dialog ref={dialog} className="director-welcome" aria-labelledby="welcome-title"
       onCancel={(event) => { event.preventDefault(); void dismiss(); }}>
       <button className="director-welcome__close" type="button" aria-label="Dismiss welcome" disabled={saving} onClick={() => void dismiss()}>×</button>
-      <h1 id="welcome-title">Welcome to TD In A Box!</h1>
+      <h1 id="welcome-title">Welcome to TDTV!</h1>
       <p>You&apos;re ready to run your first tournament.</p>
       <section className="director-welcome__offer">
         <h2>Take Your Tournaments to the Next Level</h2>

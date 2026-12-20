@@ -19,6 +19,9 @@ describe('remote camera page', () => {
     const markup = renderCamera('/camera-link/abc234');
 
     expect(markup).toContain('Remote Camera');
+    expect(markup).toContain('images/tdtv-header-logo.png');
+    expect(markup).toContain('Live Billiards Tournaments');
+    expect(markup).not.toContain('TDIAB');
     expect(markup).toContain('Waiting to connect');
     expect(markup).toContain('Connect Camera');
     expect(markup).toContain('aria-label="Pair code"');

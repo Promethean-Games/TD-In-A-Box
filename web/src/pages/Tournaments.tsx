@@ -48,7 +48,6 @@ export default function Tournaments() {
   const [broadcastConfig, setBroadcastConfig] = useState({
     featuredTable: '',
     cameraPreset: '',
-    overlayDuration: 8,
     streamMode: 'standby'
   });
 
@@ -370,18 +369,6 @@ export default function Tournaments() {
                       <option value="wifi-only">Wireless Only</option>
                       <option value="usb">USB Cameras</option>
                     </select>
-                  </label>
-
-                  <label className="field-group">
-                    <span>Overlay duration</span>
-                    <input
-                      type="range"
-                      min={4}
-                      max={20}
-                      value={broadcastConfig.overlayDuration}
-                      onChange={(event) => setBroadcastConfig((current) => ({ ...current, overlayDuration: Number(event.target.value) }))}
-                    />
-                    <small>{broadcastConfig.overlayDuration}s</small>
                   </label>
 
                 </div>

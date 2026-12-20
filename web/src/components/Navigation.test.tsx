@@ -21,6 +21,9 @@ describe('Navigation', () => {
     expect(markup).toContain('aria-controls="global-primary-navigation"');
     expect(markup).toContain('href="/tournaments"');
     expect(markup).toContain('aria-label="Primary navigation"');
+    expect(markup).toContain('images/tdtv-header-logo.png');
+    expect(markup).toContain('Live Billiards Tournaments');
+    expect(markup).not.toContain('TD in a Box');
 
     const tournamentMarkup = renderToStaticMarkup(
       <StaticRouter location="/tournaments">

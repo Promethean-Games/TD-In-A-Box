@@ -6,21 +6,21 @@ export default function TermsOfService() {
     <div className="legal-page">
       <article className="legal-card">
         <p className="legal-kicker">Terms of Service</p>
-        <h1>TD in a Box Terms of Service</h1>
+        <h1>TDTV Terms of Service</h1>
 
         <p>
-          These terms apply to TD in a Box, including its tournament management tools, director accounts,
-          broadcast and public viewing features, and related services. By accessing or using TD in a Box, you
+          These terms apply to TDTV, including its tournament management tools, director accounts,
+          broadcast and public viewing features, and related services. By accessing or using TDTV, you
           agree to these terms. If you use the service for an organization or event, you confirm that you are
           authorized to accept these terms on its behalf.
         </p>
 
         <h2>1. The service</h2>
         <p>
-          TD in a Box helps tournament directors set up events, manage player entries and brackets, assign
+          TDTV helps tournament directors set up events, manage player entries and brackets, assign
           matches and tables, record scores and results, track event standings and payouts, and publish
           tournament information for broadcasts and public viewing. Features may vary by plan, device,
-          browser, or service availability. TD in a Box is an organizational tool; it does not run your event
+          browser, or service availability. TDTV is an organizational tool; it does not run your event
           or make official decisions for you.
         </p>
 
@@ -76,7 +76,7 @@ export default function TermsOfService() {
 
         <h2>6. Acceptable use and enforcement</h2>
         <p>
-          Do not use TD in a Box to break the law, interfere with the service, bypass access controls, access
+          Do not use TDTV to break the law, interfere with the service, bypass access controls, access
           another person&apos;s account or data without permission, or distribute malicious or abusive
           material. We may investigate credible reports and restrict or suspend access to content or accounts
           when reasonably necessary to protect people, the service, or compliance with these terms or the law.
@@ -116,14 +116,14 @@ export default function TermsOfService() {
 
         <h2>11. Intellectual property</h2>
         <p>
-          TD in a Box and its software, branding, and service materials are owned by their respective rights
+          TDTV and its software, branding, and service materials are owned by their respective rights
           holders and are protected by applicable laws. These terms give you permission to use the service
           for its intended purpose; they do not transfer ownership of the service or its materials to you.
         </p>
 
         <h2>12. Disclaimers and liability</h2>
         <p>
-          To the extent permitted by law, TD in a Box is provided as available, without guarantees that it
+          To the extent permitted by law, TDTV is provided as available, without guarantees that it
           will meet every event requirement or that entered, calculated, synchronized, or broadcast information
           will always be accurate or uninterrupted. You are responsible for independently verifying important
           event, score, and payout information. Nothing in these terms excludes rights or remedies that
@@ -134,7 +134,7 @@ export default function TermsOfService() {
         <p>
           We may revise these terms as the service changes. Updated terms will be posted on this page and
           apply from the time they are published, subject to any notice required by law. Questions about
-          these terms can be sent through the official TD in a Box support channel.
+          these terms can be sent through the official TDTV support channel.
         </p>
       </article>
     </div>

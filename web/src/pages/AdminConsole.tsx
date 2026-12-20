@@ -29,6 +29,7 @@ import AdminBroadcastChannels from '@/components/AdminBroadcastChannels';
 import AdminRevenue from '@/components/AdminRevenue';
 import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
 import { useTournamentStore } from '@/store/tournamentStore';
+import { getPublicAssetPath } from '@/lib/appPaths';
 import './AdminConsole.css';
 
 type AdminPage =
@@ -73,7 +74,7 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
 ];
 
 const pageTitles: Record<AdminPage, { title: string; subtitle: string }> = {
-  overview: { title: 'Platform overview', subtitle: 'TD In A Box billiards livestream network' },
+  overview: { title: 'Platform overview', subtitle: 'Live Billiards Tournaments' },
   directors: { title: 'Directors', subtitle: 'Invite and manage director accounts.' },
   channels: { title: 'Channels', subtitle: 'Inspect TDTV broadcasts and shared channel records.' },
   tournaments: { title: 'Tournaments', subtitle: 'Global tournament records and progression status.' },
@@ -568,7 +569,7 @@ export default function AdminConsole() {
       {sidebarOpen && <button className="admin-mobile-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
       <aside className={`admin-sidebar ${sidebarOpen ? 'admin-sidebar--open' : ''}`}>
         <Link to="/admin/overview" className="admin-brand" aria-label="TDTV Admin overview">
-          <span className="admin-brand__word">TDTV<span>▶</span></span>
+          <img className="admin-brand__logo" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
           <span className="admin-brand__label">ADMIN</span>
         </Link>
         <nav className="admin-nav" aria-label="Platform administration">
