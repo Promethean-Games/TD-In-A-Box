@@ -1,8 +1,10 @@
 import type { BroadcastOverlayFrame } from '@/lib/broadcast';
+import type { ReactNode } from 'react';
 import './BroadcastLowerThird.css';
 
 interface BroadcastLowerThirdProps {
   frame: BroadcastOverlayFrame;
+  status?: ReactNode;
 }
 
 const COLOR_PAIRS = [
@@ -18,14 +20,20 @@ function getColorPair(frame: BroadcastOverlayFrame): (typeof COLOR_PAIRS)[number
   return COLOR_PAIRS[hash % COLOR_PAIRS.length];
 }
 
-export default function BroadcastLowerThird({ frame }: BroadcastLowerThirdProps) {
+export default function BroadcastLowerThird({ frame, status }: BroadcastLowerThirdProps) {
   const players = frame.players ?? [];
   const colorPair = getColorPair(frame);
   const matchupPending = players.length < 2 ||
     players.every((player) => !player.id && player.name === 'Open table');
 
   return (
-    <div className="broadcast-lower-third" aria-label={matchupPending ? 'Matchup pending' : players.map((player) => player.name).join(' versus ')}>
+    <div className="broadcast-lower-third">
+      {frame.matchLabel || status ? (
+        <div className="broadcast-lower-third__header">
+          {frame.matchLabel ? <span className="broadcast-lower-third__match-label">{frame.matchLabel}</span> : <span />}
+          {status}
+        </div>
+      ) : null}
       {matchupPending ? (
         <div className="broadcast-lower-third__pending">Matchup pending</div>
       ) : (
@@ -38,7 +46,9 @@ export default function BroadcastLowerThird({ frame }: BroadcastLowerThirdProps)
               <strong>{player.name}</strong>
             </div>
           ))}
-          <div className="broadcast-lower-third__center" aria-hidden="true" />
+          <div className="broadcast-lower-third__center">
+            {frame.raceTo != null ? <><span>Race</span><strong>{frame.raceTo}</strong></> : null}
+          </div>
         </div>
       )}
     </div>

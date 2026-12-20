@@ -101,9 +101,10 @@ import {
 } from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
+import { useBroadcastViewerCount } from '@/lib/viewerPresence';
 import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
-import { getBroadcastMatchPlayers, getBroadcastTableMatch, getNextBroadcastMatch } from '@/lib/broadcastMatch';
+import { getBroadcastMatchPlayers, getBroadcastMatchRaceTo, getBroadcastTableMatch, getNextBroadcastMatch } from '@/lib/broadcastMatch';
 import { getNumberedRosterName, hasRosterName } from '@/lib/rosterNames';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
 import {
@@ -533,6 +534,7 @@ export default function Tournament() {
   const currentTdtvPublication = currentTournament?.id
     ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
     : null;
+  const viewerCount = useBroadcastViewerCount(currentTdtvPublication?.broadcastId);
   const adminAssignedChannel = currentTdtvPublication?.adminAssignedChannel &&
     currentTdtvPublication.status !== 'ENDED' && currentTdtvPublication.status !== 'CANCELLED'
     ? currentTdtvPublication : null;
@@ -1265,6 +1267,7 @@ export default function Tournament() {
       format: currentTournament.gameFormat || formatLabel(currentTournament.format),
       round: roundLabel,
       players: publicationPlayers,
+      raceTo: getBroadcastMatchRaceTo(displayedMatch, currentTournament),
       cameraId: selectedCameraSource?.id ?? '',
       cameraName: selectedCameraSource?.name ?? 'Camera',
       cameraType: selectedCameraSource?.type ?? 'WIFI',
@@ -3941,6 +3944,9 @@ export default function Tournament() {
                         Channel: {selectedBroadcastChannel ? formatChannelOptionLabel(selectedBroadcastChannel) : 'No eligible channel'}
                       </span>
                       <span>Camera table: {activeCameraTable ? `Table ${activeCameraTable}` : 'Not mapped'}</span>
+                      <span title={viewerCount.error || undefined}>
+                        Viewers: {viewerCount.count === null ? 'Unavailable' : viewerCount.count}
+                      </span>
                     </div>
                     <div className="broadcast-readiness-panel">
                       {broadcastReadinessChecklist.map((item) => (

@@ -3,6 +3,7 @@ import { StaticRouter } from 'react-router-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import TdtvViewer, { ViewerMatchOverlay } from './TdtvViewer';
 import type { BroadcastOverlayFrame } from '@/lib/broadcast';
+import { TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 
 describe('TDTV viewer branding', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
@@ -20,6 +21,7 @@ describe('TDTV viewer branding', () => {
     expect(markup).toContain('images/promethean-header-logo.png');
     expect(markup).toContain('Live Billiards Tournaments');
     expect(markup).not.toContain('TDIAB');
+    expect(markup).not.toContain('Tournament comments');
   });
 });
 
@@ -52,5 +54,21 @@ describe('viewer match overlay', () => {
     expect(markup).toContain('Matchup pending');
     expect(markup).not.toContain('Open table');
     expect(markup).not.toContain('Tournament');
+  });
+
+  it('places the status and match label above the players with the race between them', () => {
+    const frame: BroadcastOverlayFrame = {
+      id: 'match', kind: 'RACE', label: 'Match', durationSeconds: 0, title: '', subtitle: '',
+      matchLabel: 'Round 2 • Match 3', raceTo: 2,
+      players: [{ id: 'a', name: 'Alice', score: 0 }, { id: 'b', name: 'Bob', score: 0 }]
+    };
+    const markup = renderToStaticMarkup(
+      <ViewerMatchOverlay frame={frame} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={false} isReplay={false} />} />
+    );
+    expect(markup).toContain('Round 2 • Match 3');
+    expect(markup).toContain('WAITING FOR LIVE');
+    expect(markup.indexOf('WAITING FOR LIVE')).toBeLessThan(markup.indexOf('Alice'));
+    expect(markup).toContain('<span>Race</span><strong>2</strong>');
+    expect(markup).toContain('broadcast-lower-third__center');
   });
 });

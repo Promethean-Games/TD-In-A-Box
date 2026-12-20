@@ -23,6 +23,7 @@ import TdBroadcastLogos from '@/components/TdBroadcastLogos';
 import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
 import { useBroadcastSounds } from '@/lib/broadcastSounds';
 import { useVideoReadiness } from '@/lib/videoReadiness';
+import { useReportViewerPresence } from '@/lib/viewerPresence';
 import './BroadcastView.css';
 
 type FullscreenDoc = Document & {
@@ -73,6 +74,11 @@ export default function BroadcastView() {
   });
   const [runtimeConfig] = useState<BroadcastRuntimeConfig>(() => getBroadcastRuntimeConfig());
   const activePublication = getBroadcastPublicationByChannelId(channel?.id);
+  useReportViewerPresence(
+    activePublication?.broadcastId,
+    activePublication?.relaySessionId,
+    activePublication?.status === 'LIVE' && isVideoReady
+  );
   const tdLogos = useTdBroadcastLogos(activePublication?.broadcastId, activePublication?.tournamentId);
   const publishedStream = getPublishedBroadcastLiveStream(channel?.id);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);

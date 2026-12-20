@@ -80,6 +80,8 @@ function isPreviewState(value: unknown): value is RemoteCameraPreviewState {
     (frame.caption === undefined || typeof frame.caption === 'string') &&
     (frame.logoDataUrl === undefined || typeof frame.logoDataUrl === 'string') &&
     (frame.showScores === undefined || typeof frame.showScores === 'boolean') &&
+    (frame.matchLabel === undefined || (typeof frame.matchLabel === 'string' && frame.matchLabel.length <= 120)) &&
+    (frame.raceTo === undefined || (typeof frame.raceTo === 'number' && Number.isInteger(frame.raceTo) && frame.raceTo >= 1 && frame.raceTo <= 11)) &&
     (frame.players === undefined || (Array.isArray(frame.players) && frame.players.length === 2 &&
       frame.players.every((player: unknown) => {
         if (!player || typeof player !== 'object') return false;

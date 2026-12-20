@@ -95,6 +95,7 @@ export interface BroadcastPublication {
   format: string;
   round: string;
   players: [BroadcastPlayerScore, BroadcastPlayerScore];
+  raceTo?: number;
   cameraId: string;
   cameraName: string;
   cameraType: BroadcastCameraSource['type'];
@@ -115,6 +116,8 @@ export interface BroadcastOverlayFrame {
   logoDataUrl?: string;
   players?: [BroadcastPlayerScore, BroadcastPlayerScore];
   showScores?: boolean;
+  matchLabel?: string;
+  raceTo?: number;
 }
 
 export const PROMETHEAN_SPONSOR_ID = 'promethean-games';
@@ -428,6 +431,7 @@ function normalizeBroadcastPublication(raw: Partial<BroadcastPublication> | null
       : 'WIFI',
     streamUrl: typeof raw.streamUrl === 'string' && raw.streamUrl.trim().length > 0 ? raw.streamUrl : undefined,
     tableNumber: typeof raw.tableNumber === 'number' ? Math.max(1, Math.floor(raw.tableNumber)) : null,
+    raceTo: typeof raw.raceTo === 'number' && Number.isInteger(raw.raceTo) && raw.raceTo > 0 && raw.raceTo <= 11 ? raw.raceTo : undefined,
     overlayConfig: normalizePublicationOverlayConfig(raw.overlayConfig) ?? undefined,
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.trim().length > 0 ? raw.updatedAt : new Date().toISOString()
   };
@@ -446,6 +450,8 @@ export function getBroadcastOverlayFrames(
     title: publication.round || 'Featured table',
     subtitle: 'Current match-up',
     players: publication.players,
+    matchLabel: publication.round || undefined,
+    raceTo: publication.raceTo,
     showScores: false
   }];
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getBroadcastMatchPlayers, getBroadcastTableMatch, getNextBroadcastMatch } from './broadcastMatch';
+import { getBroadcastMatchPlayers, getBroadcastMatchRaceTo, getBroadcastTableMatch, getNextBroadcastMatch } from './broadcastMatch';
 import { TournamentEngine, assignTournamentTables, buildDefaultPayoutPercentages, type Match, type Player, type Tournament } from './tournament';
 
 function match(id: string, slot: number, entrants: string[]): Match {
@@ -27,6 +27,21 @@ describe('broadcast table match', () => {
       { id: 'd', name: 'Player d', score: 4 }
     ]);
     expect(getBroadcastTableMatch(tableMatches, 2)?.id).toBe('match-5');
+  });
+
+  describe('broadcast race target', () => {
+    const tournament = {
+      format: 'MODIFIED_ELIMINATION', winnersRaceTo: 5, losersRaceTo: 3,
+      raceShiftStartRound: 3, winnersRaceToAfterShift: 2, losersRaceToAfterShift: 1
+    } as Tournament;
+
+    it('uses the match stage and the race shift for the actual round', () => {
+      expect(getBroadcastMatchRaceTo({ ...match('w', 0, []), stage: 'WINNERS' }, tournament)).toBe(5);
+      expect(getBroadcastMatchRaceTo({ ...match('l', 0, []), stage: 'LOSERS' }, tournament)).toBe(3);
+      expect(getBroadcastMatchRaceTo({ ...match('w2', 0, []), stage: 'WINNERS', round: 3 }, tournament)).toBe(2);
+      expect(getBroadcastMatchRaceTo({ ...match('l2', 0, []), stage: 'LOSERS', round: 3 }, tournament)).toBe(1);
+      expect(getBroadcastMatchRaceTo(null, tournament)).toBeUndefined();
+    });
   });
 
   it('does not substitute an unrelated match when the table is unmapped or empty', () => {

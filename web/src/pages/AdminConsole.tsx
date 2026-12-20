@@ -23,6 +23,7 @@ import {
   type TdtvBroadcastDirectoryEntry
 } from '@/lib/broadcastDirectory';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import { listAdminViewers, type AdminViewer } from '@/lib/viewerPresence';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
 import AdminDirectors from '@/components/AdminDirectors';
 import AdminBroadcastChannels from '@/components/AdminBroadcastChannels';
@@ -247,6 +248,34 @@ export function TournamentTable({ tournaments, visibleColumns, cameraCounts }: {
   );
 }
 
+export function AdminViewerSection({ viewers, error }: { viewers: AdminViewer[] | null; error: string }) {
+  return (
+    <section className="admin-card">
+      <div className="admin-card__heading">
+        <div><h2>Current viewers</h2><p>Active playback sessions, including guests; a person with multiple tabs is counted more than once. Updated every 20 seconds.</p></div>
+        <strong>{viewers === null ? 'Unavailable' : `${viewers.length} total`}</strong>
+      </div>
+      {error ? <p role="alert">{error}</p> : viewers === null ? (
+        <p>Loading viewer presence…</p>
+      ) : viewers.some((viewer) => viewer.user_id) ? (
+        <div className="admin-table-scroll">
+          <table className="admin-table">
+            <thead><tr><th>Signed-in viewer</th><th>Email</th><th>Broadcast</th></tr></thead>
+            <tbody>
+              {viewers.filter((viewer) => viewer.user_id).map((viewer, index) => (
+                <tr key={`${viewer.broadcast_id}-${viewer.user_id}-${index}`}>
+                  <td>{viewer.display_name}</td><td>{viewer.email || 'Unavailable'}</td>
+                  <td>Channel {viewer.channel_number} · {viewer.title}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p>No signed-in viewers currently watching.</p>}
+    </section>
+  );
+}
+
 export default function AdminConsole() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -292,6 +321,8 @@ export default function AdminConsole() {
   const [broadcasts, setBroadcasts] = useState<TdtvBroadcastDirectoryEntry[]>(getTdtvBroadcastDirectory);
   const [broadcastDirectoryLoaded, setBroadcastDirectoryLoaded] = useState(false);
   const [broadcastDirectoryError, setBroadcastDirectoryError] = useState('');
+  const [viewers, setViewers] = useState<AdminViewer[] | null>(null);
+  const [viewersError, setViewersError] = useState('');
   const [activeTournamentCount, setActiveTournamentCount] = useState<number | null>(null);
   const [activeSubscriptionCount, setActiveSubscriptionCount] = useState<number | null>(null);
   const [moderatedBroadcasts, setModeratedBroadcasts] = useState<ModeratedBroadcast[]>([]);
@@ -362,6 +393,33 @@ export default function AdminConsole() {
       window.removeEventListener('tdiab:tdtv-directory-changed', syncBroadcasts);
       unsubscribeRefresh();
     };
+  }, [page, refreshKey]);
+
+  useEffect(() => {
+    if (page !== 'overview') return;
+    let active = true;
+    let pending = false;
+    const refreshViewers = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await listAdminViewers();
+        if (active) {
+          setViewers(result);
+          setViewersError('');
+        }
+      } catch (loadError) {
+        if (active) {
+          setViewers(null);
+          setViewersError(loadError instanceof Error ? loadError.message : 'Unable to load current viewers.');
+        }
+      } finally {
+        pending = false;
+      }
+    };
+    void refreshViewers();
+    const timer = window.setInterval(() => { void refreshViewers(); }, 20_000);
+    return () => { active = false; window.clearInterval(timer); };
   }, [page, refreshKey]);
 
   useEffect(() => {
@@ -696,7 +754,7 @@ export default function AdminConsole() {
                       <article className="admin-broadcast-card" key={broadcast.broadcastId}>
                         <div className="admin-broadcast-preview">
                           <span className="admin-live-pill"><span /> LIVE</span>
-                          <span className="admin-viewer-count"><Eye size={16} /> Unavailable</span>
+                          <span className="admin-viewer-count"><Eye size={16} /> {viewers === null ? 'Unavailable' : viewers.filter((viewer) => viewer.broadcast_id === broadcast.broadcastId).length}</span>
                           <div><Radio size={35} /><span>Preview unavailable</span><small>Media is not exposed by the public directory</small></div>
                         </div>
                         <h3>Channel {broadcast.channelNumber}</h3>
@@ -715,13 +773,15 @@ export default function AdminConsole() {
                             Cut feed
                           </button>
                         </div>
-                        <small className="admin-muted">{broadcast.venueName || 'Venue unavailable'} · viewers unavailable</small>
+                        <small className="admin-muted">{broadcast.venueName || 'Venue unavailable'}</small>
                       </article>
                     );
                   })}
                 </div>
               )}
             </section>
+
+            <AdminViewerSection viewers={viewers} error={viewersError} />
 
             <div className="admin-overview-bottom">
               <section className="admin-card">

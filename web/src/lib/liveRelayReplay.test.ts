@@ -82,11 +82,12 @@ describe('viewer replay presentation signaling', () => {
     const viewerId = channel.send.mock.calls[0][0].payload.viewerId as string;
     const frame = {
       id: 'featured-match', kind: 'RACE', label: 'Featured Match', durationSeconds: 0,
-      title: 'Round 1', subtitle: 'Current match-up', showScores: false,
+      title: 'Round 1', subtitle: 'Current match-up', showScores: false, matchLabel: 'Round 1 • Match 1', raceTo: 2,
       players: [{ id: 'a', name: 'Alice', score: 0 }, { id: 'b', name: 'Bob', score: 0 }]
     };
     receiver({ payload: { type: 'host-overlay-state', viewerId: 'other', payload: frame } });
     receiver({ payload: { type: 'host-overlay-state', payload: { ...frame, players: [] } } });
+    receiver({ payload: { type: 'host-overlay-state', payload: { ...frame, raceTo: -1 } } });
     expect(onOverlay).not.toHaveBeenCalled();
     receiver({ payload: { type: 'host-overlay-state', viewerId, payload: frame } });
     receiver({ payload: { type: 'host-stop' } });

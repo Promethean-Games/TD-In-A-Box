@@ -10,7 +10,7 @@ The new shell is in `web/src/pages/AdminConsole.tsx` and `AdminConsole.css`. `we
 
 | Page/data | Source | Current boundary |
 |---|---|---|
-| Overview live broadcasts | `get_tdtv_broadcast_directory()` / TDTV broadcast directory | Directory metadata only; media URL and viewer count are intentionally unavailable |
+| Overview live broadcasts | `get_tdtv_broadcast_directory()` and viewer-presence RPCs | Directory metadata and current playback-session counts; media URLs remain unavailable |
 | Channels | TDTV broadcast directory and `public.channels` | Published sessions and shared channel inventory are shown separately; inventory remains read-only with no safe web mutation/ownership API |
 | Tournaments | `public.tournaments`, participant counts from `public.tournament_players` | Directory is server-backed; tournament engine and brackets in the director app remain browser-local |
 | Player directory | `public.tournament_players` joined to `public.tournaments` | Tournament-specific participant records, not verified unique player identities |
@@ -40,6 +40,7 @@ The repository's PGlite compatibility test applies the currently present migrati
 - Existing director, public TDTV, and default web routes remain registered independently.
 - `admin.watchtdtv.com` still uses the dedicated `dist-admin` build; no Cloudflare configuration or domain was changed.
 - Admin reads use `authenticated` Supabase sessions and database RLS; private Edge Function environment variables are not exposed.
+- Viewer playback reports a temporary per-tab session every 20 seconds; sessions expire from counts after 90 seconds. Broadcast owners can read their counts, while only trusted administrators can see signed-in account identities. Counts are approximate client-reported sessions, not verified unique people.
 - Stripe tables remain read-only in this UI and checkout behavior/feature flags are unchanged.
 - The legacy browser-local channel and tournament sample data is not used to claim global platform counts.
 - Dashboard `Unavailable` values mean required authoritative data is missing or could not be queried; they are not converted to zero.

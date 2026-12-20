@@ -53,12 +53,16 @@ describe('broadcast overlays', () => {
     const config = createDefaultBroadcastRuntimeConfig();
     config.raceTrackingEnabled = true;
     const publication = buildPublication({
-      overlayConfig: createBroadcastPublicationOverlayConfig(config, 'PRO_PLUS')
+      overlayConfig: createBroadcastPublicationOverlayConfig(config, 'PRO_PLUS'),
+      round: 'Round 2 • Match 3',
+      raceTo: 2
     });
     const frames = getBroadcastOverlayFrames(publication);
 
     expect(frames.map((frame) => frame.kind)).toEqual(['RACE']);
-    expect(frames[0]?.title).toBe('Featured Table');
+    expect(frames[0]?.title).toBe('Round 2 • Match 3');
+    expect(frames[0]?.matchLabel).toBe('Round 2 • Match 3');
+    expect(frames[0]?.raceTo).toBe(2);
     expect(frames[0]?.players).toEqual(publication.players);
     expect(frames[0]?.showScores).toBe(false);
   });

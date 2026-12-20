@@ -12,7 +12,7 @@ This is the persistent implementation checklist. Phase 1 delivers a redesigned a
 | Channels | Shared `public.channels` schema; legacy web registry is browser-local and includes defaults | Admin-only database read policy and paginated server listing; local demo assignments are excluded | Server-side create/edit/assign/suspend/archive/delete API and durable ownership relationships |
 | Tournaments | Shared database records exist, but the live director engine is browser-local | Paginated read-only database directory and participant counts | Migrate engine and ownership to authoritative server records before admin mutations |
 | Player identities | Database has tournament-specific participant rows; local engine has identity hints | Directory treats rows as participants and does not infer a cross-tournament identity | Verified global player identity records, match history, profile/merge workflows |
-| Broadcasts | TDTV directory and secure moderation RPCs exist | Live directory previews without media URLs; confirmable moderation dialog | Server-side termination of established peer-to-peer sessions and runtime verification |
+| Broadcasts | TDTV directory and secure moderation RPCs exist | Live directory previews without media URLs; current playback-session counts and trusted-admin viewer identities; confirmable moderation dialog | Server-side termination of established peer-to-peer sessions and runtime verification |
 | Subscriptions | Stripe synchronization stores tier/status/period; trusted-admin RLS exists | Read-only paginated subscription directory and counts | Customer/invoice view, billing interval and price amount synchronization |
 | Revenue | Stripe webhook events and subscription state exist | Revenue figures report unavailable rather than deriving amounts from tiers | Verified paid invoice/payment ledger, refunds, fees, tax, currency reporting |
 | Advertisements | Permanent broadcast sponsor overlay defaults; no campaign delivery/analytics model | Clear capability state; existing local sponsor copy settings disclosed | Advertiser/campaign/creative/placement/targeting/delivery/analytics/payment backend |
@@ -35,7 +35,7 @@ This is the persistent implementation checklist. Phase 1 delivers a redesigned a
 ### Phase B — Operations
 
 - [x] Read shared channels, tournaments, and tournament participant records.
-- [x] Read active TDTV publications and distinguish unavailable media/viewer counts.
+- [x] Read active TDTV publications, current playback-session counts, and signed-in viewers; distinguish unavailable media.
 - [ ] Implement secure channel CRUD and authorized ownership assignment.
 - [ ] Move tournament-engine persistence to the authoritative database and implement guarded administration.
 - [ ] Implement verified player identities, deduplication review, profile and merge operations.

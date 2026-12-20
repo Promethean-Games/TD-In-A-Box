@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CalendarDays, Maximize, Pause, Play, Radio, Trophy, Volume2, VolumeX } from 'lucide-react';
 import {
@@ -16,7 +16,6 @@ import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
 import TdBroadcastLogos from '@/components/TdBroadcastLogos';
 import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
-import TdtvChat from '@/components/TdtvChat';
 import TdtvBracket from '@/components/TdtvBracket';
 import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
@@ -25,6 +24,7 @@ import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { useBroadcastSounds } from '@/lib/broadcastSounds';
 import { useVideoReadiness } from '@/lib/videoReadiness';
+import { useReportViewerPresence } from '@/lib/viewerPresence';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -39,7 +39,7 @@ type FullscreenElement = HTMLElement & {
   msRequestFullscreen?: () => Promise<void> | void;
 };
 
-export function ViewerMatchOverlay({ frame }: { frame: BroadcastOverlayFrame | null }) {
+export function ViewerMatchOverlay({ frame, status }: { frame: BroadcastOverlayFrame | null; status?: ReactNode }) {
   const matchup = frame?.kind === 'RACE' ? frame : {
     id: 'matchup-pending',
     kind: 'RACE' as const,
@@ -51,7 +51,7 @@ export function ViewerMatchOverlay({ frame }: { frame: BroadcastOverlayFrame | n
   };
   return (
     <div className="player-overlay player-overlay--compact player-overlay--race">
-      <BroadcastLowerThird frame={matchup} />
+      <BroadcastLowerThird frame={matchup} status={status} />
     </div>
   );
 }
@@ -144,6 +144,11 @@ export default function TdtvViewer() {
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id, isPublicTdtvSite);
+  useReportViewerPresence(
+    activePublication?.broadcastId,
+    activePublication?.relaySessionId,
+    !isLobbyChannel && activePublication?.status === 'LIVE' && isVideoReady && !isVideoPaused
+  );
   const playEndSound = useCallback((session: string) => {
     if (!session || endedSoundSessionRef.current === session) return;
     endedSoundSessionRef.current = session;
@@ -162,15 +167,6 @@ export default function TdtvViewer() {
   const tdLogos = useTdBroadcastLogos(
     isLobbyChannel ? undefined : activePublication?.broadcastId,
     isLobbyChannel ? undefined : activePublication?.tournamentId
-  );
-  const activeTournament = tournaments.find((tournament) =>
-    tournament.id === (activePublication?.tournamentId ?? activeChannel.id)
-  ) ?? null;
-  const isChatLive = Boolean(
-    !isLobbyChannel &&
-    activePublication?.broadcastId &&
-    activePublication.status === 'LIVE' &&
-    activeTournament?.status !== 'COMPLETED'
   );
   const overlayFrames = useMemo(
     () => (isLobbyChannel ? [] : getBroadcastOverlayFrames(activePublication)),
@@ -512,7 +508,6 @@ export default function TdtvViewer() {
             <BroadcastPlatformLogos />
             <TdBroadcastLogos logos={tdLogos} />
             <div className="player-head">
-              <TdtvPlaybackPill isLobbyChannel={isLobbyChannel} isVideoReady={isVideoReady} isReplay={isReplay} />
               <button type="button" className="fullscreen-btn" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
                 <Maximize size={20} />
               </button>
@@ -537,10 +532,11 @@ export default function TdtvViewer() {
             ) : null}
             {isLobbyChannel ? (
               <div className="player-overlay player-overlay--compact">
+                <TdtvPlaybackPill isLobbyChannel isVideoReady={isVideoReady} isReplay={isReplay} />
                 <h1>{activeLobbySlide?.title ?? activeChannel.now}</h1>
                 <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
               </div>
-            ) : <ViewerMatchOverlay frame={activeOverlay} />}
+            ) : <ViewerMatchOverlay frame={activeOverlay} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />} />}
             <div className="player-controls">
               <button
                 type="button"
@@ -570,11 +566,6 @@ export default function TdtvViewer() {
               </button>
             </div>
           </section>
-          <TdtvChat
-            key={activePublication?.broadcastId ?? 'inactive'}
-            tournamentId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
-            isLive={isChatLive}
-          />
           <TdtvBracket
             key={activePublication?.broadcastId ?? 'inactive'}
             broadcastId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}

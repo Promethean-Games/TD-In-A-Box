@@ -12,6 +12,8 @@ const race: BroadcastOverlayFrame = {
   durationSeconds: 10,
   title: 'Round 1',
   subtitle: 'Table 1',
+  matchLabel: 'Round 1 • Match 1',
+  raceTo: 2,
   players: [{ id: 'a', name: 'Alice', score: 2 }, { id: 'b', name: 'Bob', score: 1 }],
   showScores: true
 };
@@ -23,7 +25,8 @@ describe('broadcast preview overlay', () => {
     expect(markup).toContain('Alice');
     expect(markup).toContain('Bob');
     expect(markup).not.toContain('>2</span>');
-    expect(markup).not.toContain('Round 1');
+    expect(markup).toContain('Round 1 • Match 1');
+    expect(markup).toContain('<span>Race</span><strong>2</strong>');
     expect(markup).not.toContain('Player A');
   });
 

@@ -21,6 +21,11 @@ export default function PrivacyPolicy() {
           player names, brackets, results, payouts, and venue information; we process this information to
           provide the tournament and broadcast features they choose to use.
         </p>
+        <p>
+          While a live broadcast is playing, we record a temporary viewing session and its broadcast. If you
+          are signed in, the session is associated with your account so platform administrators can see who
+          is watching. Broadcast owners see the total viewer count, not viewer identities.
+        </p>
 
         <h2>How We Use Data</h2>
         <p>
@@ -50,6 +55,10 @@ export default function PrivacyPolicy() {
           We retain operational data as long as it is needed to support the active event lifecycle, account access,
           subscription management, or legal obligations. Users may archive or export tournament backups to preserve
           records outside the app.
+        </p>
+        <p>
+          Viewing sessions expire from current counts after 90 seconds without an update. Stale session records
+          are removed when later viewer activity is reported after they are one day old.
         </p>
 
         <h2>Security</h2>
