@@ -63,6 +63,7 @@ test('all pending migrations apply in order to an isolated compatible schema', a
         id text primary key,
         owner_id uuid not null references auth.users(id),
         format text not null default 'SINGLE_ELIMINATION',
+        status text not null default 'DRAFT',
         is_template boolean not null default false,
         payout_positions integer not null default 1
       );

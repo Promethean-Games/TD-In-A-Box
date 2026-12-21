@@ -26,6 +26,9 @@ import { getPublicAssetPath } from '@/lib/appPaths';
 import { useBroadcastSounds } from '@/lib/broadcastSounds';
 import { useVideoReadiness } from '@/lib/videoReadiness';
 import { useReportViewerPresence } from '@/lib/viewerPresence';
+import { loadLobbyConfiguration } from '@/lib/tdtvLobby';
+import { isSupabaseConfigured } from '@/lib/supabase';
+import type { TdtvLoopSlide } from '@/lib/broadcast';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -67,9 +70,11 @@ export default function TdtvViewer() {
     import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true'
   );
   const channels = deriveBroadcastChannelsFromTournaments(tournaments, isPublicTdtvSite);
+  const [configuredLobbySlides, setConfiguredLobbySlides] = useState<TdtvLoopSlide[] | null>(null);
+  const [lobbyError, setLobbyError] = useState('');
   const lobbySlides = useMemo(
-    () => getTdtvLobbySlides(isPublicTdtvSite ? [] : tournaments),
-    [isPublicTdtvSite, tournaments]
+    () => configuredLobbySlides ?? getTdtvLobbySlides(isPublicTdtvSite ? [] : tournaments),
+    [configuredLobbySlides, isPublicTdtvSite, tournaments]
   );
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [lobbySlideIndex, setLobbySlideIndex] = useState(0);
@@ -212,6 +217,25 @@ export default function TdtvViewer() {
     return subscribeToBroadcastPublications(() => {
       setPublicationVersion((value) => value + 1);
     });
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    const refresh = () => {
+      void loadLobbyConfiguration().then((config) => {
+        if (active) {
+          setConfiguredLobbySlides(config.slides);
+          setLobbyError('');
+        }
+      }).catch((error: unknown) => {
+        console.error('Unable to refresh TDTV lobby slides.', error);
+        if (active) setLobbyError('Lobby messages could not be refreshed.');
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
   useEffect(() => {
@@ -545,6 +569,7 @@ export default function TdtvViewer() {
                 <TdtvPlaybackPill isLobbyChannel isVideoReady={isVideoReady} isReplay={isReplay} />
                 <h1>{activeLobbySlide?.title ?? activeChannel.now}</h1>
                 <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
+                {lobbyError && <p role="status">{lobbyError}</p>}
               </div>
             ) : <ViewerMatchOverlay frame={activeOverlay} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />} />}
             <div className="player-controls">
@@ -600,6 +625,16 @@ export default function TdtvViewer() {
             <h2>Tournament Schedule</h2>
           </div>
           <div className="schedule-list">
+            <button
+              type="button"
+              className={`schedule-item schedule-item--live ${isLobbyChannel ? 'active' : ''}`}
+              aria-pressed={isLobbyChannel}
+              onClick={() => navigate(`/tv-guide/channel/${TDTV_LOOP_CHANNEL_ID}`)}
+            >
+              <span className="schedule-item-icon is-live"><Radio size={22} /></span>
+              <span className="schedule-item-copy"><strong>Channel 00 - TDTV Lobby</strong><span>Always-on lobby</span></span>
+              <span className="schedule-live-badge">LIVE</span>
+            </button>
             {schedule.map((entry, index) => {
               const isLive = entry.status === 'LIVE';
               const isActive = entry.channel.id === activeChannel.id;

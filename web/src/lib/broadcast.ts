@@ -695,7 +695,8 @@ export function getTournamentScheduleState(tournament: Tournament): { startsAt: 
 
 export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[], publicOnly = false): BroadcastChannel[] {
   const safeTournaments = Array.isArray(tournaments) ? tournaments : [];
-  const publications = getBroadcastPublications(publicOnly);
+  const completedIds = new Set(safeTournaments.filter((tournament) => tournament.status === 'COMPLETED').map((tournament) => tournament.id));
+  const publications = getBroadcastPublications(publicOnly).filter((publication) => !completedIds.has(publication.tournamentId));
   const directoryChannels = publications.map(publicationToChannel);
   const publicationByTournamentId = new Map(
     publications
@@ -722,7 +723,7 @@ export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[]
     ]
   };
 
-  const tournamentChannels = publicOnly ? [] : safeTournaments.slice(0, 4).map((tournament, index) => {
+  const tournamentChannels = publicOnly ? [] : safeTournaments.filter((tournament) => tournament.status !== 'COMPLETED').slice(0, 4).map((tournament, index) => {
     const activeMatch =
       tournament.matches.find((match) => match.state === 'IN_PROGRESS' || match.state === 'READY') ??
       tournament.matches.find((match) => match.state === 'COMPLETE') ??

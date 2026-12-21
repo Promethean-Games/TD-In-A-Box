@@ -29,12 +29,13 @@ import AdminDirectors from '@/components/AdminDirectors';
 import AdminBroadcastChannels from '@/components/AdminBroadcastChannels';
 import AdminRevenue from '@/components/AdminRevenue';
 import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
+import AdminLobby from '@/components/AdminLobby';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import './AdminConsole.css';
 
 type AdminPage =
-  | 'overview' | 'directors' | 'channels' | 'tournaments' | 'players'
+  | 'overview' | 'directors' | 'channels' | 'lobby' | 'tournaments' | 'players'
   | 'revenue' | 'subscriptions' | 'advertisements'
   | 'moderation' | 'audit-logs' | 'settings';
 type ModerationReason =
@@ -52,6 +53,7 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'directors', label: 'Directors', icon: Users },
       { id: 'channels', label: 'Channels', icon: Radio },
+      { id: 'lobby', label: 'Channel 00 Lobby', icon: Megaphone },
       { id: 'tournaments', label: 'Tournaments', icon: Trophy },
       { id: 'players', label: 'Player Directory', icon: Users }
     ]
@@ -78,6 +80,7 @@ const pageTitles: Record<AdminPage, { title: string; subtitle: string }> = {
   overview: { title: 'Platform overview', subtitle: 'Live Billiards Tournaments' },
   directors: { title: 'Directors', subtitle: 'Invite and manage director accounts.' },
   channels: { title: 'Channels', subtitle: 'Inspect TDTV broadcasts and shared channel records.' },
+  lobby: { title: 'Channel 00 Lobby', subtitle: 'Manage the rotating lobby slides and custom messages.' },
   tournaments: { title: 'Tournaments', subtitle: 'Global tournament records and progression status.' },
   players: { title: 'Player Directory', subtitle: 'Tournament participant records; these are not verified global identities.' },
   revenue: { title: 'Revenue', subtitle: 'Verified collections and recurring revenue reporting.' },
@@ -842,6 +845,8 @@ export default function AdminConsole() {
         )}
 
         {page === 'directors' && <AdminDirectors refreshKey={refreshKey} />}
+
+        {page === 'lobby' && <AdminLobby />}
 
         {page === 'channels' && (
           <div className="admin-page-content">

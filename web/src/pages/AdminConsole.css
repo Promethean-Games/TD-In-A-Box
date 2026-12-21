@@ -1575,3 +1575,26 @@ button.admin-stat:hover {
     flex-direction: column;
   }
 }
+.admin-lobby-slide {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #485466;
+  border-radius: 8px;
+}
+
+.admin-lobby-slide label {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-lobby-slide input,
+.admin-lobby-slide textarea {
+  width: 100%;
+  padding: 8px;
+  color: inherit;
+  background: #192334;
+  border: 1px solid #66758a;
+  border-radius: 4px;
+}
