@@ -15,7 +15,12 @@ data class TournamentConfiguration(
     val seedingMethod: String = "manual",
     val notes: String = "",
     val formatSettings: Map<String, String> = emptyMap(),
-    val modificationPoint: Int? = null
+    val modificationPoint: Int? = null,
+    val greenFee: Double = 0.0,
+    val addedMoney: Double = 0.0,
+    val deductions: Double = 0.0,
+    // Per-position shares in basis points (10000 = 100%); empty retains fixed payoutStructure.
+    val payoutBasisPoints: List<Int> = emptyList()
 )
 
 @Serializable

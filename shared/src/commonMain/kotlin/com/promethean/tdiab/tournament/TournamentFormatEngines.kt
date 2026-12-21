@@ -16,6 +16,8 @@ import com.promethean.tdiab.domain.TournamentPhase
 import com.promethean.tdiab.domain.TournamentResult
 import com.promethean.tdiab.domain.TournamentStatus
 
+internal const val CHIP_STARTING_STACK = 100
+
 interface TournamentFormatEngine {
     fun generateBracket(tournament: Tournament): DomainResult<Tournament>
     fun completeMatch(tournament: Tournament, matchId: String, winnerId: String, score: String = ""): DomainResult<Tournament>
@@ -747,7 +749,7 @@ object ChipTournamentFormatEngine : TournamentFormatEngine {
         return SingleEliminationFormatEngine.generateBracket(tournament).mapTournament { updated ->
             updated.copy(
                 matches = updated.matches.map { it.copy(stage = MatchStage.CHIP) },
-                players = updated.players.map { if (it.chips <= 0) it.copy(chips = 100) else it },
+                players = updated.players.map { if (it.chips <= 0) it.copy(chips = CHIP_STARTING_STACK) else it },
                 tournamentPhase = TournamentPhase.BRACKET
             )
         }

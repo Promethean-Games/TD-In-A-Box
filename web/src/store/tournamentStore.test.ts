@@ -54,6 +54,46 @@ afterAll(() => {
 });
 
 describe('tournament participant tier capacity', () => {
+  it('persists a selected late entrant without regenerating the bracket', () => {
+    const tournament = tournamentModule.db.create('Late entry persistence', 'SINGLE_ELIMINATION', { payoutPositions: 1 });
+    const store = storeModule.useTournamentStore.getState();
+    expect(store.addPlayer(tournament.id, 'Late test A')).toBe(true);
+    expect(store.addPlayer(tournament.id, 'Late test B')).toBe(true);
+    expect(store.addPlayer(tournament.id, 'Late test C')).toBe(true);
+    store.generateBracket(tournament.id);
+    const generated = tournamentModule.db.getById(tournament.id)!;
+    const bye = tournamentModule.TournamentEngine.eligibleLateEntryByes(generated)[0];
+    expect(bye).toBeDefined();
+    expect(store.addPlayer(tournament.id, 'Late test D', bye.id)).toBe(true);
+    const saved = tournamentModule.db.getById(tournament.id)!;
+    expect(saved.matches.map((match) => match.id)).toEqual(generated.matches.map((match) => match.id));
+    expect(saved.matches.find((match) => match.id === bye.id)?.entrants).toHaveLength(2);
+    expect(saved.players).toHaveLength(4);
+    expect(store.addPlayer(tournament.id, 'Late test E', bye.id)).toBe(false);
+    expect(tournamentModule.db.getById(tournament.id)?.players).toHaveLength(4);
+  });
+
+  it('enforces tier limits when BYEs are still available', () => {
+    storage.setItem('tdiab_current_user', JSON.stringify({
+      id: 'late-capacity-test', name: 'Capacity Test', email: 'capacity@example.test',
+      role: 'USER', tier: 'PRO_PLUS', status: 'ACTIVE', verified: false, venueIds: [], permissions: []
+    }));
+    let tournament = tournamentModule.db.create('Late capacity', 'SINGLE_ELIMINATION', { payoutPositions: 1 });
+    for (let index = 0; index < 47; index += 1) {
+      tournament = tournamentModule.TournamentEngine.addPlayer(tournament, `Capacity player ${index}`);
+    }
+    tournament = tournamentModule.TournamentEngine.generateBracket(tournament);
+    const store = storeModule.useTournamentStore.getState();
+    const firstBye = tournamentModule.TournamentEngine.eligibleLateEntryByes(tournament)[0];
+    expect(store.addPlayer(tournament.id, 'Last permitted', firstBye.id)).toBe(true);
+    tournament = tournamentModule.db.getById(tournament.id)!;
+    const nextBye = tournamentModule.TournamentEngine.eligibleLateEntryByes(tournament)[0];
+    expect(nextBye).toBeDefined();
+    expect(store.addPlayer(tournament.id, 'Over the limit', nextBye.id)).toBe(false);
+    expect(storeModule.useTournamentStore.getState().error).toContain('player limit reached');
+    expect(tournamentModule.db.getById(tournament.id)?.players).toHaveLength(48);
+  });
+
   it('rejects duplicate names and preserves failed submissions', () => {
     const tournament = tournamentModule.db.create('Name test', 'SINGLE_ELIMINATION');
     const store = storeModule.useTournamentStore.getState();

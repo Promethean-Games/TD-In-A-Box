@@ -4,6 +4,7 @@ import kotlinx.datetime.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import com.promethean.tdiab.tournament.TournamentFormatEngineRegistry
+import com.promethean.tdiab.tournament.LateEntry
 import kotlin.random.Random
 
 @Serializable
@@ -194,6 +195,15 @@ interface WorkspaceStore {
 
 object TournamentRosterService {
     fun addPlayerToTournament(tournament: Tournament, player: Player): DomainResult<Tournament> {
+        if (tournament.bracketGenerated || tournament.matches.isNotEmpty() ||
+            tournament.status == TournamentStatus.ACTIVE || tournament.status == TournamentStatus.COMPLETED
+        ) {
+            return DomainResult.Failure(DomainError.TournamentConfigurationLocked("Use a selected BYE for late entry after bracket generation."))
+        }
+        return addLatePlayerToRoster(tournament, player)
+    }
+
+    internal fun addLatePlayerToRoster(tournament: Tournament, player: Player): DomainResult<Tournament> {
         if (tournament.players.any { it.id == player.id } || tournament.entries.any { it.playerId == player.id }) {
             return DomainResult.Failure(DomainError.PlayerAlreadyAssigned("Player is already on this tournament roster."))
         }
@@ -220,7 +230,7 @@ object TournamentRosterService {
                 players = tournament.players + player,
                 entries = tournament.entries + entry,
                 seedOrder = if (tournament.seedOrder.contains(player.id)) tournament.seedOrder else tournament.seedOrder + player.id,
-                tournamentPhase = TournamentPhase.REGISTRATION
+                tournamentPhase = if (tournament.bracketGenerated) tournament.tournamentPhase else TournamentPhase.REGISTRATION
             )
         )
     }
@@ -314,7 +324,11 @@ data class Tournament(
     val entryFee: Double = 0.0,
     val playerCapacity: Int = 0,
     val payoutStructure: Map<Int, Double> = emptyMap(),
-    val formatSettings: Map<String, String> = emptyMap()
+    val formatSettings: Map<String, String> = emptyMap(),
+    val greenFee: Double = 0.0,
+    val addedMoney: Double = 0.0,
+    val deductions: Double = 0.0,
+    val payoutBasisPoints: List<Int> = emptyList()
 )
 
 @Serializable
@@ -501,7 +515,7 @@ sealed interface TournamentCommand {
     data class StartMatch(val matchId: String) : TournamentCommand
     data class CompleteMatch(val matchId: String, val winnerId: String, val score: String = "") : TournamentCommand
     data class CorrectMatchResult(val matchId: String, val winnerId: String, val score: String = "") : TournamentCommand
-    data class AddLatePlayer(val player: Player) : TournamentCommand
+    data class AddLatePlayer(val player: Player, val byeMatchId: String? = null) : TournamentCommand
     data class CreateTemplate(val name: String) : TournamentCommand
     data class ArchiveTournament(val reason: String = "Archived") : TournamentCommand
 }
@@ -814,7 +828,8 @@ class TournamentEngine {
 
         return when (command) {
             is TournamentCommand.AddPlayer -> {
-                if (tournament.status == TournamentStatus.ACTIVE || tournament.status == TournamentStatus.COMPLETED) {
+                if (tournament.bracketGenerated || tournament.matches.isNotEmpty() ||
+                    tournament.status == TournamentStatus.ACTIVE || tournament.status == TournamentStatus.COMPLETED) {
                     DomainResult.Failure(DomainError.TournamentConfigurationLocked())
                 } else if (tournament.players.any { it.id == command.player.id }) {
                     DomainResult.Failure(DomainError.PlayerAlreadyAssigned())
@@ -858,6 +873,9 @@ class TournamentEngine {
                 val playerExists = tournament.players.any { it.id == command.playerId }
                 if (!playerExists) {
                     DomainResult.Failure(DomainError.InvalidPlayer())
+                } else if (tournament.bracketGenerated || tournament.matches.isNotEmpty() ||
+                    tournament.status == TournamentStatus.ACTIVE || tournament.status == TournamentStatus.COMPLETED) {
+                    DomainResult.Failure(DomainError.TournamentConfigurationLocked())
                 } else {
                     val updated = tournament.copy(
                         players = tournament.players.filter { it.id != command.playerId },
@@ -869,6 +887,10 @@ class TournamentEngine {
             }
 
             is TournamentCommand.GenerateBracket -> {
+                if (tournament.bracketGenerated || tournament.matches.isNotEmpty() ||
+                    tournament.status == TournamentStatus.ACTIVE || tournament.status == TournamentStatus.COMPLETED) {
+                    return DomainResult.Failure(DomainError.TournamentConfigurationLocked("Existing brackets cannot be replaced."))
+                }
                 val formatEngine = TournamentFormatEngineRegistry.forFormat(tournament.format)
                     ?: return DomainResult.Failure(DomainError.FeatureNotAvailable("Format ${tournament.format} is not supported yet."))
                 formatEngine.generateBracket(tournament).mapTournamentState(state)
@@ -939,32 +961,7 @@ class TournamentEngine {
             }
 
             is TournamentCommand.AddLatePlayer -> {
-                if (tournament.status == TournamentStatus.ACTIVE || tournament.status == TournamentStatus.COMPLETED) {
-                    DomainResult.Failure(DomainError.InvalidLateEntry())
-                } else {
-                    val entry = TournamentEntry(
-                        id = "entry_${tournament.id}_${command.player.id}",
-                        tournamentId = tournament.id,
-                        playerId = command.player.id,
-                        displayName = command.player.displayName,
-                        seed = if (command.player.seed > 0) command.player.seed else tournament.entries.size + 1,
-                        status = command.player.status,
-                        createdAt = Clock.System.now().toString(),
-                        updatedAt = Clock.System.now().toString()
-                    )
-                    val updated = tournament.copy(
-                        players = tournament.players + command.player,
-                        entries = tournament.entries + entry,
-                        seedOrder = tournament.seedOrder + command.player.id,
-                        matches = if (tournament.bracketGenerated) emptyList() else tournament.matches,
-                        bracketGenerated = if (tournament.bracketGenerated) false else tournament.bracketGenerated,
-                        result = if (tournament.bracketGenerated) TournamentResult() else tournament.result,
-                        currentRound = if (tournament.bracketGenerated) 1 else tournament.currentRound,
-                        status = if (tournament.bracketGenerated) TournamentStatus.DRAFT else tournament.status,
-                        tournamentPhase = TournamentPhase.REGISTRATION
-                    )
-                    DomainResult.Success(state.copy(tournament = updated, errors = emptyList()))
-                }
+                LateEntry.add(tournament, command.player, command.byeMatchId).mapTournamentState(state)
             }
 
             is TournamentCommand.CreateTemplate -> {

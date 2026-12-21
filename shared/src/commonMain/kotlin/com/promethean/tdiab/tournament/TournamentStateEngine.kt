@@ -22,6 +22,10 @@ class TournamentStateEngine(private val coreEngine: TournamentEngine = Tournamen
             format = configuration.format,
             playerCapacity = configuration.playerCapacity,
             entryFee = configuration.entryFee,
+            greenFee = configuration.greenFee,
+            addedMoney = configuration.addedMoney,
+            deductions = configuration.deductions,
+            payoutBasisPoints = configuration.payoutBasisPoints,
             tables = List(configuration.numberOfTables) { index ->
                 Table(id = "table-${index + 1}", label = "Table ${index + 1}")
             },
@@ -71,7 +75,8 @@ class TournamentStateEngine(private val coreEngine: TournamentEngine = Tournamen
     fun startTournament(state: TournamentState): DomainResult<TournamentState> = apply(state, TournamentCommand.StartTournament)
     fun generateBracket(state: TournamentState): DomainResult<TournamentState> = apply(state, TournamentCommand.GenerateBracket)
     fun addPlayer(state: TournamentState, player: Player): DomainResult<TournamentState> = apply(state, TournamentCommand.AddPlayer(player))
-    fun addLatePlayer(state: TournamentState, player: Player): DomainResult<TournamentState> = apply(state, TournamentCommand.AddLatePlayer(player))
+    fun addLatePlayer(state: TournamentState, player: Player, byeMatchId: String? = null): DomainResult<TournamentState> =
+        apply(state, TournamentCommand.AddLatePlayer(player, byeMatchId))
     fun checkInPlayer(state: TournamentState, playerId: String, checkedIn: Boolean = true): DomainResult<TournamentState> = apply(state, TournamentCommand.CheckInPlayer(playerId, checkedIn))
     fun assignTable(state: TournamentState, matchId: String, tableId: String): DomainResult<TournamentState> = apply(state, TournamentCommand.AssignTable(matchId, tableId))
     fun startMatch(state: TournamentState, matchId: String): DomainResult<TournamentState> = apply(state, TournamentCommand.StartMatch(matchId))

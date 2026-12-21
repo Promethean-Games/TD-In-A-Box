@@ -809,6 +809,95 @@ export const db = new TournamentDatabase();
 
 // Tournament Engine
 export class TournamentEngine {
+  private static lateEntryDescendants(tournament: Tournament, source: Match): Set<string> {
+    const affected = new Set([source.id]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const match of tournament.matches) {
+        if (affected.has(match.id)) continue;
+        const dependent = tournament.format === 'DOUBLE_ELIMINATION'
+          ? (match.sourceDependencies ?? []).some((dependency) => affected.has(dependency.substring(0, dependency.lastIndexOf(':'))))
+          : tournament.matches.some((parent) => affected.has(parent.id) &&
+            match.round === parent.round + 1 && match.slot === Math.floor(parent.slot / 2));
+        if (dependent) { affected.add(match.id); changed = true; }
+      }
+    }
+    return affected;
+  }
+
+  static eligibleLateEntryByes(tournament: Tournament): Match[] {
+    if (!tournament.bracketGenerated || !['READY', 'ACTIVE'].includes(tournament.status)) return [];
+    if (tournament.format === 'DOUBLE_ELIMINATION' &&
+      !tournament.matches.some((match) => (match.sourceDependencies ?? []).length > 0)) return [];
+    return tournament.matches.filter((match) => {
+      if (match.round !== 1 || match.state !== 'BYE' || match.entrants.length !== 1 ||
+        (tournament.format === 'DOUBLE_ELIMINATION' && match.stage !== 'WINNERS')) return false;
+      const affected = this.lateEntryDescendants(tournament, match);
+      return !tournament.matches.some((candidate) => candidate.id !== match.id && affected.has(candidate.id) &&
+        (candidate.state === 'IN_PROGRESS' || candidate.state === 'COMPLETE'));
+    }).sort((a, b) => a.slot - b.slot);
+  }
+
+  static addLatePlayer(tournament: Tournament, playerName: string, byeId: string): Tournament {
+    const bye = this.eligibleLateEntryByes(tournament).find((match) => match.id === byeId);
+    if (!bye) throw new Error('This BYE is no longer available for a late entrant.');
+    const name = playerName.trim();
+    if (!name) throw new Error('Enter a player name.');
+    if (hasRosterName(tournament.players.map((player) => player.displayName), name)) {
+      throw new Error('A player with this name is already on the roster. Add a last name or use a number.');
+    }
+    const player: Player = {
+      id: uuidv4(), displayName: name, entryOrder: tournament.players.length + 1,
+      seed: tournament.players.length + 1, status: 'REGISTERED', wins: 0, losses: 0,
+      eliminated: false, identityMode: 'UNRESOLVED', universalProfileId: null
+    };
+    const affected = this.lateEntryDescendants(tournament, bye);
+    let matches: Match[] = tournament.matches.map((match) => {
+      if (match.id === bye.id) return { ...match, entrants: [...match.entrants, player.id], state: 'PENDING', winnerId: null, loserId: null, result: null };
+      if (!affected.has(match.id)) return match;
+      return { ...match, entrants: [], state: 'PENDING', winnerId: null, loserId: null, result: null, resolvedDependencies: [] };
+    });
+    if (tournament.format === 'DOUBLE_ELIMINATION') {
+      for (const source of matches.filter((match) => !affected.has(match.id) && (match.state === 'COMPLETE' || match.state === 'BYE'))) {
+        if (source.winnerDestination && affected.has(source.winnerDestination)) {
+          matches = this.deliverDoubleEliminationEntrant(matches, source.winnerDestination, `${source.id}:W`, source.winnerId);
+        }
+        if (source.loserDestination && affected.has(source.loserDestination)) {
+          matches = this.deliverDoubleEliminationEntrant(matches, source.loserDestination, `${source.id}:L`, source.loserId);
+        }
+      }
+      matches = this.resolveDoubleEliminationByes(matches);
+      if (tournament.status === 'ACTIVE') matches = this.scheduleDoubleEliminationMatches(matches, tournament.tableCount, tournament.tableAssignments);
+    } else {
+      for (const match of matches.filter((entry) => affected.has(entry.id) && entry.round > 1).sort((a, b) => a.round - b.round || a.slot - b.slot)) {
+        const feeders = matches.filter((entry) => entry.round === match.round - 1 && Math.floor(entry.slot / 2) === match.slot);
+        const entrants = feeders.map((entry) => this.getMatchWinner(entry)).filter((id): id is string => Boolean(id));
+        const isBye = feeders.length === 1 && entrants.length === 1;
+        matches = matches.map((entry) => entry.id === match.id ? {
+          ...entry, entrants, state: isBye ? 'BYE' : 'PENDING', winnerId: isBye ? entrants[0] : null
+        } : entry);
+      }
+      if (tournament.status === 'ACTIVE') {
+        const inProgress = matches.filter((match) => match.state === 'IN_PROGRESS').length;
+        const available = Math.max(0, Math.max(1, tournament.tableCount) - inProgress);
+        const candidates = matches.filter((match) => match.state !== 'IN_PROGRESS' && match.state !== 'COMPLETE' &&
+          match.state !== 'BYE' && match.entrants.length === 2);
+        const assigned = new Set(Object.values(tournament.tableAssignments ?? {}));
+        const ready = new Set([...candidates.filter((match) => assigned.has(match.id)),
+          ...candidates.filter((match) => !assigned.has(match.id))].slice(0, available).map((match) => match.id));
+        matches = matches.map((match) => candidates.includes(match) ? { ...match, state: ready.has(match.id) ? 'READY' : 'PENDING' } : match);
+      }
+    }
+    const updated = { ...tournament, players: [...tournament.players, player], matches,
+      tableAssignments: assignTournamentTables(matches, tournament.tableCount, tournament.tableAssignments) };
+    const payout = this.calculatePayouts(updated);
+    if (payout.calculation && !payout.calculation.ok) {
+      throw new Error(`Cannot add late entrant: ${payout.calculation.error} Adjust the payout settings first.`);
+    }
+    return db.update({ ...updated, payouts: payout.payouts });
+  }
+
   static addPlayer(tournament: Tournament, playerName: string): Tournament {
     if (tournament.bracketGenerated) {
       throw new Error('Cannot add players after bracket is generated');
@@ -1403,15 +1492,16 @@ export class TournamentEngine {
 
   private static buildSingleEliminationBracket(players: Player[]): Match[] {
     const matches: Match[] = [];
-    const playerIds = players.map((p) => p.id);
+    const playerIds = [...players].sort((a, b) => a.seed - b.seed || a.id.localeCompare(b.id)).map((p) => p.id);
+    const bracketSize = this.nextPowerOfTwo(playerIds.length);
 
     // Build round one from seeded player order.
-    for (let i = 0; i < playerIds.length; i += 2) {
-      const entrants = [playerIds[i], playerIds[i + 1]].filter(Boolean);
+    for (let i = 0; i < bracketSize / 2; i += 1) {
+      const entrants = [playerIds[i], playerIds[bracketSize - i - 1]].filter(Boolean);
       matches.push({
         id: uuidv4(),
         round: 1,
-        slot: i / 2,
+        slot: i,
         entrants,
         winnerId: entrants.length === 1 ? entrants[0] : null,
         loserId: null,
@@ -1462,7 +1552,7 @@ export class TournamentEngine {
       const roundMatches = updated.filter((m) => m.round === round).sort((a, b) => a.slot - b.slot);
       for (let index = 0; index < roundMatches.length; index += 1) {
         const match = roundMatches[index];
-        if (match.state === 'COMPLETE') continue;
+        if (match.state === 'COMPLETE' || match.state === 'IN_PROGRESS') continue;
 
         const feederA = updated.find((m) => m.round === round - 1 && m.slot === match.slot * 2);
         const feederB = updated.find((m) => m.round === round - 1 && m.slot === (match.slot * 2) + 1);

@@ -66,15 +66,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.promethean.tdiab.domain.DomainResult
+import com.promethean.tdiab.domain.Match
 import com.promethean.tdiab.domain.MatchState
 import com.promethean.tdiab.domain.Player
 import com.promethean.tdiab.domain.PlayerIdentityDecision
 import com.promethean.tdiab.domain.PlayerSelectionWorkflow
+import com.promethean.tdiab.domain.PayoutCalculation
 import com.promethean.tdiab.domain.Tournament
 import com.promethean.tdiab.domain.TournamentConfiguration
 import com.promethean.tdiab.domain.TournamentEntry
 import com.promethean.tdiab.domain.TournamentFormat
+import com.promethean.tdiab.domain.TournamentFinanceCalculator
+import com.promethean.tdiab.domain.TournamentPayoutSettings
+import com.promethean.tdiab.domain.TournamentPayoutSettingsService
 import com.promethean.tdiab.domain.TournamentRosterService
+import com.promethean.tdiab.tournament.LateEntry
 import com.promethean.tdiab.domain.TournamentState
 import com.promethean.tdiab.domain.TournamentStatus
 import com.promethean.tdiab.domain.WorkspaceSnapshot
@@ -85,12 +91,25 @@ import com.promethean.tdiab.broadcast.FeaturedTableScoringState
 import com.promethean.tdiab.persistence.AndroidFileWorkspaceStore
 import com.promethean.tdiab.tournament.TournamentStateEngine
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.round
 
 enum class WorkspaceTab {
     SETUP,
     ROSTER,
     BRACKET,
     MATCHES
+}
+
+private fun parsePayoutPercentages(value: String): List<Int>? {
+    if (value.isBlank()) return emptyList()
+    return value.split(",").map { part ->
+        val number = part.trim().toDoubleOrNull() ?: return null
+        val basisPoints = number * 100
+        if (!basisPoints.isFinite() || basisPoints < 0 || basisPoints > 10_000 ||
+            abs(basisPoints - round(basisPoints)) > 0.000001) return null
+        round(basisPoints).toInt()
+    }
 }
 
 private val featuredScoringStateSaver = listSaver<FeaturedTableScoringState, Any?>(
@@ -156,6 +175,15 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
     var tournamentName by rememberSaveable { mutableStateOf("Riverside 9-Ball Open") }
     var tournamentCapacity by rememberSaveable { mutableStateOf("32") }
     var tournamentTables by rememberSaveable { mutableStateOf("8") }
+    var entryFeeInput by rememberSaveable { mutableStateOf("0") }
+    var greenFeeInput by rememberSaveable { mutableStateOf("0") }
+    var payoutInput by rememberSaveable { mutableStateOf("") }
+    var editEntryFee by rememberSaveable { mutableStateOf("0") }
+    var editGreenFee by rememberSaveable { mutableStateOf("0") }
+    var editPayout by rememberSaveable { mutableStateOf("") }
+    var validateNextEntrant by rememberSaveable { mutableStateOf(true) }
+    var replaceFixedPayouts by rememberSaveable { mutableStateOf(false) }
+    var showPayoutEditor by rememberSaveable { mutableStateOf(false) }
     var tournamentState by remember {
         mutableStateOf(
             stateEngine.createTournament(
@@ -175,6 +203,7 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
     var creationConfirmed by rememberSaveable { mutableStateOf(false) }
     var lastAddedPlayerId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedMatchId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedByeId by rememberSaveable { mutableStateOf<String?>(null) }
     var featuredScoringState by rememberSaveable(stateSaver = featuredScoringStateSaver) {
         mutableStateOf(FeaturedTableScoringState())
     }
@@ -183,6 +212,15 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
     val coroutineScope = rememberCoroutineScope()
 
     val tournament = tournamentState.tournament
+    LaunchedEffect(tournament.id, tournament.entryFee, tournament.greenFee, tournament.payoutBasisPoints, tournament.payoutStructure) {
+        editEntryFee = tournament.entryFee.toString()
+        editGreenFee = tournament.greenFee.toString()
+        editPayout = tournament.payoutBasisPoints.joinToString(", ") { basisPoints ->
+            if (basisPoints % 100 == 0) (basisPoints / 100).toString()
+            else "${basisPoints / 100}.${(basisPoints % 100).toString().padStart(2, '0')}"
+        }
+        replaceFixedPayouts = false
+    }
     val selectionState = remember(query, universalPlayers, selectedPlayerId, decision) {
         PlayerSelectionWorkflow.evaluate(
             query = query,
@@ -195,10 +233,14 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
     val lastAddedPlayer = universalPlayers.firstOrNull { it.id == lastAddedPlayerId }
     val selectedMatch = tournament.matches.firstOrNull { it.id == selectedMatchId } ?: tournament.matches.firstOrNull()
 
-    fun persistWorkspace(currentTournament: Tournament = tournamentState.tournament, currentPlayers: List<Player> = universalPlayers) {
+    fun persistWorkspace(
+        currentTournament: Tournament = tournamentState.tournament,
+        currentPlayers: List<Player> = universalPlayers,
+        savedMessage: String = "Workspace saved."
+    ) {
         coroutineScope.launch {
             when (val saved = workspaceStore.save(WorkspaceSnapshot(tournament = currentTournament, players = currentPlayers))) {
-                is DomainResult.Success -> feedbackMessage = "Workspace saved."
+                is DomainResult.Success -> feedbackMessage = savedMessage
                 is DomainResult.Failure -> feedbackMessage = saved.error.message
             }
         }
@@ -219,33 +261,100 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
         }
     }
 
-    fun addPlayerToRoster(player: Player, currentPlayers: List<Player> = universalPlayers) {
-        when (val result = TournamentRosterService.addPlayerToTournament(tournament, player)) {
+    val eligibleByes = remember(tournament) { LateEntry.eligibleByes(tournament) }
+
+    fun addPlayerToRoster(player: Player, currentPlayers: List<Player> = universalPlayers): Boolean {
+        val result = if (tournament.bracketGenerated || tournament.matches.isNotEmpty()) {
+            when (val late = stateEngine.addLatePlayer(tournamentState, player, selectedByeId)) {
+                is DomainResult.Success -> DomainResult.Success(late.value.tournament)
+                is DomainResult.Failure -> late
+            }
+        } else TournamentRosterService.addPlayerToTournament(tournament, player)
+        return when (result) {
             is DomainResult.Success -> {
                 tournamentState = TournamentState(result.value)
+                selectedByeId = null
                 lastAddedPlayerId = player.id
                 feedbackMessage = "${player.displayName} added to the roster."
                 decision = PlayerIdentityDecision.SELECT_EXISTING_PLAYER
                 selectedPlayerId = player.id
                 creationConfirmed = false
                 persistWorkspace(result.value, currentPlayers)
+                true
             }
 
+            is DomainResult.Failure -> {
+                feedbackMessage = result.error.message
+                false
+            }
+        }
+    }
+
+    fun savePayoutSettings() {
+        val entry = editEntryFee.toDoubleOrNull()
+        val green = editGreenFee.toDoubleOrNull()
+        val percentages = parsePayoutPercentages(editPayout)
+        if (entry == null || green == null || percentages == null) {
+            feedbackMessage = "Enter valid fees and payout percentages with at most two decimal places."
+            return
+        }
+        when (val result = TournamentPayoutSettingsService.update(
+            tournamentState.tournament,
+            TournamentPayoutSettings(entry, green, percentages),
+            validateNextEntrant = validateNextEntrant,
+            replaceFixedPayouts = replaceFixedPayouts
+        )) {
             is DomainResult.Failure -> feedbackMessage = result.error.message
+            is DomainResult.Success -> {
+                tournamentState = tournamentState.copy(tournament = result.value)
+                showPayoutEditor = false
+                val message = if (validateNextEntrant) {
+                    "Payout settings saved for the next entrant. Current payouts may differ."
+                } else "Payout settings saved."
+                feedbackMessage = message
+                persistWorkspace(result.value, universalPlayers, message)
+            }
         }
     }
 
     fun createTournamentShell() {
         val capacity = tournamentCapacity.toIntOrNull() ?: 32
         val tables = tournamentTables.toIntOrNull() ?: 8
-        tournamentState = stateEngine.createTournament(
+        val entryFee = entryFeeInput.toDoubleOrNull()
+        val greenFee = greenFeeInput.toDoubleOrNull()
+        val percentages = if (payoutInput.isBlank()) emptyList() else payoutInput.split(",").map { part ->
+            val percentage = part.trim().toIntOrNull()
+            percentage?.takeIf { it in 0..100 }?.times(100)
+        }
+        if (entryFee == null || greenFee == null || percentages.any { it == null }) {
+            feedbackMessage = "Enter valid fees and whole-number payout percentages."
+            return
+        }
+        val created = stateEngine.createTournament(
             TournamentConfiguration(
                 name = tournamentName.ifBlank { "Untitled Tournament" },
                 format = TournamentFormat.SINGLE_ELIMINATION,
                 playerCapacity = capacity,
-                numberOfTables = tables
+                numberOfTables = tables,
+                entryFee = entryFee,
+                greenFee = greenFee,
+                payoutBasisPoints = percentages.filterNotNull()
             )
         )
+        when (val finances = TournamentFinanceCalculator.calculate(created.tournament)) {
+            is DomainResult.Failure -> {
+                feedbackMessage = finances.error.message
+                return
+            }
+            is DomainResult.Success -> {
+                val payouts = finances.value.percentagePayouts
+                if (payouts is PayoutCalculation.Invalid) {
+                    feedbackMessage = payouts.message
+                    return
+                }
+            }
+        }
+        tournamentState = created
         feedbackMessage = "Tournament shell created."
         selectedTab = WorkspaceTab.ROSTER
         persistWorkspace(tournamentState.tournament, universalPlayers)
@@ -277,10 +386,11 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
         )
         createdState.createdPlayer?.let { createdPlayer ->
             val nextPlayers = updatedPlayers + createdPlayer
-            universalPlayers = nextPlayers
-            selectedPlayerId = createdPlayer.id
-            addPlayerToRoster(createdPlayer, nextPlayers)
-            selectedTab = WorkspaceTab.ROSTER
+            if (addPlayerToRoster(createdPlayer, nextPlayers)) {
+                universalPlayers = nextPlayers
+                selectedPlayerId = createdPlayer.id
+                selectedTab = WorkspaceTab.ROSTER
+            }
         }
     }
 
@@ -289,10 +399,7 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
     }
 
     fun startMatch(matchId: String) {
-        applyResult(stateEngine.addPlayer(tournamentState, Player("tmp", "tmp")), "")
-        applyResult(stateEngine.checkInPlayer(tournamentState, "tmp"), "")
-        applyResult(stateEngine.startTournament(tournamentState), "")
-        applyResult(stateEngine.assignTable(tournamentState, matchId, tournament.tables.firstOrNull()?.id ?: ""), "")
+        applyResult(stateEngine.startMatch(tournamentState, matchId), "Match started.")
     }
 
     MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
@@ -332,6 +439,12 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
                                 onTournamentCapacityChange = { tournamentCapacity = it },
                                 tournamentTables = tournamentTables,
                                 onTournamentTablesChange = { tournamentTables = it },
+                                entryFeeInput = entryFeeInput,
+                                onEntryFeeChange = { entryFeeInput = it },
+                                greenFeeInput = greenFeeInput,
+                                onGreenFeeChange = { greenFeeInput = it },
+                                payoutInput = payoutInput,
+                                onPayoutChange = { payoutInput = it },
                                 onCreateTournament = ::createTournamentShell,
                                 tournament = tournament,
                                 feedbackMessage = feedbackMessage,
@@ -363,7 +476,7 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
                                     creationConfirmed = false
                                     feedbackMessage = null
                                 },
-                                onAddSelected = { selectedPlayer?.let(::addPlayerToRoster) },
+                                onAddSelected = { selectedPlayer?.let { addPlayerToRoster(it) } },
                                 onCreateNew = {
                                     decision = PlayerIdentityDecision.CREATE_NEW_PLAYER
                                     selectedPlayerId = null
@@ -380,6 +493,28 @@ fun TdiabApp(workspaceStore: WorkspaceStore) {
                                 onCreatePlayer = ::createAndAddPlayer,
                                 entries = tournament.entries,
                                 rosterPlayers = universalPlayers,
+                                bracketGenerated = tournament.bracketGenerated || tournament.matches.isNotEmpty(),
+                                eligibleByes = eligibleByes,
+                                selectedByeId = selectedByeId,
+                                onSelectBye = { selectedByeId = it },
+                                showPayoutEditor = showPayoutEditor,
+                                onShowPayoutEditor = { showPayoutEditor = it },
+                                editEntryFee = editEntryFee,
+                                onEditEntryFee = { editEntryFee = it },
+                                editGreenFee = editGreenFee,
+                                onEditGreenFee = { editGreenFee = it },
+                                editPayout = editPayout,
+                                onEditPayout = { editPayout = it },
+                                validateNextEntrant = validateNextEntrant,
+                                onValidateNextEntrant = { validateNextEntrant = it },
+                                hasFixedPayouts = tournament.payoutStructure.isNotEmpty(),
+                                replaceFixedPayouts = replaceFixedPayouts,
+                                onReplaceFixedPayouts = {
+                                    replaceFixedPayouts = it
+                                    if (!it && tournament.payoutStructure.isNotEmpty()) editPayout = ""
+                                },
+                                onSavePayoutSettings = ::savePayoutSettings,
+                                canEditPayouts = tournament.status != TournamentStatus.COMPLETED,
                                 lastAddedPlayer = lastAddedPlayer,
                                 errorMessage = feedbackMessage ?: selectionState.error
                             )
@@ -553,6 +688,12 @@ private fun SetupScreen(
     onTournamentCapacityChange: (String) -> Unit,
     tournamentTables: String,
     onTournamentTablesChange: (String) -> Unit,
+    entryFeeInput: String,
+    onEntryFeeChange: (String) -> Unit,
+    greenFeeInput: String,
+    onGreenFeeChange: (String) -> Unit,
+    payoutInput: String,
+    onPayoutChange: (String) -> Unit,
     onCreateTournament: () -> Unit,
     tournament: Tournament,
     feedbackMessage: String?,
@@ -603,6 +744,16 @@ private fun SetupScreen(
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
+            Text("Entry fee (includes green fee)", color = Color(0xFFB2BDD0), fontSize = 12.sp)
+            OutlinedTextField(value = entryFeeInput, onValueChange = onEntryFeeChange, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+            Text("Green fee per player", color = Color(0xFFB2BDD0), fontSize = 12.sp)
+            OutlinedTextField(value = greenFeeInput, onValueChange = onGreenFeeChange, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+            Text("Payout percentages (e.g. 60, 40; blank for none)", color = Color(0xFFB2BDD0), fontSize = 12.sp)
+            OutlinedTextField(value = payoutInput, onValueChange = onPayoutChange, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+            Spacer(modifier = Modifier.height(14.dp))
             Button(onClick = onCreateTournament, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDF1E2D)), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Create Tournament Shell")
             }
@@ -615,6 +766,25 @@ private fun SetupScreen(
             MetricRow("Roster", "${tournament.entries.size} players")
             MetricRow("Bracket", if (tournament.bracketGenerated) "Generated" else "Pending")
             MetricRow("Matches", tournament.matches.size.toString())
+            when (val finances = TournamentFinanceCalculator.calculate(tournament)) {
+                is DomainResult.Failure -> Text(finances.error.message, color = Color(0xFFFFB4B8))
+                is DomainResult.Success -> {
+                    fun money(cents: Long) = "$${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
+                    MetricRow("Entry fees due", money(finances.value.entryFeesCents))
+                    MetricRow("Green fees included", money(finances.value.greenFeesCents))
+                    MetricRow("Prize pool", money(finances.value.prizePoolCents))
+                    when (val payouts = finances.value.percentagePayouts) {
+                        is PayoutCalculation.Valid -> payouts.groups.forEach {
+                            MetricRow("Place ${it.firstPosition}${if (it.recipients > 1) "–${it.firstPosition + it.recipients - 1}" else ""}", "${money(it.individualCents)} each")
+                        }
+                        is PayoutCalculation.Invalid -> Text(payouts.message, color = Color(0xFFFFB4B8))
+                        null -> finances.value.fixedPayoutsCents.forEach { (position, amount) ->
+                            MetricRow("Fixed place $position", money(amount))
+                        }
+                    }
+                    Text("Projected amounts; payments are not tracked.", color = Color(0xFF9BA8BA), fontSize = 12.sp)
+                }
+            }
             if (!feedbackMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(feedbackMessage, color = Color(0xFFB5C2D3), fontSize = 12.sp)
@@ -676,10 +846,80 @@ private fun RosterScreen(
     onCreatePlayer: () -> Unit,
     entries: List<TournamentEntry>,
     rosterPlayers: List<Player>,
+    bracketGenerated: Boolean,
+    eligibleByes: List<Match>,
+    selectedByeId: String?,
+    onSelectBye: (String) -> Unit,
+    showPayoutEditor: Boolean,
+    onShowPayoutEditor: (Boolean) -> Unit,
+    editEntryFee: String,
+    onEditEntryFee: (String) -> Unit,
+    editGreenFee: String,
+    onEditGreenFee: (String) -> Unit,
+    editPayout: String,
+    onEditPayout: (String) -> Unit,
+    validateNextEntrant: Boolean,
+    onValidateNextEntrant: (Boolean) -> Unit,
+    hasFixedPayouts: Boolean,
+    replaceFixedPayouts: Boolean,
+    onReplaceFixedPayouts: (Boolean) -> Unit,
+    onSavePayoutSettings: () -> Unit,
+    canEditPayouts: Boolean,
     lastAddedPlayer: Player?,
     errorMessage: String?
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (bracketGenerated) {
+            StageCard(step = "•", title = "Select a first-round BYE") {
+                if (eligibleByes.isEmpty()) {
+                    Text("No safe late-entry BYE slots are available.", color = Color(0xFFFFB4B8))
+                } else {
+                    Text("Choose the player whose BYE will become a match.", color = Color(0xFF9BA8BA))
+                    eligibleByes.forEach { bye ->
+                        val name = rosterPlayers.firstOrNull { it.id == bye.winnerId }?.displayName ?: bye.winnerId.orEmpty()
+                        OutlinedButton(onClick = { onSelectBye(bye.id) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${if (selectedByeId == bye.id) "Selected: " else ""}$name • ${bye.id}")
+                        }
+                    }
+                }
+                if (canEditPayouts) {
+                    OutlinedButton(onClick = { onShowPayoutEditor(!showPayoutEditor) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (showPayoutEditor) "Close payout editor" else "Edit existing tournament fees and payouts")
+                    }
+                }
+            }
+        }
+        if (bracketGenerated && showPayoutEditor && canEditPayouts) {
+            StageCard(step = "$", title = "Edit existing tournament fees and payouts") {
+                Text("Updates this tournament without rebuilding the bracket.", color = Color(0xFF9BA8BA))
+                Text("Fee changes apply to all roster players in the projection.", color = Color(0xFF9BA8BA), fontSize = 12.sp)
+                Text("Entry fee (includes green fee)", color = Color(0xFFB2BDD0))
+                OutlinedTextField(value = editEntryFee, onValueChange = onEditEntryFee, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                Text("Green fee per player", color = Color(0xFFB2BDD0))
+                OutlinedTextField(value = editGreenFee, onValueChange = onEditGreenFee, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                if (hasFixedPayouts) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = replaceFixedPayouts, onCheckedChange = onReplaceFixedPayouts)
+                        Text("Replace existing fixed payouts with percentages", color = Color(0xFFE7EDF5))
+                    }
+                    Text("Fixed payouts remain unchanged unless replaced.", color = Color(0xFF9BA8BA), fontSize = 12.sp)
+                }
+                Text("Payout percentages (e.g. 60, 40; blank for none)", color = Color(0xFFB2BDD0))
+                OutlinedTextField(value = editPayout, onValueChange = onEditPayout, singleLine = true,
+                    enabled = !hasFixedPayouts || replaceFixedPayouts, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = validateNextEntrant, onCheckedChange = onValidateNextEntrant)
+                    Text("Validate for one additional entrant", color = Color(0xFFE7EDF5))
+                }
+                Text("Current payout projections may be invalid until the next player is added.", color = Color(0xFF9BA8BA), fontSize = 12.sp)
+                Button(onClick = onSavePayoutSettings, modifier = Modifier.fillMaxWidth()) { Text("Save payout settings") }
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(errorMessage, color = Color(0xFFFFB4B8), fontSize = 12.sp)
+                }
+            }
+        }
         ResponsivePanels(
             panels = listOf(
                 { panelModifier ->

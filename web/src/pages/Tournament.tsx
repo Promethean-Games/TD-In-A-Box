@@ -253,6 +253,7 @@ export default function Tournament() {
   }), []);
 
   const [newPlayerName, setNewPlayerName] = useState('');
+  const [lateByeId, setLateByeId] = useState('');
   const [newPlayerEmail, setNewPlayerEmail] = useState('');
   const [playerRegistrationError, setPlayerRegistrationError] = useState('');
   const [playerRegistrationNotice, setPlayerRegistrationNotice] = useState('');
@@ -1805,7 +1806,12 @@ export default function Tournament() {
       setDuplicatePlayerName(true);
       return;
     }
-    if (addPlayer(currentTournament.id, trimmed)) {
+    if (currentTournament.bracketGenerated && !lateByeId) {
+      setPlayerRegistrationError('Select an available BYE before adding a late entrant.');
+      return;
+    }
+    if (addPlayer(currentTournament.id, trimmed, currentTournament.bracketGenerated ? lateByeId : undefined)) {
+      setLateByeId('');
       const addedPlayer = useTournamentStore.getState().currentTournament?.players
         .find((player) => player.displayName === trimmed);
       setNewPlayerName('');
@@ -1848,7 +1854,8 @@ export default function Tournament() {
               : `A verification invitation was sent to ${email}.`
           );
         } catch (failure) {
-          setPlayerRegistrationError(failure instanceof Error ? failure.message : 'Unable to register the player account.');
+          const message = failure instanceof Error ? failure.message : 'Unable to register the player account.';
+          setPlayerRegistrationError(`${trimmed} was added to the roster, but account registration failed: ${message}${canUsePlayerIdentity ? ' Use Set ID to retry.' : ''}`);
         }
       }
     }
@@ -1861,7 +1868,12 @@ export default function Tournament() {
       return;
     }
     const name = getNumberedRosterName(players.map((player) => player.displayName), newPlayerName);
-    if (addPlayer(currentTournament.id, name)) {
+    if (currentTournament.bracketGenerated && !lateByeId) {
+      setPlayerRegistrationError('Select an available BYE before adding a late entrant.');
+      return;
+    }
+    if (addPlayer(currentTournament.id, name, currentTournament.bracketGenerated ? lateByeId : undefined)) {
+      setLateByeId('');
       const addedPlayer = useTournamentStore.getState().currentTournament?.players
         .find((player) => player.displayName === name);
       setNewPlayerName('');
@@ -1895,7 +1907,8 @@ export default function Tournament() {
             ? `${name} was linked to an existing player account.`
             : `A verification invitation was sent to ${email}.`);
         } catch (failure) {
-          setPlayerRegistrationError(failure instanceof Error ? failure.message : 'Unable to register the player account.');
+          const message = failure instanceof Error ? failure.message : 'Unable to register the player account.';
+          setPlayerRegistrationError(`${name} was added to the roster, but account registration failed: ${message}${canUsePlayerIdentity ? ' Use Set ID to retry.' : ''}`);
         }
       }
     }
@@ -2137,7 +2150,7 @@ export default function Tournament() {
     mode: 'LINKED' | 'LOCAL_ONLY',
     universalProfileId: string | null
   ) => {
-    const updatedPlayers = players.map((player) => {
+    const updatedPlayers = useTournamentStore.getState().currentTournament?.players.map((player) => {
       if (player.id !== playerId) return player;
       return {
         ...player,
@@ -2145,7 +2158,7 @@ export default function Tournament() {
         universalProfileId
       };
     });
-    updateTournament(currentTournament.id, { players: updatedPlayers });
+    if (updatedPlayers) updateTournament(currentTournament.id, { players: updatedPlayers });
   };
 
   const handleSetPlayerLocalOnly = (playerId: string) => {
@@ -2171,7 +2184,6 @@ export default function Tournament() {
         email,
         universalProfileId
       });
-      setPlayerIdentity(playerId, 'LINKED', universalProfileId);
       const updatedPlayers = useTournamentStore.getState().currentTournament?.players.map((entry) =>
         entry.id === playerId
           ? { ...entry, identityMode: 'LINKED' as const, universalProfileId, email, accountStatus: result.status, accountUserId: result.userId }
@@ -3376,6 +3388,7 @@ export default function Tournament() {
 
   const canCreateBracket = !currentTournament.bracketGenerated;
   const isTournamentReadOnly = currentTournament.status === 'COMPLETED';
+  const availableLateByes = TournamentEngine.eligibleLateEntryByes(currentTournament);
   const showStartAction = !isTournamentReadOnly && currentTournament.bracketGenerated && currentTournament.status === 'READY';
   const handleStartTournament = () => {
     startTournament(currentTournament.id);
@@ -3679,7 +3692,7 @@ export default function Tournament() {
                   value={newPlayerName}
                   onChange={(e) => { setNewPlayerName(e.target.value); setDuplicatePlayerName(false); }}
                   aria-describedby={duplicatePlayerName ? 'duplicate-player-name' : undefined}
-                  disabled={currentTournament.bracketGenerated || isTournamentReadOnly}
+                  disabled={isTournamentReadOnly || (currentTournament.bracketGenerated && availableLateByes.length === 0)}
                 />
                 <input
                   type="email"
@@ -3688,16 +3701,32 @@ export default function Tournament() {
                   value={newPlayerEmail}
                   onChange={(event) => setNewPlayerEmail(event.target.value)}
                   autoComplete="email"
-                  disabled={currentTournament.bracketGenerated || isTournamentReadOnly}
+                  disabled={isTournamentReadOnly || (currentTournament.bracketGenerated && availableLateByes.length === 0)}
                 />
-                <button type="submit" className="primary-action" disabled={currentTournament.bracketGenerated || isTournamentReadOnly}>
+                {currentTournament.bracketGenerated && !isTournamentReadOnly && (
+                  <label>
+                    Select BYE opponent
+                    <select aria-label="Select BYE opponent" value={lateByeId} onChange={(event) => setLateByeId(event.target.value)}>
+                      <option value="">Choose an available BYE</option>
+                      {availableLateByes.map((bye) => (
+                        <option key={bye.id} value={bye.id}>
+                          {players.find((player) => player.id === bye.entrants[0])?.displayName ?? 'Unknown player'} - opening match {bye.slot + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <button type="submit" className="primary-action" disabled={isTournamentReadOnly || (currentTournament.bracketGenerated && (!lateByeId || !availableLateByes.some((bye) => bye.id === lateByeId)))}>
                   Add Player
                 </button>
               </form>
+              {currentTournament.bracketGenerated && !isTournamentReadOnly && <p>
+                {availableLateByes.length ? 'Late entrants replace the selected BYE; normal entry and green fees apply.' : 'No eligible BYE slots remain. Started or completed downstream matches cannot be changed.'}
+              </p>}
               {playerRegistrationError && <div className="duplicate-player-notice" role="alert">{playerRegistrationError}</div>}
               {playerRegistrationNotice && <div className="duplicate-player-notice" role="status">{playerRegistrationNotice}</div>}
 
-              {duplicatePlayerName && !currentTournament.bracketGenerated && !isTournamentReadOnly && (
+              {duplicatePlayerName && !isTournamentReadOnly && (
                 <div className="duplicate-player-notice" id="duplicate-player-name" role="alert">
                   <p>A player named <strong>{newPlayerName.trim()}</strong> is already on the roster. Add a last name to distinguish them, or use a number.</p>
                   <button type="button" className="secondary-action" onClick={() => void handleAddNumberedPlayer()}>
@@ -3729,7 +3758,7 @@ export default function Tournament() {
                                 ? `Linked ID: ${player.universalProfileId ?? 'N/A'}`
                                 : 'Local-only entry'}
                           </span>
-                          {canUsePlayerIdentity && !currentTournament.bracketGenerated && !isTournamentReadOnly && (
+                          {canUsePlayerIdentity && (!currentTournament.bracketGenerated || playerIdentityMode !== 'LINKED') && !isTournamentReadOnly && (
                             <button
                               type="button"
                               className="small-action-btn"
@@ -3744,7 +3773,7 @@ export default function Tournament() {
                             </button>
                           )}
                         </div>
-                        {canUsePlayerIdentity && !currentTournament.bracketGenerated && !isTournamentReadOnly && identityPromptOpenByPlayerId[player.id] && (
+                        {canUsePlayerIdentity && (!currentTournament.bracketGenerated || playerIdentityMode !== 'LINKED') && !isTournamentReadOnly && identityPromptOpenByPlayerId[player.id] && (
                           <div className="player-identity-prompt">
                             <p>
                               Is this <strong>{player.displayName}</strong> from existing player records, should we create a new player profile, or keep local-only?

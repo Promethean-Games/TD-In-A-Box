@@ -44,7 +44,7 @@ export interface TournamentStore {
   ) => Tournament;
   fetchTournaments: () => void;
   fetchTournament: (id: string) => void;
-  addPlayer: (tournamentId: string, playerName: string) => boolean;
+  addPlayer: (tournamentId: string, playerName: string, byeId?: string) => boolean;
   removePlayer: (tournamentId: string, playerId: string) => void;
   updateTournament: (tournamentId: string, updates: Partial<Tournament>) => void;
   deleteTournament: (tournamentId: string) => void;
@@ -150,7 +150,7 @@ export const useTournamentStore = create<TournamentStore>()(
           }
         },
 
-        addPlayer: (tournamentId, playerName) => {
+        addPlayer: (tournamentId, playerName, byeId) => {
           set({ loading: true, error: null });
           try {
             const tournament = db.getById(tournamentId);
@@ -161,7 +161,9 @@ export const useTournamentStore = create<TournamentStore>()(
               throw new Error(`Tournament player limit reached for your tier (${playerLimit}).`);
             }
 
-            const updated = TournamentEngine.addPlayer(tournament, playerName);
+            const updated = byeId
+              ? TournamentEngine.addLatePlayer(tournament, playerName, byeId)
+              : TournamentEngine.addPlayer(tournament, playerName);
             set((state) => ({
               currentTournament: updated,
               tournaments: state.tournaments.map((t) => (t.id === updated.id ? updated : t)),

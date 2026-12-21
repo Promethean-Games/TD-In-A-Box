@@ -133,6 +133,10 @@ The director dashboard links to ToC seasons. An authenticated director can creat
 
 Only completed, enrolled tournaments dated within the season count. Link entrants to their universal player IDs before generating their bracket; unlinked entrants are excluded from standings. Existing universal player profile lookup is stored in the browser, so creating or linking profiles on a different device requires that profile to be available there. After completion, confirm the ordered top placements on the ToC page, including any unlinked players. Until enough places are confirmed for the current cutoff, podium counts remain pending. Tournament enrollment and placements synchronize with the tournament snapshot; resolve any tournament synchronization conflicts before relying on cross-device results.
 
+### Late entrants
+
+On the roster, select an available opening-round BYE to add a late entrant after generating the bracket. BYEs are unavailable when an affected downstream match has started or completed. Existing results remain unchanged, normal entry and green fees are included in the recalculated prize pool, and the addition is rejected if the current payout cutoff becomes invalid. New single-elimination-style brackets are seeded into a power-of-two field so all opening BYEs can be used; previously generated brackets keep their existing structure. Legacy double-elimination brackets without dependency information cannot safely accept late entrants.
+
 ### TDTV broadcast handoff
 
 Apply migrations through `20261219140000_tdtv_broadcast_handoff.sql` and deploy the director and TDTV viewer builds together. Going live replaces the signed-in director's existing broadcast on the channel; another director's broadcast remains protected. Viewer connections switch to the new relay session when the directory updates.

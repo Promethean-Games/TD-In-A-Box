@@ -17,17 +17,14 @@ import kotlin.test.assertTrue
 
 class PhaseFiveAdvancedFormatsTest {
     @Test
-    fun lateEntryInvalidatesGeneratedBracketBeforeTheTournamentStarts() {
+    fun lateEntryRequiresAnEligibleBye() {
         val engine = TournamentEngine()
         val tournament = tournament("late-entry", TournamentFormat.SINGLE_ELIMINATION)
 
         val generated = engine.process(TournamentState(tournament), TournamentCommand.GenerateBracket)
         val result = engine.process(generated.success(), TournamentCommand.AddLatePlayer(Player("p3", "Late", 3)))
 
-        assertIs<DomainResult.Success<TournamentState>>(result)
-        assertEquals(false, result.value.tournament.bracketGenerated)
-        assertTrue(result.value.tournament.matches.isEmpty())
-        assertEquals(TournamentStatus.DRAFT, result.value.tournament.status)
+        assertIs<DomainResult.Failure>(result)
     }
 
     @Test
