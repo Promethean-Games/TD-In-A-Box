@@ -1896,6 +1896,17 @@
   background: #000;
 }
 
+.broadcast-preview-stage--empty {
+  aspect-ratio: auto;
+  min-height: 120px;
+}
+
+.broadcast-preview-stage--empty video {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
 .broadcast-preview-empty {
   position: absolute;
   inset: 0;
@@ -2487,6 +2498,11 @@
   gap: 8px;
 }
 
+.camera-tip-btn {
+  width: 44px;
+  height: 44px;
+}
+
 .camera-status-chip {
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
@@ -2528,7 +2544,8 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.03);
   color: white;
-  padding: 10px;
+  min-height: 52px;
+  padding: 8px 10px;
   display: grid;
   gap: 4px;
   text-align: left;
@@ -2598,6 +2615,7 @@
   justify-content: space-between;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .camera-pairing-head span {
@@ -2657,14 +2675,26 @@
   display: grid;
   gap: 4px;
   font-size: 0.82rem;
+  min-width: 0;
 }
 
-.camera-pairing-code strong {
+.camera-pairing-code > strong {
   display: block;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   letter-spacing: 0.16em;
   line-height: 0.95;
   font-size: clamp(2rem, 7vw, 3.5rem);
+  overflow-wrap: anywhere;
+}
+
+.camera-pairing-empty {
+  display: grid;
+  gap: 3px;
+  font-size: 0.85rem;
+}
+
+.camera-pairing-empty small {
+  color: rgba(255, 255, 255, 0.65);
 }
 
 .camera-pairing-camera-title {
@@ -2776,6 +2806,10 @@
 .camera-route-row .primary-action,
 .camera-route-row .secondary-action {
   width: 100%;
+}
+
+.camera-broadcast-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .camera-broadcast-source {
@@ -3319,9 +3353,9 @@
 
 .instant-replay-panel {
   display: grid;
-  gap: 14px;
-  margin-top: 16px;
-  padding: 16px;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 12px;
   border: 1px solid rgba(239, 191, 82, 0.25);
   border-radius: 16px;
   background: linear-gradient(145deg, rgba(199, 144, 37, 0.1), rgba(255, 255, 255, 0.025));
@@ -3643,14 +3677,47 @@
   }
 
   .camera-status-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .camera-status-chip {
+    flex: 1 1 auto;
+    padding: 6px 8px;
+    font-size: 0.67rem;
+    letter-spacing: 0.03em;
   }
 
   .camera-setup-grid,
   .camera-source-row,
-  .camera-network-grid,
-  .camera-mode-grid {
+  .camera-network-grid {
     grid-template-columns: 1fr;
+  }
+
+  .camera-mode-grid {
+    gap: 6px;
+  }
+
+  .camera-mode-tile {
+    padding: 8px 6px;
+    text-align: center;
+    align-content: center;
+  }
+
+  .camera-mode-tile strong {
+    font-size: 0.8rem;
+  }
+
+  .camera-mode-tile span {
+    font-size: 0.68rem;
+    line-height: 1.2;
+  }
+
+  .camera-pairing-row > button,
+  .camera-connect-row > button,
+  .camera-broadcast-actions > button {
+    min-height: 44px;
   }
 
   .camera-action-row {
@@ -3658,15 +3725,34 @@
   }
 
   .camera-pairing-active {
-    grid-template-columns: 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .camera-qr-shell {
+    width: 96px;
+    height: 96px;
+    padding: 6px;
   }
 
   .camera-route-row {
     grid-template-columns: 1fr;
   }
 
+  .camera-broadcast-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .camera-broadcast-actions > :last-child {
+    grid-column: 1 / -1;
+  }
+
   .broadcast-preview-stage {
     aspect-ratio: 16 / 10;
+  }
+
+  .broadcast-preview-stage--empty {
+    aspect-ratio: auto;
+    min-height: 100px;
   }
 
   .winner-pick-grid,
@@ -3719,10 +3805,6 @@
   .sponsor-thumb-shell {
     width: 100%;
     height: 88px;
-  }
-
-  .camera-status-grid {
-    grid-template-columns: 1fr;
   }
 
   .live-match-player {

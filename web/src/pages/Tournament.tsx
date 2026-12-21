@@ -4070,7 +4070,7 @@ export default function Tournament() {
                         {broadcastConfig.streamStatus === 'LIVE' ? 'LIVE' : 'INACTIVE'}
                       </span>
                     </div>
-                    <div className="broadcast-preview-stage" ref={previewStageRef}>
+                    <div className={`broadcast-preview-stage ${!previewVideoActive ? 'broadcast-preview-stage--empty' : ''}`} ref={previewStageRef}>
                       <video
                         ref={previewVideoRef}
                         autoPlay
@@ -4134,9 +4134,6 @@ export default function Tournament() {
                         </button>
                       </div>
 
-                      <p className="broadcast-copy">
-                        USB camera input is available on Pro and above. Pro uses QR pairing for the fastest wireless setup, while network camera sources unlock on Pro+ and above.
-                      </p>
                       <small className="camera-tier-limit">
                         {maxCameraFeeds === null
                           ? `Multi-camera support is enabled on your tier (${connectedFeedCount} connected).`
@@ -4176,30 +4173,33 @@ export default function Tournament() {
                       ) : null}
 
                       <div className="camera-control-deck">
-                        <div className="camera-mode-grid" role="tablist" aria-label="Camera source type">
+                        <div className="camera-mode-grid" role="group" aria-label="Camera source type">
                           <button
                             type="button"
                             className={`camera-mode-tile ${cameraInputMode === 'QR' ? 'active' : ''}`}
+                            aria-pressed={cameraInputMode === 'QR'}
                             onClick={() => handleSelectCameraInputMode('QR')}
                           >
                             <strong>QR Pair</strong>
-                            <span>Recommended for Pro and above</span>
+                            <span>Phone camera</span>
                           </button>
                           <button
                             type="button"
                             className={`camera-mode-tile ${cameraInputMode === 'USB' ? 'active' : ''}`}
+                            aria-pressed={cameraInputMode === 'USB'}
                             onClick={() => handleSelectCameraInputMode('USB')}
                           >
-                            <strong>USB Camera</strong>
-                            <span>Pro and above</span>
+                            <strong>USB</strong>
+                            <span>Webcam or capture</span>
                           </button>
                           <button
                             type="button"
                             className={`camera-mode-tile ${cameraInputMode === 'NETWORK' ? 'active' : ''}`}
+                            aria-pressed={cameraInputMode === 'NETWORK'}
                             onClick={() => handleSelectCameraInputMode('NETWORK')}
                             disabled={!canUseNetworkCamera}
                           >
-                            <strong>Network Camera</strong>
+                            <strong>Network</strong>
                             <span>Pro+ and above</span>
                           </button>
                         </div>
@@ -4290,9 +4290,9 @@ export default function Tournament() {
                                 })}
                               </div>
                             ) : (
-                              <div className="camera-pairing-code">
+                              <div className="camera-pairing-empty">
                                 <strong>No phone cameras paired</strong>
-                                <small>Generate a separate QR code for each phone. Each feed is identified independently and can be assigned to its own table.</small>
+                                <small>Generate a QR code for each phone, then assign its table.</small>
                               </div>
                             )}
                           </div>
@@ -4380,34 +4380,38 @@ export default function Tournament() {
                           </label>
                         ) : null}
 
-                        <div className="camera-connect-row">
-                          <button
-                            type="button"
-                            className="secondary-action"
-                            onClick={() => void handleConnectSelectedCamera()}
-                            disabled={
-                              cameraInputMode === 'QR' ||
-                              !selectedCameraSource ||
-                              cameraConnectionState === 'CONNECTED' ||
-                              isCameraConnecting ||
-                              (cameraInputMode === 'NETWORK' && !canUseNetworkCamera)
-                            }
-                          >
-                            {isCameraConnecting ? 'Connecting…' : cameraInputMode === 'NETWORK' ? 'Connect network camera' : 'Connect USB camera'}
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-action"
-                            onClick={handleDisconnectWirelessCamera}
-                            disabled={
-                              cameraConnectionState !== 'CONNECTED' &&
-                              !cameraPairCode &&
-                              !phoneCameraSessions.some((session) => session.cameraId === selectedCameraSource?.id)
-                            }
-                          >
-                            Disconnect
-                          </button>
-                        </div>
+                        {(cameraInputMode !== 'QR' || cameraConnectionState === 'CONNECTED' || Boolean(cameraPairCode) ||
+                          phoneCameraSessions.some((session) => session.cameraId === selectedCameraSource?.id)) && (
+                          <div className="camera-connect-row">
+                            {cameraInputMode !== 'QR' && (
+                              <button
+                                type="button"
+                                className="secondary-action"
+                                onClick={() => void handleConnectSelectedCamera()}
+                                disabled={
+                                  !selectedCameraSource ||
+                                  cameraConnectionState === 'CONNECTED' ||
+                                  isCameraConnecting ||
+                                  (cameraInputMode === 'NETWORK' && !canUseNetworkCamera)
+                                }
+                              >
+                                {isCameraConnecting ? 'Connecting…' : cameraInputMode === 'NETWORK' ? 'Connect network camera' : 'Connect USB camera'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="secondary-action"
+                              onClick={handleDisconnectWirelessCamera}
+                              disabled={
+                                cameraConnectionState !== 'CONNECTED' &&
+                                !cameraPairCode &&
+                                !phoneCameraSessions.some((session) => session.cameraId === selectedCameraSource?.id)
+                              }
+                            >
+                              Disconnect
+                            </button>
+                          </div>
+                        )}
 
                       </div>
 
@@ -4421,14 +4425,7 @@ export default function Tournament() {
                         )}
                       </div>
 
-                      <div className="camera-route-row">
-                        <button
-                          type="button"
-                          className="secondary-action"
-                          onClick={() => setBroadcastSoundsMuted((muted) => !muted)}
-                        >
-                          {broadcastSoundsMuted ? 'Enable sound effects' : 'Mute sound effects'}
-                        </button>
+                      <div className="camera-route-row camera-broadcast-actions">
                         <button
                           type="button"
                           className="primary-action"
@@ -4444,6 +4441,13 @@ export default function Tournament() {
                           disabled={broadcastConfig.streamStatus !== 'LIVE' || isBroadcastSaving}
                         >
                           {isTournamentReadOnly ? 'End stream' : 'Return to standby'}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-action"
+                          onClick={() => setBroadcastSoundsMuted((muted) => !muted)}
+                        >
+                          {broadcastSoundsMuted ? 'Enable sound effects' : 'Mute sound effects'}
                         </button>
                       </div>
 
