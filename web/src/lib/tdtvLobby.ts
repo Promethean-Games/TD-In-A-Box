@@ -32,3 +32,11 @@ export async function saveLobbyConfiguration(config: LobbyConfiguration): Promis
   if (typeof data !== 'string') throw new Error('Lobby save returned an invalid revision.');
   return data;
 }
+
+export async function isCompletedTdtvChannel(channelId: string): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  const { data, error } = await supabase.rpc('is_tdtv_channel_tournament_completed', { p_channel_id: channelId });
+  if (error) throw new Error(`Unable to check tournament completion: ${error.message}`);
+  if (typeof data !== 'boolean') throw new Error('The tournament completion response is invalid.');
+  return data;
+}

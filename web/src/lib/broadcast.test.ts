@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createBroadcastPublicationOverlayConfig,
   createDefaultBroadcastRuntimeConfig,
+  deriveBroadcastChannelsFromTournaments,
   getBroadcastOverlayFrames,
   getBroadcastChannels,
   getBroadcastPublications,
@@ -12,6 +13,7 @@ import {
   type BroadcastPublication
 } from './broadcast';
 import { DEFAULT_CHANNELS } from './channel';
+import { normalizeTournament } from '@/lib/tournament';
 
 const storage = new Map<string, string>();
 
@@ -49,6 +51,20 @@ function buildPublication(overrides: Partial<BroadcastPublication> = {}): Broadc
 }
 
 describe('broadcast overlays', () => {
+  it('keeps the lobby while excluding completed local tournaments and cached publications', () => {
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value)
+      }
+    });
+    storage.set('tdiab_broadcast_publications', JSON.stringify([buildPublication()]));
+    const tournament = normalizeTournament({ id: 'tournament-1', status: 'COMPLETED', name: 'Finished', matches: [], players: [] });
+    if (!tournament) throw new Error('Invalid tournament fixture');
+    const channels = deriveBroadcastChannelsFromTournaments([tournament]);
+    expect(channels.some((channel) => channel.id === 'channel-00-loop' && channel.status === 'LIVE')).toBe(true);
+    expect(channels.some((channel) => channel.id === 'channel-101' || channel.id === 'tournament-1')).toBe(false);
+  });
   it('builds a fixed match overlay from publication settings', () => {
     const config = createDefaultBroadcastRuntimeConfig();
     config.raceTrackingEnabled = true;

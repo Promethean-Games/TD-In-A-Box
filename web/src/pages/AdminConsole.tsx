@@ -1159,7 +1159,7 @@ export default function AdminConsole() {
 
         {page === 'settings' && (
           <div className="admin-page-content">
-            <div className="admin-alert admin-alert--warning"><AlertTriangle size={18} />No shared platform settings service exists. Broadcast logo management is centralized in Broadcast Overlays.</div>
+            <div className="admin-alert admin-alert--warning"><AlertTriangle size={18} />Broadcast logos are managed in Broadcast Overlays, and Channel 00 messages are managed in Channel 00 Lobby.</div>
             <section className="admin-card admin-settings-card">
               <div className="admin-card__heading"><div><h2>Service and integration status</h2><p>Only status observable by this application is shown.</p></div></div>
               <dl className="admin-settings-list">

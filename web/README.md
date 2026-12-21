@@ -115,6 +115,12 @@ Ending, cancelling, or taking a broadcast off air deletes its comments. If the h
 
 Director portal builds cache the application shell for offline reopening after the director has signed in and the shell has installed. New tournaments and edits are retained locally while offline and retried after reconnecting. The shared copy uses revision checks; if another device changed it, synchronization pauses for that tournament until the director chooses the device or shared copy. Keep browser data until pending changes are synchronized. Offline access uses a previously verified local session and cannot confirm account suspension or tier changes until reconnection; shared writes are always authorized by the server.
 
+### TDTV lobby and completed tournaments
+
+Apply migrations through `20261221030000_tdtv_completed_end_screen.sql` and deploy the admin and TDTV viewer builds together. Once a completed tournament synchronizes to Supabase, its broadcast ends and leaves the public guide. Viewers still on that channel see the stream-ended animation; an interrupted feed or an ended broadcast for an unfinished tournament does not show it. Offline completions take effect for public viewers after synchronization.
+
+Channel 00 remains live in the guide. Platform administrators can edit, add, remove, and reorder its rotating messages under **Channel 00 Lobby** in the admin console. Changes are shared across viewers, who refresh the messages within 30 seconds; at least one slide is required. If the shared configuration cannot be loaded, the viewer reports the problem and uses its default lobby messages.
+
 ### Tournament of Champions
 
 The director dashboard links to ToC seasons. An authenticated director can create seasons with start and end dates, required appearances, required podium finishes, a top-place cutoff, and either an AND or OR qualification rule. Season settings require an online Supabase connection and the `20261219120000_toc_seasons.sql` migration. Enroll a tournament when creating it and set its event date within the season.

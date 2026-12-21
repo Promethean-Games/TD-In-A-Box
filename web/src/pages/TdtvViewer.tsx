@@ -26,8 +26,9 @@ import { getPublicAssetPath } from '@/lib/appPaths';
 import { useBroadcastSounds } from '@/lib/broadcastSounds';
 import { useVideoReadiness } from '@/lib/videoReadiness';
 import { useReportViewerPresence } from '@/lib/viewerPresence';
-import { loadLobbyConfiguration } from '@/lib/tdtvLobby';
+import { isCompletedTdtvChannel, loadLobbyConfiguration } from '@/lib/tdtvLobby';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import { getTdtvBroadcastByChannelId } from '@/lib/broadcastDirectory';
 import type { TdtvLoopSlide } from '@/lib/broadcast';
 import './TdtvViewer.css';
 
@@ -60,6 +61,10 @@ export function ViewerMatchOverlay({ frame, status }: { frame: BroadcastOverlayF
   );
 }
 
+export function ViewerEndedScreen() {
+  return <img className="viewer-ended-image" src={getPublicAssetPath('images/stream-ended.gif')} alt="This stream has ended" />;
+}
+
 export default function TdtvViewer() {
   const { channelId } = useParams<{ channelId?: string }>();
   const navigate = useNavigate();
@@ -72,6 +77,8 @@ export default function TdtvViewer() {
   const channels = deriveBroadcastChannelsFromTournaments(tournaments, isPublicTdtvSite);
   const [configuredLobbySlides, setConfiguredLobbySlides] = useState<TdtvLoopSlide[] | null>(null);
   const [lobbyError, setLobbyError] = useState('');
+  const [completionResult, setCompletionResult] = useState<{ key: string; completed: boolean } | null>(null);
+  const [completionError, setCompletionError] = useState('');
   const lobbySlides = useMemo(
     () => configuredLobbySlides ?? getTdtvLobbySlides(isPublicTdtvSite ? [] : tournaments),
     [configuredLobbySlides, isPublicTdtvSite, tournaments]
@@ -150,6 +157,14 @@ export default function TdtvViewer() {
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id, isPublicTdtvSite);
+  const directoryEntry = getTdtvBroadcastByChannelId(activeChannel.id);
+  const completionKey = `${activeChannel.id}:${directoryEntry?.broadcastId ?? ''}:${directoryEntry?.status ?? ''}:${directoryEntry?.updatedAt ?? ''}`;
+  const isCompletedChannel = !isLobbyChannel && completionResult?.key === completionKey && completionResult.completed;
+  useEffect(() => {
+    if (!channelId && activePublication?.status === 'LIVE') {
+      navigate(`/tdtv/channel/${activeChannel.id}`, { replace: true });
+    }
+  }, [activeChannel.id, activePublication?.status, channelId, navigate]);
   useReportViewerPresence(
     activePublication?.broadcastId,
     activePublication?.relaySessionId,
@@ -199,7 +214,7 @@ export default function TdtvViewer() {
     () => Boolean(effectiveStream?.getVideoTracks().some((track) => track.readyState === 'live')),
     [effectiveStream]
   );
-  const shouldAttemptLiveVideo = !isLobbyChannel && (streamHasLiveVideoTrack || liveStreamUrl.trim().length > 0);
+  const shouldAttemptLiveVideo = !isLobbyChannel && !isCompletedChannel && (streamHasLiveVideoTrack || liveStreamUrl.trim().length > 0);
   const formatScheduleDate = (date: string | null, fallback: string) => {
     if (!date) return fallback;
     const parsedDate = new Date(date);
@@ -218,6 +233,29 @@ export default function TdtvViewer() {
       setPublicationVersion((value) => value + 1);
     });
   }, []);
+
+  useEffect(() => {
+    if (isLobbyChannel || directoryEntry?.status !== 'ENDED') {
+      setCompletionResult(null);
+      setCompletionError('');
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      void isCompletedTdtvChannel(activeChannel.id).then((completed) => {
+        if (active) {
+          setCompletionResult({ key: completionKey, completed });
+          setCompletionError('');
+        }
+      }).catch((error: unknown) => {
+        console.error('Unable to check TDTV tournament completion.', error);
+        if (active) setCompletionError('Unable to check whether this tournament has finished.');
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [activeChannel.id, completionKey, directoryEntry?.status, isLobbyChannel]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -247,7 +285,7 @@ export default function TdtvViewer() {
     };
     resetStinger();
     updatePresentation({ mode: 'LIVE', speed: 1, metadata: null });
-    if (!channelKey || isLobbyChannel) {
+    if (!channelKey || isLobbyChannel || isCompletedChannel || directoryEntry?.status === 'ENDED') {
       if (relayRef.current) {
         void relayRef.current.stop();
         relayRef.current = null;
@@ -335,7 +373,7 @@ export default function TdtvViewer() {
         void relay.stop();
       }
     };
-  }, [activeChannel.id, activePublication?.relaySessionId, isLobbyChannel, resetStinger, startStinger, playBroadcastSound, playEndSound]);
+  }, [activeChannel.id, activePublication?.relaySessionId, directoryEntry?.status, isLobbyChannel, isCompletedChannel, resetStinger, startStinger, playBroadcastSound, playEndSound]);
 
   useEffect(() => {
     if (!isReplay) return;
@@ -360,8 +398,9 @@ export default function TdtvViewer() {
 
   useEffect(() => {
     const index = schedule.findIndex((entry) => entry.channel.id === activeChannel.id);
-    if (index >= 0) setSelectedIndex(index);
-  }, [activeChannel.id, schedule]);
+    if (isLobbyChannel) setSelectedIndex(0);
+    else if (index >= 0) setSelectedIndex(index + 1);
+  }, [activeChannel.id, isLobbyChannel, schedule]);
 
   useEffect(() => {
     if (!isLobbyChannel || lobbySlides.length === 0) return;
@@ -484,21 +523,21 @@ export default function TdtvViewer() {
   };
 
   const handleRemoteKeys: React.KeyboardEventHandler<HTMLDivElement> = (event) => {
-    if (schedule.length === 0) return;
+    const channelIds = [TDTV_LOOP_CHANNEL_ID, ...schedule.map((entry) => entry.channel.id)];
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      const next = Math.min(selectedIndex + 1, schedule.length - 1);
+      const next = Math.min(selectedIndex + 1, channelIds.length - 1);
       setSelectedIndex(next);
-      navigate(`/tv-guide/channel/${schedule[next].channel.id}`);
+      navigate(`/tdtv/channel/${channelIds[next]}`);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       const next = Math.max(selectedIndex - 1, 0);
       setSelectedIndex(next);
-      navigate(`/tv-guide/channel/${schedule[next].channel.id}`);
+      navigate(`/tdtv/channel/${channelIds[next]}`);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const target = schedule[selectedIndex];
-      if (target) navigate(`/tv-guide/channel/${target.channel.id}`);
+      const target = channelIds[selectedIndex];
+      if (target) navigate(`/tdtv/channel/${target}`);
     }
   };
 
@@ -515,7 +554,8 @@ export default function TdtvViewer() {
       <div className="viewer-layout">
         <main className="viewer-main">
           <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''}`} ref={playerRef}>
-            <ReplayStinger state={stingerState} onFinish={finishStinger} />
+            {!isCompletedChannel && <ReplayStinger state={stingerState} onFinish={finishStinger} />}
+            {isCompletedChannel && <ViewerEndedScreen />}
             {shouldAttemptLiveVideo ? (
               <video
                 ref={liveVideoRef}
@@ -539,32 +579,32 @@ export default function TdtvViewer() {
                 }}
               />
             ) : null}
-            <BroadcastPlatformLogos />
-            <TdBroadcastLogos logos={tdLogos} />
+            {!isCompletedChannel && <BroadcastPlatformLogos />}
+            {!isCompletedChannel && <TdBroadcastLogos logos={tdLogos} />}
             <div className="player-head">
               <button type="button" className="fullscreen-btn" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
                 <Maximize size={20} />
               </button>
             </div>
-            {!isLobbyChannel && !isVideoReady ? (
+            {!isLobbyChannel && !isCompletedChannel && (!isVideoReady || directoryEntry?.status === 'ENDED') ? (
               <div className="viewer-feed-status" role="status" aria-live="polite">
                 <strong>
-                  {relayError
+                  {completionError ? 'Tournament status unavailable' : relayError
                     ? 'Live feed connection failed'
                     : relayNotice
                       ? 'Using fallback network configuration'
                       : 'Waiting for live video'}
                 </strong>
                 <span>
-                  {relayError ??
+                  {completionError || (relayError ??
                     relayNotice ??
                     (activePublication?.status === 'LIVE'
                       ? 'The channel is live; establishing the video connection.'
-                      : 'No live video is available on this channel right now.')}
+                      : 'No live video is available on this channel right now.'))}
                 </span>
               </div>
             ) : null}
-            {isLobbyChannel ? (
+            {isCompletedChannel ? null : isLobbyChannel ? (
               <div className="player-overlay player-overlay--compact">
                 <TdtvPlaybackPill isLobbyChannel isVideoReady={isVideoReady} isReplay={isReplay} />
                 <h1>{activeLobbySlide?.title ?? activeChannel.now}</h1>
@@ -572,7 +612,7 @@ export default function TdtvViewer() {
                 {lobbyError && <p role="status">{lobbyError}</p>}
               </div>
             ) : <ViewerMatchOverlay frame={activeOverlay} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />} />}
-            <div className="player-controls">
+            {!isCompletedChannel && <div className="player-controls">
               <button
                 type="button"
                 className="player-control-button"
@@ -599,7 +639,7 @@ export default function TdtvViewer() {
               >
                 <Maximize size={22} />
               </button>
-            </div>
+            </div>}
           </section>
           <TdtvChat
             key={activePublication?.broadcastId ?? 'inactive'}
@@ -629,7 +669,7 @@ export default function TdtvViewer() {
               type="button"
               className={`schedule-item schedule-item--live ${isLobbyChannel ? 'active' : ''}`}
               aria-pressed={isLobbyChannel}
-              onClick={() => navigate(`/tv-guide/channel/${TDTV_LOOP_CHANNEL_ID}`)}
+              onClick={() => navigate(`/tdtv/channel/${TDTV_LOOP_CHANNEL_ID}`)}
             >
               <span className="schedule-item-icon is-live"><Radio size={22} /></span>
               <span className="schedule-item-copy"><strong>Channel 00 - TDTV Lobby</strong><span>Always-on lobby</span></span>
@@ -645,8 +685,8 @@ export default function TdtvViewer() {
                   className={`schedule-item ${isActive ? 'active' : ''} ${isLive ? 'schedule-item--live' : ''}`}
                   aria-pressed={isActive}
                   onClick={() => {
-                    setSelectedIndex(index);
-                    navigate(`/tv-guide/channel/${entry.channel.id}`);
+                    setSelectedIndex(index + 1);
+                    navigate(`/tdtv/channel/${entry.channel.id}`);
                   }}
                 >
                   <span className={`schedule-item-icon ${isLive ? 'is-live' : ''}`}>

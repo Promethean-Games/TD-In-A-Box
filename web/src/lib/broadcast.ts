@@ -535,7 +535,7 @@ export function getBroadcastPublications(publicOnly = false): BroadcastPublicati
       };
     })
     .filter((entry): entry is BroadcastPublication => Boolean(entry));
-  const serverChannelIds = new Set(serverEntries.map((entry) => entry.channelId));
+  const serverChannelIds = new Set(getTdtvBroadcastDirectory().map((entry) => entry.channelId));
   return [
     ...serverEntries,
     ...(publicOnly ? [] : cached.filter((entry) => !serverChannelIds.has(entry.channelId)))
@@ -695,7 +695,7 @@ export function getTournamentScheduleState(tournament: Tournament): { startsAt: 
 
 export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[], publicOnly = false): BroadcastChannel[] {
   const safeTournaments = Array.isArray(tournaments) ? tournaments : [];
-  const completedIds = new Set(safeTournaments.filter((tournament) => tournament.status === 'COMPLETED').map((tournament) => tournament.id));
+  const completedIds = new Set((publicOnly ? [] : safeTournaments).filter((tournament) => tournament.status === 'COMPLETED').map((tournament) => tournament.id));
   const publications = getBroadcastPublications(publicOnly).filter((publication) => !completedIds.has(publication.tournamentId));
   const directoryChannels = publications.map(publicationToChannel);
   const publicationByTournamentId = new Map(

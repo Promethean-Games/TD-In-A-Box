@@ -2,13 +2,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Route, Routes } from 'react-router-dom';
 import { StaticRouter } from 'react-router-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import TdtvViewer, { ViewerMatchOverlay } from './TdtvViewer';
+import TdtvViewer, { ViewerEndedScreen, ViewerMatchOverlay } from './TdtvViewer';
 import * as broadcast from '@/lib/broadcast';
 import type { BroadcastOverlayFrame, BroadcastPublication } from '@/lib/broadcast';
 import { TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 
 describe('TDTV viewer branding', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('uses the supplied animation for the ended screen', () => {
+    const markup = renderToStaticMarkup(<ViewerEndedScreen />);
+    expect(markup).toContain('images/stream-ended.gif');
+    expect(markup).toContain('alt="This stream has ended"');
+  });
 
   it('displays the supplied TDTV and Promethean logos and subheader', () => {
     vi.stubGlobal('window', {
@@ -22,6 +28,8 @@ describe('TDTV viewer branding', () => {
     expect(markup).toContain('images/tdtv-header-logo.png');
     expect(markup).toContain('images/promethean-header-logo.png');
     expect(markup).toContain('Live Billiards Tournaments');
+    expect(markup).toContain('Channel 00 - TDTV Lobby');
+    expect(markup).toContain('Always-on lobby');
     expect(markup).not.toContain('TDIAB');
     expect(markup.match(/Tournament comments/g)).toHaveLength(1);
     expect(markup).toContain('Comments are only available during live broadcasts');
