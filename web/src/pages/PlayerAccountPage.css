@@ -1,0 +1,29 @@
+.player-dashboard {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 20px;
+  color: #fff;
+}
+.player-dashboard__header, .player-dashboard__actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.player-dashboard__header h1 { margin: 0; }
+.player-dashboard__header p, .player-dashboard__card p, .player-dashboard__card li span { color: #b7c3d0; }
+.player-dashboard a, .player-dashboard button { color: #a7dcff; }
+.player-dashboard__actions button, .player-dashboard__card > button {
+  background: transparent;
+  border: 1px solid #677888;
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.player-dashboard__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-top: 24px; }
+.player-dashboard__card { background: #101923; border: 1px solid #283746; border-radius: 14px; padding: 20px; }
+.player-dashboard__card h2 { margin-top: 0; }
+.player-dashboard__card ul { list-style: none; padding: 0; }
+.player-dashboard__card li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid #283746; overflow-wrap: anywhere; }
+.player-dashboard__card .login-submit { color: #fff; }

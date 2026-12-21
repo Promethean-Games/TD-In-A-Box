@@ -121,6 +121,12 @@ Apply migrations through `20261221030000_tdtv_completed_end_screen.sql` and depl
 
 Channel 00 remains live in the guide. Platform administrators can edit, add, remove, and reorder its rotating messages under **Channel 00 Lobby** in the admin console. Changes are shared across viewers, who refresh the messages within 30 seconds; at least one slide is required. If the shared configuration cannot be loaded, the viewer reports the problem and uses its default lobby messages.
 
+### Player dashboard
+
+Apply migrations through `20261221040000_player_dashboard.sql` and deploy the player portal build. The player portal opens the dashboard after sign-in, with email and password settings, up to 50 recently watched streams, and tournaments whose player entries are linked to that verified account. Entries appear after the director's tournament and roster synchronize; anonymous or unlinked entries are not automatically matched. Stream history starts being recorded after the migration, while a signed-in user is actually watching live video, and can be cleared from the dashboard. Ended streams are listed but are not recordings or replays.
+
+Browser sign-in sessions are separate on `players.watchtdtv.com` and `watchtdtv.com`. Watch using the player portal's **Watch TDTV** link, or sign in separately on the viewer site, to associate viewing with the same account. Email changes require completing Supabase's email confirmation flow; configure the player portal URL in the Supabase Auth redirect allowlist.
+
 ### Tournament of Champions
 
 The director dashboard links to ToC seasons. An authenticated director can create seasons with start and end dates, required appearances, required podium finishes, a top-place cutoff, and either an AND or OR qualification rule. Season settings require an online Supabase connection and the `20261219120000_toc_seasons.sql` migration. Enroll a tournament when creating it and set its event date within the season.

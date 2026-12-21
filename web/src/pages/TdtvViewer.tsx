@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CalendarDays, Maximize, Pause, Play, Radio, Trophy, Volume2, VolumeX } from 'lucide-react';
 import {
   deriveBroadcastChannelsFromTournaments,
@@ -22,6 +22,7 @@ import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPla
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
+import { resolvePortalTarget } from '@/lib/portal';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { useBroadcastSounds } from '@/lib/broadcastSounds';
 import { useVideoReadiness } from '@/lib/videoReadiness';
@@ -70,7 +71,8 @@ export default function TdtvViewer() {
   const navigate = useNavigate();
   const { tournaments } = useTournamentStore();
   const [, setPublicationVersion] = useState(0);
-  const isPublicTdtvSite = isStandaloneTdtvSite(
+  const isPlayerPortal = resolvePortalTarget(window.location.hostname, import.meta.env.VITE_PORTAL_TARGET) === 'players';
+  const isPublicTdtvSite = isPlayerPortal || isStandaloneTdtvSite(
     window.location.hostname,
     import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true'
   );
@@ -523,6 +525,7 @@ export default function TdtvViewer() {
   };
 
   const handleRemoteKeys: React.KeyboardEventHandler<HTMLDivElement> = (event) => {
+    if (event.key === 'Enter' && event.target !== event.currentTarget) return;
     const channelIds = [TDTV_LOOP_CHANNEL_ID, ...schedule.map((entry) => entry.channel.id)];
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -548,6 +551,7 @@ export default function TdtvViewer() {
           <img className="viewer-header-logo viewer-header-logo--tdtv" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
           <span>Live Billiards Tournaments</span>
         </div>
+        {isPlayerPortal && <Link className="viewer-account-link" to="/">Player dashboard</Link>}
         <img className="viewer-header-logo viewer-header-logo--promethean" src={getPublicAssetPath('images/promethean-header-logo.png')} alt="Promethean Games" />
       </header>
 

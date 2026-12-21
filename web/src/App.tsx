@@ -165,8 +165,8 @@ export function AppLayout() {
                 <Route path="/account" element={<PlayerAccountPage />} />
                 <Route path="/tdtv" element={<TdtvViewer />} />
                 <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
-                <Route path="/" element={<TdtvViewer />} />
-                <Route path="*" element={<TdtvViewer />} />
+                <Route path="/" element={<PlayerAccountPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             ) : isPublicTdtvSite ? (
               <Routes>

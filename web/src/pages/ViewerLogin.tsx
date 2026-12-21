@@ -23,7 +23,7 @@ export default function ViewerLogin() {
   const [busy, setBusy] = useState(false);
   const destination = typeof location.state?.returnTo === 'string'
     && location.state.returnTo.startsWith('/') && !location.state.returnTo.startsWith('//')
-    ? location.state.returnTo : '/tdtv';
+    ? location.state.returnTo : isPlayerPortal ? '/' : '/tdtv';
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -61,9 +61,9 @@ export default function ViewerLogin() {
     <div className="login-page">
       <div className="login-card">
         <div className="login-copy">
-          <span className="login-eyebrow">TDTV comments</span>
-          <h1>{mode === 'register' ? 'Create your viewer profile' : 'Sign in to comment'}</h1>
-          <p>Viewer profiles are for commenting. Viewer comments show only your first name. TD accounts can also sign in and comment under their TD name.</p>
+          <span className="login-eyebrow">{isPlayerPortal ? 'Player portal' : 'TDTV comments'}</span>
+          <h1>{isPlayerPortal ? 'Sign in to your player account' : mode === 'register' ? 'Create your viewer profile' : 'Sign in to comment'}</h1>
+          <p>{isPlayerPortal ? 'Manage your account, view your tournament history, and watch TDTV.' : 'Viewer profiles are for commenting. Viewer comments show only your first name. TD accounts can also sign in and comment under their TD name.'}</p>
         </div>
         {!isSupabaseConfigured && <div className="login-notice login-notice--warning">Sign-in is currently unavailable.</div>}
         {error && <div className="login-notice login-notice--error" role="alert">{error}</div>}
@@ -100,7 +100,7 @@ export default function ViewerLogin() {
             {mode === 'register' ? 'Already have an account? Sign in' : 'Create a viewer profile'}
           </button>}
           <button type="button" className="login-switch" onClick={() => void signOut()} disabled={busy}>Sign out</button>
-          <Link className="login-link" to={destination}>Return to TDTV</Link>
+          <Link className="login-link" to="/tdtv">Watch TDTV</Link>
         </div>
       </div>
     </div>

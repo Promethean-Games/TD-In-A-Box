@@ -16,6 +16,11 @@
   gap: 12px;
 }
 
+.viewer-account-link {
+  color: #c2d5ca;
+  white-space: nowrap;
+}
+
 .viewer-brand strong {
   display: block;
   font-size: 2rem;

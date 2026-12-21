@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppLayout } from './App';
 
 const state = vi.hoisted(() => ({
-  portal: 'directors' as 'directors' | 'app',
+  portal: 'directors' as 'directors' | 'app' | 'players',
   requiresPasswordReset: false
 }));
 
@@ -42,6 +42,7 @@ vi.mock('@/pages/Toc', () => ({ default: () => <div>ToC seasons</div> }));
 vi.mock('@/pages/Workspace', () => ({ default: () => null }));
 vi.mock('@/pages/BroadcastView', () => ({ default: () => null }));
 vi.mock('@/pages/TdtvViewer', () => ({ default: () => null }));
+vi.mock('@/pages/PlayerAccountPage', () => ({ default: () => <div>Player dashboard</div> }));
 vi.mock('@/pages/Login', () => ({ default: () => null }));
 vi.mock('@/pages/PrivacyPolicy', () => ({ default: () => null }));
 vi.mock('@/pages/TermsOfService', () => ({ default: () => <div>Terms document</div> }));
@@ -111,5 +112,13 @@ describe('camera link routing', () => {
     state.portal = 'app';
     state.requiresPasswordReset = false;
     expect(renderPath('/toc')).toContain('ToC seasons');
+  });
+
+  it('opens the player dashboard at the player portal root', () => {
+    vi.stubGlobal('window', { location: { hostname: 'players.watchtdtv.com' } });
+    state.portal = 'players';
+    state.requiresPasswordReset = false;
+    expect(renderPath('/')).toContain('Player dashboard');
+    expect(renderPath('/account')).toContain('Player dashboard');
   });
 });
