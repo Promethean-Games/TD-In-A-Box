@@ -1,12 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Route, Routes } from 'react-router-dom';
 import { StaticRouter } from 'react-router-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import TdtvViewer, { ViewerMatchOverlay } from './TdtvViewer';
-import type { BroadcastOverlayFrame } from '@/lib/broadcast';
+import * as broadcast from '@/lib/broadcast';
+import type { BroadcastOverlayFrame, BroadcastPublication } from '@/lib/broadcast';
 import { TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 
 describe('TDTV viewer branding', () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('displays the supplied TDTV and Promethean logos and subheader', () => {
     vi.stubGlobal('window', {
@@ -21,7 +23,35 @@ describe('TDTV viewer branding', () => {
     expect(markup).toContain('images/promethean-header-logo.png');
     expect(markup).toContain('Live Billiards Tournaments');
     expect(markup).not.toContain('TDIAB');
-    expect(markup).not.toContain('Tournament comments');
+    expect(markup.match(/Tournament comments/g)).toHaveLength(1);
+    expect(markup).toContain('Comments are only available during live broadcasts');
+  });
+
+  it.each(['LIVE', 'STANDBY'] as const)('shows one comments panel for a %s broadcast', (status) => {
+    vi.stubGlobal('window', {
+      location: { hostname: 'watchtdtv.com' },
+      localStorage: { getItem: () => null, setItem: () => undefined }
+    });
+    const publication: BroadcastPublication = {
+      broadcastId: 'broadcast-1',
+      channelId: 'channel-1',
+      channelNumber: '1',
+      channelName: 'Channel 1',
+      tournamentId: 'tournament-1',
+      tournamentName: 'Tournament',
+      status,
+      now: '', next: '', venue: '', location: '', format: '', round: '',
+      players: [{ id: 'a', name: 'Alice', score: 0 }, { id: 'b', name: 'Bob', score: 0 }],
+      cameraId: '', cameraName: '', cameraType: 'WIFI', updatedAt: new Date().toISOString()
+    };
+    vi.spyOn(broadcast, 'getBroadcastPublicationByChannelId').mockReturnValue(publication);
+    const markup = renderToStaticMarkup(
+      <StaticRouter location="/channel/channel-1">
+        <Routes><Route path="/channel/:channelId" element={<TdtvViewer />} /></Routes>
+      </StaticRouter>
+    );
+    expect(markup.match(/Tournament comments/g)).toHaveLength(1);
+    expect(markup).toContain(status === 'LIVE' ? 'Start the conversation.' : 'Comments are available during live broadcasts.');
   });
 });
 

@@ -16,6 +16,7 @@ import BroadcastLowerThird from '@/components/BroadcastLowerThird';
 import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
 import TdBroadcastLogos from '@/components/TdBroadcastLogos';
 import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
+import TdtvChat from '@/components/TdtvChat';
 import TdtvBracket from '@/components/TdtvBracket';
 import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
@@ -167,6 +168,15 @@ export default function TdtvViewer() {
   const tdLogos = useTdBroadcastLogos(
     isLobbyChannel ? undefined : activePublication?.broadcastId,
     isLobbyChannel ? undefined : activePublication?.tournamentId
+  );
+  const activeTournament = tournaments.find((tournament) =>
+    tournament.id === (activePublication?.tournamentId ?? activeChannel.id)
+  );
+  const isChatLive = Boolean(
+    !isLobbyChannel &&
+    activePublication?.broadcastId &&
+    activePublication.status === 'LIVE' &&
+    activeTournament?.status !== 'COMPLETED'
   );
   const overlayFrames = useMemo(
     () => (isLobbyChannel ? [] : getBroadcastOverlayFrames(activePublication)),
@@ -566,6 +576,11 @@ export default function TdtvViewer() {
               </button>
             </div>
           </section>
+          <TdtvChat
+            key={activePublication?.broadcastId ?? 'inactive'}
+            tournamentId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
+            isLive={isChatLive}
+          />
           <TdtvBracket
             key={activePublication?.broadcastId ?? 'inactive'}
             broadcastId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
