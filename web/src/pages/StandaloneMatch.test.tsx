@@ -10,7 +10,8 @@ import StandaloneMatchManage from './StandaloneMatchManage';
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(), get: vi.fn(), mutate: vi.fn(), end: vi.fn(), refreshBroadcasts: vi.fn(),
-  getBroadcast: vi.fn(), subscribe: vi.fn(), heartbeat: vi.fn(), clearStream: vi.fn()
+  getBroadcast: vi.fn(), subscribe: vi.fn(), heartbeat: vi.fn(), clearStream: vi.fn(),
+  host: { relay: null as null | { broadcastId: string; relaySessionId: string; stop: ReturnType<typeof vi.fn> }, stream: null as null | { getTracks: () => { stop: ReturnType<typeof vi.fn> }[] } }
 }));
 vi.mock('@/lib/standaloneMatchApi', () => ({
   createStandaloneMatch: mocks.create, getStandaloneMatch: mocks.get, mutateStandaloneMatch: mocks.mutate,
@@ -21,7 +22,8 @@ vi.mock('@/lib/broadcastDirectory', () => ({
   subscribeToTdtvBroadcastDirectory: mocks.subscribe, setTdtvBroadcastHeartbeatChannel: mocks.heartbeat
 }));
 vi.mock('@/lib/broadcast', () => ({ clearPublishedBroadcastLiveStream: mocks.clearStream }));
-vi.mock('@/lib/broadcastHostSession', () => ({ broadcastHostSession: { relay: null } }));
+vi.mock('@/lib/broadcastHostSession', () => ({ broadcastHostSession: mocks.host }));
+vi.mock('@/lib/tournamentCameraPresence', () => ({ stopTournamentCameraPresence: vi.fn(), updateTournamentCameraPresence: vi.fn() }));
 
 const details: StandaloneMatchDetails = {
   title: '', venue: 'Hall', city: 'Austin', state: 'TX', scheduledStart: '2027-01-01T18:00:00Z',
@@ -67,6 +69,8 @@ beforeEach(() => {
   mocks.refreshBroadcasts.mockResolvedValue([]);
   mocks.getBroadcast.mockReturnValue(null);
   mocks.subscribe.mockReturnValue(() => {});
+  mocks.host.relay = null;
+  mocks.host.stream = null;
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
 });
@@ -139,11 +143,16 @@ describe('standalone match director workflow', () => {
     expect(screen.getByLabelText('Decrease player 2 race').hasAttribute('disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Start Broadcast' }));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('?prepare=1'));
-    expect(await screen.findByText(/No broadcast has been started/)).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Camera Preparation' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Connect Camera and Microphone' })).toBeTruthy();
   });
 
   it('scores, changes breaker, undoes, confirms a winner and preserves the live broadcast', async () => {
     const publication = { channelId: 'ch', broadcastId: 'broadcast', relaySessionId: 'relay', status: 'LIVE' };
+    const stopRelay = vi.fn().mockResolvedValue(undefined);
+    const stopTrack = vi.fn();
+    mocks.host.relay = { broadcastId: 'broadcast', relaySessionId: 'relay', stop: stopRelay };
+    mocks.host.stream = { getTracks: () => [{ stop: stopTrack }] };
     mocks.getBroadcast.mockReturnValue(publication);
     mocks.end.mockResolvedValue({ ...publication, status: 'ENDED' });
     const user = userEvent.setup();
@@ -174,10 +183,13 @@ describe('standalone match director workflow', () => {
     expect(screen.getByText('Winner')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '+ Add rack' })).toBeNull();
     expect(mocks.end).not.toHaveBeenCalled();
+    expect(stopRelay).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'End Broadcast' }));
     const endDialog = screen.getByRole('dialog', { name: 'End Broadcast?' });
     await user.click(within(endDialog).getByRole('button', { name: 'End Broadcast' }));
     await waitFor(() => expect(mocks.end).toHaveBeenCalledWith('ch', 'broadcast'));
+    await waitFor(() => expect(stopRelay).toHaveBeenCalledOnce());
+    expect(stopTrack).toHaveBeenCalledOnce();
   });
 
   it('refreshes authoritative state after a stale update and reports the conflict', async () => {

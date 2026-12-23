@@ -78,7 +78,7 @@ export function scheduleStandaloneBroadcast(
 export function goLiveStandaloneBroadcast(
   match: StoredStandaloneMatch, target: StandaloneBroadcastTarget
 ): Promise<TdtvBroadcastDirectoryEntry> {
-  return goLiveTdtvBroadcast(standaloneBroadcastInput(match, target, 'LIVE'));
+  return goLiveTdtvBroadcast(standaloneBroadcastInput(match, target, 'LIVE'), { reuseStandaloneSession: true });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

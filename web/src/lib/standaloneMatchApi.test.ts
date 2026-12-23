@@ -106,6 +106,7 @@ describe('standalone match data access', () => {
     });
     expect(JSON.stringify(scheduled)).not.toContain('private payout');
     expect(mocks.goLive.mock.calls[0][0].status).toBe('LIVE');
+    expect(mocks.goLive.mock.calls[0][1]).toEqual({ reuseStandaloneSession: true });
     expect(() => scheduleStandaloneBroadcast({ ...match, status: 'COMPLETED' }, target))
       .toThrow('completed match');
   });

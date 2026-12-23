@@ -2,10 +2,12 @@
 
 The director setup and scoring pages use Phase 2 persistence. The TDTV player
 can display a published standalone match's public rack scoreboard and its
-existing live schedule card can show match details. **Broadcast preparation,
-scheduled Guide listings and end-to-end broadcasting are not implemented:**
-Start Broadcast saves the match and opens its management page with an explicit
-unavailable handoff; it does not start a relay or claim the feed is live.
+existing live schedule card can show match details. Start Broadcast now opens
+camera and microphone preparation on the match management page. Go Live uses
+the existing TDTV publication, session, heartbeat and WebRTC relay services
+with the persisted standalone tournament ID. The director can score on the
+same page and explicitly end the session. Scheduled Guide listings are not
+implemented, and real end-to-end media transmission has not been verified.
 Introduction graphics and historical replay scoreboards are also outstanding.
 The feature is not ready for production or Phase 5 acceptance.
 
@@ -23,6 +25,23 @@ The dashboard links to `/match/new` and lists scheduled or in-progress matches.
 Completed matches remain on the dashboard while their broadcast is active.
 `/match/:id/edit` edits scheduled details and `/match/:id` provides scoring,
 breaker override, undo, winner confirmation, and explicit broadcast ending.
+Preparation requests browser camera and microphone access, allows device and
+channel selection, previews video, and can mute the microphone. The relay is
+not recreated by score changes or winner confirmation. An existing live
+session is reused after refresh rather than issuing another go-live request;
+the additive `20261223040000_standalone_broadcast_initiation.sql` RPC also
+serializes standalone go-live retries and returns an existing live session;
+the browser must reconnect its camera. A failed new relay is returned to
+standby when possible. Two simultaneous browser tabs or devices are not
+mutually excluded by this client and require further concurrency verification.
+Both event types now share the preview stage, platform-logo overlay, local
+camera capture helper and TD logo manager. The standalone preparation panel
+does not yet expose the standard tournament page's remote phone camera, network
+camera, orientation, quality or replay controls. The two events still have
+separate broadcast controllers and no server-enforced host lease; see
+`docs/shared-broadcasting-architecture.md`. Camera-only broadcasts cannot add
+a microphone for existing viewers after going live; select a microphone before
+starting instead.
 All scoring writes use the owner-scoped versioned RPC, and a stale version
 reloads the authoritative record. Failed requests can be retried with the same
 request ID while the page remains open. Request IDs for an uncertain operation
@@ -92,7 +111,10 @@ cannot create a replacement session or start a new broadcast.
 
 The database regression harness executes migrations in isolated PGlite; it is
 not a Supabase stack and does not establish Realtime delivery, PostgREST,
-production schema equivalence, or multi-device behavior. Test the migration and
+production schema equivalence, or multi-device behavior. Its migrated-schema
+fixture exercises standalone creation, the real go-live SQL, session retry,
+camera presence, winner confirmation, and fenced broadcast termination.
+Test the migration and
 RLS against an isolated Supabase project, including concurrent sessions,
 subscriber visibility, entitlement changes, moderation and cut-feed, scheduled
 edits, winner confirmation, session recovery, Lobby and standard tournaments.
@@ -130,8 +152,9 @@ Do not deploy the partial feature. After implementation and review, back up and
 verify the target schema, apply pending migrations in timestamp order to an
 isolated Supabase environment (including the existing camera-availability
 migration before `20261223020000_standalone_matches.sql` and the director
-listing migration `20261223030000_standalone_match_listing.sql` afterward),
-then run database, RLS, Realtime and separate-device checks. Complete the
-director broadcast handoff and viewer integration, verify uncertain-request
-recovery and perform staging QA before requesting production authorization.
+listing migration `20261223030000_standalone_match_listing.sql` and the
+standalone initiation migration `20261223040000_standalone_broadcast_initiation.sql` afterward),
+then run database, RLS, Realtime and separate-device checks. Verify the director
+handoff and viewer integration with actual media, resolve concurrent host and
+uncertain-request recovery, and perform staging QA before requesting production authorization.
 No remote migration, production secret, or deployment was changed in this phase.

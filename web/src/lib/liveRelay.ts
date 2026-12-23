@@ -146,7 +146,8 @@ export async function createHostChannelRelay(
   broadcastId: string,
   relaySessionId: string,
   initialStream: MediaStream,
-  onError?: (message: string) => void
+  onError?: (message: string) => void,
+  onClosed?: () => void
 ): Promise<HostChannelRelay> {
   await authorizeLiveBroadcast(channelId, broadcastId, relaySessionId);
   const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId, relaySessionId));
@@ -171,8 +172,12 @@ export async function createHostChannelRelay(
     if (authorizationTimer.id !== undefined) window.clearInterval(authorizationTimer.id);
     peersByViewerId.forEach((peer) => peer.close());
     peersByViewerId.clear();
-    await sendRelayMessage(relayChannel, { type: 'host-stop', ts: Date.now() }).catch(() => undefined);
-    await relayChannel.unsubscribe();
+    try {
+      await sendRelayMessage(relayChannel, { type: 'host-stop', ts: Date.now() }).catch(() => undefined);
+      await relayChannel.unsubscribe();
+    } finally {
+      onClosed?.();
+    }
   };
   const reauthorize = async () => {
     try {

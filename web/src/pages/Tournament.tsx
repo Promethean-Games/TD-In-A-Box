@@ -100,7 +100,8 @@ import {
   type SavedLocalHighlight
 } from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
-import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
+import BroadcastPreviewStage from '@/components/broadcast/BroadcastPreviewStage';
+import { requestLocalBroadcastMedia } from '@/lib/broadcastMedia';
 import { useBroadcastViewerCount } from '@/lib/viewerPresence';
 import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
@@ -1524,15 +1525,7 @@ export default function Tournament() {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          deviceId: selectedCameraSource.id ? { exact: selectedCameraSource.id } : undefined,
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          frameRate: { ideal: 30, max: 60 }
-        },
-        audio: false
-      });
+      const stream = await requestLocalBroadcastMedia({ cameraId: selectedCameraSource.id, audio: false });
       activeCameraStreamRef.current = stream;
       broadcastHostSession.stream = stream;
       setActivePreviewStream(stream);
@@ -3116,15 +3109,7 @@ export default function Tournament() {
           }
         }
       } else {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            deviceId: selectedCameraSource.id ? { exact: selectedCameraSource.id } : undefined,
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 30, max: 60 }
-          },
-          audio: false
-        });
+        const stream = await requestLocalBroadcastMedia({ cameraId: selectedCameraSource.id, audio: false });
 
         activeCameraStreamRef.current = stream;
         broadcastHostSession.stream = stream;
@@ -4078,34 +4063,19 @@ export default function Tournament() {
                       </span>
                     </div>
                     <div className={`broadcast-fullscreen-shell ${previewFullscreen.expanded ? 'broadcast-fullscreen-shell--expanded' : ''}`} ref={previewShellRef}>
-                      <div className={`broadcast-preview-stage ${!previewVideoActive ? 'broadcast-preview-stage--empty' : ''}`} ref={previewStageRef}>
-                      <video
-                        ref={previewVideoRef}
-                        autoPlay
-                        muted
-                        playsInline
-                        onPlaying={() => setPreviewVideoActive(true)}
-                        onWaiting={() => setPreviewVideoActive(false)}
-                        onPause={() => setPreviewVideoActive(false)}
-                        onEnded={() => setPreviewVideoActive(false)}
-                        onError={() => setPreviewVideoActive(false)}
+                      <BroadcastPreviewStage
+                        videoRef={previewVideoRef}
+                        stageRef={previewStageRef}
+                        videoActive={previewVideoActive}
+                        onVideoActiveChange={setPreviewVideoActive}
+                        emptyTitle={cameraConnectionState === 'CONNECTED' || activePreviewStream
+                          ? 'Camera connected; waiting for video' : 'Broadcast preview inactive'}
+                        emptyDetail={activePreviewStream
+                          ? 'A live video track has not started playback yet.'
+                          : 'Connect a camera and map it to a table to preview the active feed.'}
+                        frame={activePreviewOverlay}
+                        tdLogos={tdLogos}
                       />
-                      {!previewVideoActive ? (
-                        <div className="broadcast-preview-empty">
-                          <strong>
-                            {cameraConnectionState === 'CONNECTED' || activePreviewStream
-                              ? 'Camera connected; waiting for video'
-                              : 'Broadcast preview inactive'}
-                          </strong>
-                          <span>
-                            {activePreviewStream
-                              ? 'A live video track has not started playback yet.'
-                              : 'Connect a camera and map it to a table to preview the active feed.'}
-                          </span>
-                        </div>
-                      ) : null}
-                      <BroadcastPreviewOverlay frame={previewVideoActive ? activePreviewOverlay : null} tdLogos={tdLogos} />
-                      </div>
                       <button
                         type="button"
                         className="preview-fullscreen-toggle"

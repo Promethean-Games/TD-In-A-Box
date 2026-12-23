@@ -566,6 +566,53 @@ test('all pending migrations apply in order to an isolated compatible schema', a
     assert.equal(movedLive.status, 'LIVE');
     await db.exec(`select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
     await assert.rejects(assign('channel-another', '04'), /director must stop the live broadcast/);
+
+    await db.exec(`reset role;
+      alter table public.tournaments add column if not exists name text not null default 'Fixture';
+      alter table public.tournaments add column if not exists seeding_method text not null default 'ENTERED';
+      alter table public.tournaments add column if not exists table_count integer not null default 0;
+      alter table public.tournaments add column if not exists entry_fee numeric not null default 0;
+      alter table public.tournaments add column if not exists green_fee numeric not null default 0;
+      alter table public.tournaments add column if not exists updated_at timestamptz not null default now();
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);`);
+    const standaloneId = '77777777-1111-4111-8111-111111111111';
+    const matchDetails = {
+      title: '', venue: 'Hall', city: 'Austin', state: 'TX',
+      scheduledStart: '2027-01-01T12:00:00Z', gameType: '9-Ball', payout: 'private payout',
+      players: [{ name: 'Alice', comment: '', raceTo: 1 }, { name: 'Bob', comment: '', raceTo: 3 }],
+      breakFormat: 'WINNER', openingBreaker: 0
+    };
+    await db.query('select public.create_standalone_match($1, $2, $3::jsonb)',
+      [standaloneId, '77777777-2222-4222-8222-222222222222', JSON.stringify(matchDetails)]);
+    const standalonePayload = JSON.stringify({
+      tournament_id: standaloneId, channel_id: 'channel-fixture', channel_number: '01',
+      title: 'Alice vs. Bob', venue_name: 'Hall', format: '9-Ball',
+      scheduled_start_at: matchDetails.scheduledStart, public_info: { now: 'Alice vs. Bob' }
+    });
+    const startStandalone = () => db.query('select * from public.go_live_standalone_match($1::jsonb)', [standalonePayload]);
+    const standaloneLive = (await startStandalone()).rows[0];
+    const retryLive = (await startStandalone()).rows[0];
+    assert.equal(standaloneLive.tournament_id, standaloneId);
+    assert.equal(standaloneLive.status, 'LIVE');
+    assert.equal(retryLive.broadcast_id, standaloneLive.broadcast_id);
+    assert.equal(retryLive.relay_session_id, standaloneLive.relay_session_id);
+    assert.equal((await authorize(standaloneLive)).rows[0].allowed, true);
+    await db.query('select public.report_tournament_camera_presence($1, $2, 1)',
+      [standaloneId, '77777777-3333-4333-8333-333333333333']);
+    const liveDirectory = (await db.query('select * from public.get_tdtv_broadcast_directory() where broadcast_id = $1',
+      [standaloneLive.broadcast_id])).rows[0];
+    assert.equal(liveDirectory.camera_available, true);
+    assert.ok(!JSON.stringify(liveDirectory).includes('private payout'));
+    await db.query('select public.mutate_standalone_match($1, $2, 1, $3::jsonb)',
+      [standaloneId, '77777777-4444-4444-8444-444444444444', JSON.stringify({ action: 'SCORE', player: 0, delta: 1 })]);
+    await db.query('select public.mutate_standalone_match($1, $2, 2, $3::jsonb)',
+      [standaloneId, '77777777-5555-4555-8555-555555555555', JSON.stringify({ action: 'CONFIRM_WINNER' })]);
+    assert.equal((await authorize(standaloneLive)).rows[0].allowed, true);
+    const end = (await db.query('select * from public.update_tdtv_broadcast_session($1, $2, $3, $4, $5)',
+      [standaloneLive.broadcast_id, standaloneLive.relay_session_id, 'channel-fixture', 'ENDED', standaloneLive.updated_at])).rows[0];
+    assert.equal(end.status, 'ENDED');
+    assert.equal((await authorize(standaloneLive)).rows[0].allowed, false);
   } finally {
     await db.close();
   }

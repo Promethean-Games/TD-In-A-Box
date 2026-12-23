@@ -11,6 +11,8 @@ import { setTdtvBroadcastHeartbeatChannel } from '@/lib/broadcastDirectory';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import { clearPublishedBroadcastLiveStream } from '@/lib/broadcast';
 import MatchDialog from '@/components/MatchDialog';
+import StandaloneBroadcastControls from '@/components/StandaloneBroadcastControls';
+import { stopTournamentCameraPresence } from '@/lib/tournamentCameraPresence';
 import './StandaloneMatch.css';
 
 type Pending = { requestId: string; version: number; command: StandaloneMatchCommand };
@@ -126,8 +128,14 @@ export default function StandaloneMatchManage() {
       clearPublishedBroadcastLiveStream(broadcast.channelId);
       const relay = broadcastHostSession.relay;
       if (relay?.broadcastId === broadcast.broadcastId) {
-        await relay.stop();
-        if (broadcastHostSession.relay === relay) broadcastHostSession.relay = null;
+        try {
+          await relay.stop();
+        } finally {
+          if (broadcastHostSession.relay === relay) broadcastHostSession.relay = null;
+          stopTournamentCameraPresence();
+          broadcastHostSession.stream?.getTracks().forEach((track) => track.stop());
+          broadcastHostSession.stream = null;
+        }
       }
       await refreshOwnedTdtvBroadcasts();
       setBroadcast(getOwnedTdtvBroadcastByTournamentId(id));
@@ -145,7 +153,6 @@ export default function StandaloneMatchManage() {
   const { details, score } = match;
   const completed = match.status === 'COMPLETED';
   const pendingWinner = pendingStandaloneWinner(details, score);
-  const broadcastActive = broadcast && !['ENDED', 'CANCELLED'].includes(broadcast.status);
   const disabled = busy || Boolean(pending) || completed;
   return (
     <main className="match-page">
@@ -180,12 +187,8 @@ export default function StandaloneMatchManage() {
         {pendingWinner !== null && <button type="button" disabled={disabled} onClick={() => setWinnerOpen(true)}>Confirm winner</button>}
         {match.status === 'SCHEDULED' && (!broadcast || broadcast.status === 'SCHEDULED') && <Link to={`/match/${id}/edit`}>Edit scheduled match</Link>}
       </div>}
-      <section className="match-section">
-        <h2>Broadcast Controls</h2>
-        {broadcastActive ? <button type="button" disabled={busy} onClick={() => setEndOpen(true)}>End Broadcast</button> : !completed && <button type="button" disabled={broadcastLoading || Boolean(broadcastError)} onClick={() => setPrepare(true)}>Start Broadcast</button>}
-        {prepare && !broadcastActive && <p role="status">Match saved. Standalone camera preview and live broadcast preparation are not yet integrated. No broadcast has been started.</p>}
-        {broadcastActive && <p>Match completion does not end this broadcast.</p>}
-      </section>
+      {!broadcastLoading && <StandaloneBroadcastControls match={match} publication={broadcast} preparing={prepare}
+        onPrepare={() => setPrepare(true)} onEnd={() => setEndOpen(true)} />}
       <Link to="/">Return to Dashboard</Link>
       {winnerOpen && pendingWinner !== null && <MatchDialog title="Confirm Winner" onCancel={() => { if (!busy) setWinnerOpen(false); }}>
         <p>{details.players[pendingWinner].name} wins {score.scores[0]}–{score.scores[1]}.</p>

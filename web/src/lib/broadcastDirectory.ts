@@ -237,11 +237,13 @@ export async function publishTdtvBroadcast(input: TdtvBroadcastPublishInput): Pr
   return entry;
 }
 
-export async function goLiveTdtvBroadcast(input: TdtvBroadcastPublishInput): Promise<TdtvBroadcastDirectoryEntry> {
+export async function goLiveTdtvBroadcast(
+  input: TdtvBroadcastPublishInput, options?: { reuseStandaloneSession: boolean }
+): Promise<TdtvBroadcastDirectoryEntry> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase is required to publish a broadcast to TDTV.');
   }
-  const { data, error } = await supabase.rpc('go_live_tdtv_broadcast', {
+  const { data, error } = await supabase.rpc(options?.reuseStandaloneSession ? 'go_live_standalone_match' : 'go_live_tdtv_broadcast', {
     p_payload: {
       tournament_id: input.tournamentId,
       channel_id: input.channelId,
