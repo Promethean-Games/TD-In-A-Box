@@ -46,6 +46,16 @@ function createTournamentFixture(overrides: Partial<Tournament> = {}): Tournamen
 }
 
 describe('tournament payout calculations', () => {
+  it('defaults legacy events to standard and prevents bracket progression for standalone matches', () => {
+    const legacy = createTournamentFixture();
+    expect(normalizeTournament(legacy)?.eventType).toBe('STANDARD');
+    const match = createTournamentFixture({ eventType: 'STANDALONE_MATCH' });
+    expect(normalizeTournament(match)?.eventType).toBe('STANDALONE_MATCH');
+    expect(() => TournamentEngine.generateBracket(match)).toThrow('do not use brackets');
+    expect(() => TournamentEngine.startTournament(match)).toThrow('match controls');
+    expect(() => TournamentEngine.completeMatch(match, 'match', 'p1')).toThrow('match controls');
+  });
+
   it('uses the canonical seeded bye slots and cross-platform feeder IDs', () => {
     const tournament = TournamentEngine.generateBracket(
       createTournamentFixture({ id: 'canonical-five-web', format: 'DOUBLE_ELIMINATION', players: makePlayers(5) })

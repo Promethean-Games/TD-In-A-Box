@@ -35,9 +35,47 @@ export interface StandaloneScore {
   history: ScoringAction[];
 }
 
+export interface PublicStandaloneMatch {
+  title: string;
+  venue: string;
+  city: string;
+  state: string;
+  scheduledStart: string;
+  gameType: StandaloneMatchDetails['gameType'];
+  players: [StandalonePlayer & { score: number }, StandalonePlayer & { score: number }];
+  breaker: MatchPlayer;
+  winner: MatchPlayer | null;
+}
+
+export function projectPublicStandaloneMatch(
+  details: StandaloneMatchDetails,
+  score: StandaloneScore
+): PublicStandaloneMatch {
+  return {
+    title: standaloneMatchTitle(details),
+    venue: details.venue,
+    city: details.city,
+    state: details.state,
+    scheduledStart: details.scheduledStart,
+    gameType: details.gameType,
+    players: [
+      { name: details.players[0].name, comment: details.players[0].comment, raceTo: details.players[0].raceTo, score: score.scores[0] },
+      { name: details.players[1].name, comment: details.players[1].comment, raceTo: details.players[1].raceTo, score: score.scores[1] }
+    ],
+    breaker: score.breaker,
+    winner: score.winner
+  };
+}
+
 export function validateStandaloneMatch(details: StandaloneMatchDetails): string[] {
   const errors: string[] = [];
   if (!details.venue.trim()) errors.push('Venue name is required.');
+  if (details.venue.length > 100) errors.push('Venue name must be at most 100 characters.');
+  if (details.city.length > 100 || details.state.length > 100 ||
+    [details.city.trim(), details.state.trim()].filter(Boolean).join(', ').length > 180) {
+    errors.push('Location exceeds TDTV publication limits.');
+  }
+  if (details.payout.length > 500) errors.push('Payout must be at most 500 characters.');
   if (!details.scheduledStart || Number.isNaN(Date.parse(details.scheduledStart))) {
     errors.push('A valid date and start time are required.');
   }
@@ -51,11 +89,16 @@ export function validateStandaloneMatch(details: StandaloneMatchDetails): string
   }
   details.players.forEach((player, index) => {
     if (!player.name.trim()) errors.push(`Player ${index + 1} name is required.`);
+    if (player.name.length > 100) errors.push(`Player ${index + 1} name must be at most 100 characters.`);
     if (player.comment.length > 40) errors.push(`Player ${index + 1} comment must be at most 40 characters.`);
     if (!Number.isInteger(player.raceTo) || player.raceTo < 1 || player.raceTo > 11) {
       errors.push(`Player ${index + 1} race must be between 1 and 11.`);
     }
   });
+  if (details.title.length > 120 || standaloneMatchTitle(details).length > 120 ||
+    details.title.trim().toLowerCase() === 'info') {
+    errors.push('Match title exceeds TDTV publication limits or is reserved.');
+  }
   return errors;
 }
 

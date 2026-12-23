@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCarouselScrollTracker, getCenteredCarouselScrollLeft } from './matchCarousel';
 
 describe('match carousel scrolling', () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => { vi.useRealTimers(); });
 
   it('ignores programmatic and layout-driven scrolling', () => {
     vi.useFakeTimers();

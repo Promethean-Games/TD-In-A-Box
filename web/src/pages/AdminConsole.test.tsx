@@ -10,7 +10,7 @@ const adminPages = [
   ['players', 'Player Directory'],
   ['revenue', 'Revenue'],
   ['subscriptions', 'Subscriptions'],
-  ['advertisements', 'Advertisements'],
+  ['advertisements', 'Broadcast Overlays'],
   ['moderation', 'Moderation'],
   ['audit-logs', 'Audit Logs'],
   ['settings', 'Platform Settings']
@@ -36,7 +36,7 @@ describe('platform administration navigation', () => {
     expect(markup).toContain('aria-current="page"');
   });
 
-  it('loads the Stripe financial report and renders campaign capabilities as unavailable', () => {
+  it('loads the Stripe financial report and the broadcast overlay manager', () => {
     const revenue = renderToStaticMarkup(
       <StaticRouter location="/admin/revenue"><AdminConsole /></StaticRouter>
     );
@@ -44,6 +44,6 @@ describe('platform administration navigation', () => {
       <StaticRouter location="/admin/advertisements"><AdminConsole /></StaticRouter>
     );
     expect(revenue).toContain('Loading Stripe revenue report');
-    expect(advertising).toContain('Campaign management is not configured');
+    expect(advertising).toContain('Loading global broadcast overlays');
   });
 });

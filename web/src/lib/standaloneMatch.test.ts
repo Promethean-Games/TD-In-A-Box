@@ -5,6 +5,7 @@ import {
   createStandaloneScore,
   overrideStandaloneBreaker,
   pendingStandaloneWinner,
+  projectPublicStandaloneMatch,
   standaloneMatchTitle,
   undoStandaloneScore,
   validateStandaloneMatch,
@@ -32,6 +33,28 @@ describe('standalone match rules', () => {
     expect(createStandaloneScore(match)).toMatchObject({ scores: [0, 0], breaker: 1 });
     match.title = '  Challenge match  ';
     expect(standaloneMatchTitle(match)).toBe('Challenge match');
+  });
+
+  it('only includes explicitly public fields in its scoreboard projection', () => {
+    const match = details();
+    match.payout = 'private payout';
+    match.displayPayout = true;
+    const score = changeStandaloneScore(match, createStandaloneScore(match), 1, 1);
+    const projection = projectPublicStandaloneMatch(match, score);
+    expect(projection).toEqual({
+      title: 'Alice vs. Bob', venue: 'Pool Hall', city: '', state: '',
+      scheduledStart: '2026-12-23T12:00:00Z', gameType: '9-Ball',
+      players: [
+        { name: 'Alice', comment: 'Any custom note', raceTo: 2, score: 0 },
+        { name: 'Bob', comment: '', raceTo: 3, score: 1 }
+      ],
+      breaker: 1, winner: null
+    });
+    expect(JSON.stringify(projection)).not.toContain('private payout');
+    expect(projection).not.toHaveProperty('displayPayout');
+    expect(projection).not.toHaveProperty('history');
+    projection.players[0].name = 'Changed';
+    expect(match.players[0].name).toBe('Alice');
   });
 
   it('enforces the race bounds, comment limit, and required fields', () => {
@@ -103,6 +126,7 @@ describe('standalone match rules', () => {
     const one = changeStandaloneScore(match, initial, 0, 1);
     const target = changeStandaloneScore(match, one, 0, 1);
     expect(pendingStandaloneWinner(match, target)).toBe(0);
+    expect(() => changeStandaloneScore(match, target, 0, 1)).toThrow('Confirm');
     expect(() => changeStandaloneScore(match, target, 1, 1)).toThrow('Confirm');
     expect(pendingStandaloneWinner(match, changeStandaloneScore(match, target, 0, -1))).toBeNull();
     const confirmed = confirmStandaloneWinner(match, target);

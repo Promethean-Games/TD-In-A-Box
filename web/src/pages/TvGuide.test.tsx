@@ -23,7 +23,7 @@ vi.mock('@/lib/broadcast', () => ({
 
 describe('TV guide links', () => {
   it('opens the featured broadcast and guide channels in new tabs', () => {
-    const markup = renderToStaticMarkup(<StaticRouter><TvGuide /></StaticRouter>);
+    const markup = renderToStaticMarkup(<StaticRouter location="/tv-guide"><TvGuide /></StaticRouter>);
     const links = markup.match(/<a\b[^>]*href="https:\/\/watchtdtv\.com\/#\/tdtv\/channel\/channel-123"[^>]*>/g);
     expect(links).toHaveLength(2);
     for (const link of links ?? []) {

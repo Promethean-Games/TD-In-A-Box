@@ -20,6 +20,7 @@ type TournamentRow = {
   id?: string;
   name?: string;
   format?: string;
+  gameFormat?: string;
   status?: string;
   players?: unknown[];
   createdAt?: string | number;
@@ -318,7 +319,7 @@ export default function Tournaments() {
                 <div className="spotlight-meta">
                   <span>{selectedTournament ? String(selectedTournament.format || 'SINGLE_ELIMINATION').replace(/_/g, ' ') : 'Single Elimination'}</span>
                   <span>{selectedPlayerCount} players</span>
-                  <span>{selectedTournament ? String((selectedTournament as TournamentRow).game || '9-Ball') : '9-Ball'}</span>
+                  <span>{selectedTournament?.gameFormat || '9-Ball'}</span>
                 </div>
                 <div className="spotlight-actions">
                   <button type="button" className="primary-btn" onClick={() => selectedTournament && navigate(`/tournament/${selectedTournament.id}`)}>Open tournament</button>

@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase', async (importOriginal) => ({
 
 import { getTournamentCityState, normalizeTournament, TournamentDatabase } from './tournament';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('tournament public details', () => {
   it('creates and restores the selected game and location without changing the bracket format', () => {

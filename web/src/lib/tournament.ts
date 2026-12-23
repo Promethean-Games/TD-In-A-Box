@@ -5,6 +5,7 @@ import { isSupabaseConfigured } from './supabase';
 import { hasRosterName } from './rosterNames';
 
 export type TournamentFormat = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION' | 'CHIP_TOURNAMENT' | 'MODIFIED_ELIMINATION';
+export type TournamentEventType = 'STANDARD' | 'STANDALONE_MATCH';
 export type PoolGameFormat = '8 Ball' | '9 Ball' | '10 Ball';
 export const POOL_GAME_FORMATS: readonly PoolGameFormat[] = ['8 Ball', '9 Ball', '10 Ball'];
 
@@ -86,6 +87,7 @@ export interface PayoutBreakdown {
 export interface Tournament {
   id: string;
   name: string;
+  eventType?: TournamentEventType;
   format: TournamentFormat;
   gameFormat?: PoolGameFormat;
   status: TournamentStatus;
@@ -491,6 +493,7 @@ export function normalizeTournament(tournament: Partial<Tournament> | null | und
   return {
     id: String(tournament.id ?? `tournament-${Math.random().toString(36).slice(2, 8)}`),
     name: typeof tournament.name === 'string' && tournament.name.trim().length > 0 ? tournament.name.trim() : 'Untitled Tournament',
+    eventType: tournament.eventType === 'STANDALONE_MATCH' ? 'STANDALONE_MATCH' : 'STANDARD',
     format,
     status,
     seedingMethod,
@@ -668,6 +671,7 @@ export class TournamentDatabase {
     const tournament: Tournament = {
       id: uuidv4(),
       name,
+      eventType: 'STANDARD',
       format,
       status: 'DRAFT',
       seedingMethod: config.seedingMethod ?? 'ENTERED',
@@ -983,6 +987,9 @@ export class TournamentEngine {
   }
 
   static generateBracket(tournament: Tournament): Tournament {
+    if (tournament.eventType === 'STANDALONE_MATCH') {
+      throw new Error('Standalone matches do not use brackets.');
+    }
     if (tournament.players.length < 2) {
       throw new Error('At least 2 players required');
     }
@@ -1011,6 +1018,9 @@ export class TournamentEngine {
   }
 
   static startTournament(tournament: Tournament): Tournament {
+    if (tournament.eventType === 'STANDALONE_MATCH') {
+      throw new Error('Standalone matches must be started using match controls.');
+    }
     if (!tournament.bracketGenerated) {
       throw new Error('Generate bracket first');
     }
@@ -1090,6 +1100,9 @@ export class TournamentEngine {
   }
 
   static completeMatch(tournament: Tournament, matchId: string, winnerId: string, score: string = ''): Tournament {
+    if (tournament.eventType === 'STANDALONE_MATCH') {
+      throw new Error('Standalone matches must be completed using match controls.');
+    }
     if (tournament.format === 'DOUBLE_ELIMINATION' && tournament.matches.some((match) => match.stage)) {
       return this.completeDoubleEliminationMatch(tournament, matchId, winnerId, score);
     }
