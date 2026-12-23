@@ -32,6 +32,8 @@ describe('director dashboard', () => {
     expect(markup).not.toContain('2,841');
     expect(markup).not.toContain('Alan');
     expect(markup).toContain('href="/toc"');
+    expect(markup).toContain('href="/match/new"');
+    expect(markup).toContain('Broadcast a Match');
     expect(markup).toContain('Player Entries');
   });
 });

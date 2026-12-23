@@ -19,6 +19,8 @@ import TdBroadcastLogos from '@/components/TdBroadcastLogos';
 import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
 import TdtvChat from '@/components/TdtvChat';
 import TdtvBracket from '@/components/TdtvBracket';
+import StandaloneViewerScore from '@/components/StandaloneViewerScore';
+import { usePublicStandaloneMatch } from '@/lib/usePublicStandaloneMatch';
 import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import { useTournamentStore } from '@/store/tournamentStore';
@@ -32,6 +34,7 @@ import { isCompletedTdtvChannel, loadLobbyConfiguration } from '@/lib/tdtvLobby'
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getTdtvBroadcastByChannelId } from '@/lib/broadcastDirectory';
 import type { TdtvLoopSlide } from '@/lib/broadcast';
+import type { BroadcastChannel } from '@/lib/broadcast';
 import './TdtvViewer.css';
 
 type FullscreenDoc = Document & {
@@ -65,6 +68,25 @@ export function ViewerMatchOverlay({ frame, status }: { frame: BroadcastOverlayF
 
 export function ViewerEndedScreen() {
   return <img className="viewer-ended-image" src={getPublicAssetPath('images/stream-ended.gif')} alt="This stream has ended" />;
+}
+
+function ViewerScheduleItem({ channel, status, dateLabel, broadcastId, active, onSelect }: {
+  channel: BroadcastChannel; status: string; dateLabel: string; broadcastId?: string;
+  active: boolean; onSelect: () => void;
+}) {
+  const { record } = usePublicStandaloneMatch(broadcastId);
+  const isLive = status === 'LIVE';
+  return <button type="button" className={`schedule-item ${active ? 'active' : ''} ${isLive ? 'schedule-item--live' : ''}`}
+    aria-pressed={active} onClick={onSelect}>
+    <span className={`schedule-item-icon ${isLive ? 'is-live' : ''}`}>{isLive ? <Radio size={22} /> : <CalendarDays size={22} />}</span>
+    <span className="schedule-item-copy">
+      <strong>{channel.name}</strong>
+      {record && <span>MATCH · {record.data.gameType} · Race to {record.data.players[0].raceTo} / {record.data.players[1].raceTo}</span>}
+      {record && <span>{record.data.players[0].name} {record.data.players[0].score} – {record.data.players[1].score} {record.data.players[1].name}</span>}
+      <span>{dateLabel}</span>
+    </span>
+    {isLive && <span className="schedule-live-badge">LIVE</span>}
+  </button>;
 }
 
 export default function TdtvViewer() {
@@ -118,6 +140,7 @@ export default function TdtvViewer() {
       return {
         channel,
         status: publication?.status ?? channel.status,
+        broadcastId: publication?.broadcastId,
         date: publication?.scheduledStart ?? tournament?.date ?? null
       };
     })
@@ -152,6 +175,7 @@ export default function TdtvViewer() {
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id, isPublicTdtvSite);
+  const standalone = usePublicStandaloneMatch(isLobbyChannel ? undefined : activePublication?.broadcastId);
   const directoryEntry = getTdtvBroadcastByChannelId(activeChannel.id);
   const completionKey = `${activeChannel.id}:${directoryEntry?.broadcastId ?? ''}:${directoryEntry?.status ?? ''}:${directoryEntry?.updatedAt ?? ''}`;
   const isCompletedChannel = !isLobbyChannel && completionResult?.key === completionKey && completionResult.completed;
@@ -608,7 +632,10 @@ export default function TdtvViewer() {
                 <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
                 {lobbyError && <p role="status">{lobbyError}</p>}
               </div>
-            ) : <ViewerMatchOverlay frame={activeOverlay} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />} />}
+            ) : standalone.record ? <div className="player-overlay player-overlay--compact">
+              <TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />
+              {isReplay ? <p>Historical match scores are unavailable during replay.</p> : <StandaloneViewerScore record={standalone.record} />}
+            </div> : <ViewerMatchOverlay frame={activeOverlay} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />} />}
             {!isCompletedChannel && <div className="player-controls">
               <button
                 type="button"
@@ -643,16 +670,17 @@ export default function TdtvViewer() {
             tournamentId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
             isLive={isChatLive}
           />
-          <TdtvBracket
+          {!standalone.record && <TdtvBracket
             key={activePublication?.broadcastId ?? 'inactive'}
             broadcastId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
-          />
+          />}
+          {standalone.record && standalone.error && <p role="status">Match score updates unavailable: {standalone.error}</p>}
           <section className="viewer-info">
             <div>
               <h2>{activeChannel.name}</h2>
               <p>{activeChannel.venue} • {activeChannel.location}</p>
             </div>
-            <span className="viewer-info-next">{activeChannel.next}</span>
+            {!standalone.record && <span className="viewer-info-next">{activeChannel.next}</span>}
           </section>
         </main>
 
@@ -673,29 +701,14 @@ export default function TdtvViewer() {
               <span className="schedule-live-badge">LIVE</span>
             </button>
             {schedule.map((entry, index) => {
-              const isLive = entry.status === 'LIVE';
-              const isActive = entry.channel.id === activeChannel.id;
-              return (
-                <button
-                  key={entry.channel.id}
-                  type="button"
-                  className={`schedule-item ${isActive ? 'active' : ''} ${isLive ? 'schedule-item--live' : ''}`}
-                  aria-pressed={isActive}
-                  onClick={() => {
+              return <ViewerScheduleItem
+                  key={entry.channel.id} channel={entry.channel} status={entry.status}
+                  broadcastId={entry.broadcastId} active={entry.channel.id === activeChannel.id}
+                  dateLabel={formatScheduleDate(entry.date, entry.channel.next)}
+                  onSelect={() => {
                     setSelectedIndex(index + 1);
                     navigate(`/tdtv/channel/${entry.channel.id}`);
-                  }}
-                >
-                  <span className={`schedule-item-icon ${isLive ? 'is-live' : ''}`}>
-                    {isLive ? <Radio size={22} /> : <CalendarDays size={22} />}
-                  </span>
-                  <span className="schedule-item-copy">
-                    <strong>{entry.channel.name}</strong>
-                    <span>{formatScheduleDate(entry.date, entry.channel.next)}</span>
-                  </span>
-                  {isLive ? <span className="schedule-live-badge">LIVE</span> : null}
-                </button>
-              );
+                  }} />;
             })}
             {schedule.length === 0 ? (
               <div className="schedule-empty">

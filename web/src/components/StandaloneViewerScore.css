@@ -1,0 +1,7 @@
+.standalone-viewer-score { color: #fff; background: rgba(8, 15, 23, .94); border: 1px solid #8794a2; border-radius: 12px; padding: 10px 14px; width: min(100%, 700px); }
+.standalone-viewer-score__heading { display: flex; justify-content: space-between; gap: 12px; font-size: .85rem; }
+.standalone-viewer-score__players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.standalone-viewer-score__player { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; }
+.standalone-viewer-score__player strong, .standalone-viewer-score__player span { grid-column: 1; overflow-wrap: anywhere; }
+.standalone-viewer-score__player span { font-size: .8rem; }
+.standalone-viewer-score__player b { grid-column: 2; grid-row: 1 / span 3; font-size: 2rem; }

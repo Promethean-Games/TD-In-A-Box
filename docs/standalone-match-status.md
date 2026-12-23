@@ -1,9 +1,38 @@
 # Standalone match status
 
-Phase 2 provides database persistence and a TypeScript data access layer. The
-director setup and scoring interface, TDTV Guide and player presentation,
-introduction graphic, and replay integration are not implemented. This feature
-is not yet ready for production.
+The director setup and scoring pages use Phase 2 persistence. The TDTV player
+can display a published standalone match's public rack scoreboard and its
+existing live schedule card can show match details. **Broadcast preparation,
+scheduled Guide listings and end-to-end broadcasting are not implemented:**
+Start Broadcast saves the match and opens its management page with an explicit
+unavailable handoff; it does not start a relay or claim the feed is live.
+Introduction graphics and historical replay scoreboards are also outstanding.
+The feature is not ready for production or Phase 5 acceptance.
+
+The public player fetches the match projection by broadcast ID, subscribes to
+its allowlisted Realtime row, refetches on subscription and reconnection, and
+periodically reconciles. Versions prevent older updates from replacing newer
+scores, and changing channels clears the previous match. During replay the
+player explicitly hides live scores because historical match scores are not yet
+available. Scheduled matches remain excluded by the current Guide's
+live-camera-only filtering.
+
+## Director workflow
+
+The dashboard links to `/match/new` and lists scheduled or in-progress matches.
+Completed matches remain on the dashboard while their broadcast is active.
+`/match/:id/edit` edits scheduled details and `/match/:id` provides scoring,
+breaker override, undo, winner confirmation, and explicit broadcast ending.
+All scoring writes use the owner-scoped versioned RPC, and a stale version
+reloads the authoritative record. Failed requests can be retried with the same
+request ID while the page remains open. Request IDs for an uncertain operation
+are held in memory: a refresh or navigation before resolution loses the retry
+context; check the dashboard and authoritative score before attempting the
+operation again. Durable recovery of uncertain submissions remains necessary.
+
+`20261223030000_standalone_match_listing.sql` adds the authenticated,
+entitlement-checked director listing RPC. It includes private details only for
+the caller's own events; it is not a public projection.
 
 ## Database architecture
 
@@ -44,8 +73,11 @@ retries and refresh after version conflicts.
 `get_standalone_match_history` returns the director's completed records with
 available broadcast timestamps. `get_public_standalone_match` returns the
 viewer-safe projection. `web/src/lib/standaloneMatchApi.ts` supplies typed,
-validated adapters and a subscription to the public projection. Broadcast end
-uses the existing fenced `update_tdtv_broadcast_session` flow via
+validated adapters, schedule/go-live helpers using the existing publication
+pipeline, and a subscription to the public projection. Fetch the public record
+on subscription and after reconnection; a Realtime subscription alone does not
+replay missed updates. Broadcast end uses the existing fenced
+`update_tdtv_broadcast_session` flow via
 `endTdtvBroadcast`; no separate broadcast engine or session is created.
 
 Score corrections do not infer an earlier breaker. Undo restores the previous
@@ -73,9 +105,21 @@ standard tournament broadcasts. A compatible legacy synchronization/backfill
 strategy is needed before claiming that every existing broadcast has a
 verified tournament relationship.
 
+For legacy standard events, retain historical broadcasts unchanged. An
+authorized director should synchronize a verified existing local tournament
+using the existing owner-scoped snapshot mechanism; any proposed backfill
+must match a verified tournament ID and owner and be reviewed for collisions
+before adding a relationship. Missing tournaments and ambiguous or mismatched
+ownership must remain unresolved rather than being fabricated. Inventory and
+validate those cases in an isolated copy before planning an additive
+constraint; do not require a foreign key until all compatible writers and
+historical data have been migrated. The standalone creation RPC already
+creates its tournament and match atomically; production verification is still
+required.
+
 Camera availability now remains visible for a completed standalone match while
-its broadcast is live. The future viewer and director UI must likewise avoid
-the existing standard-tournament completion and chat-close paths. The current
+its broadcast is live. The future viewer must likewise avoid the existing
+standard-tournament completion and chat-close paths. The current
 replay metadata uses tournament win counts and does not yet include standalone
 scoreboard history. The `displayPayout` property in the earlier in-memory
 rules model is ignored by the backend and must never be shown publicly.
@@ -85,7 +129,9 @@ rules model is ignored by the backend and must never be shown publicly.
 Do not deploy the partial feature. After implementation and review, back up and
 verify the target schema, apply pending migrations in timestamp order to an
 isolated Supabase environment (including the existing camera-availability
-migration before `20261223020000_standalone_matches.sql`), then run database,
-RLS, Realtime and separate-device checks. Complete the director/viewer
-integration and staging QA before requesting production authorization. No
-remote migration, production secret, or deployment was changed in this phase.
+migration before `20261223020000_standalone_matches.sql` and the director
+listing migration `20261223030000_standalone_match_listing.sql` afterward),
+then run database, RLS, Realtime and separate-device checks. Complete the
+director broadcast handoff and viewer integration, verify uncertain-request
+recovery and perform staging QA before requesting production authorization.
+No remote migration, production secret, or deployment was changed in this phase.

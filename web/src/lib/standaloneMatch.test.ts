@@ -74,6 +74,17 @@ describe('standalone match rules', () => {
     expect(() => createStandaloneScore(match)).toThrow();
   });
 
+  it('rejects match details that cannot be published to TDTV', () => {
+    const match = details();
+    match.players = [{ ...match.players[0], name: 'a'.repeat(60) }, { ...match.players[1], name: 'b'.repeat(60) }];
+    expect(validateStandaloneMatch(match)).toContain('Match title exceeds TDTV publication limits or is reserved.');
+    match.title = 'Info';
+    expect(validateStandaloneMatch(match)).toContain('Match title exceeds TDTV publication limits or is reserved.');
+    match.title = 'Allowed';
+    match.venue = 'a'.repeat(101);
+    expect(validateStandaloneMatch(match)).toContain('Venue name must be at most 100 characters.');
+  });
+
   it.each([
     ['WINNER', 0],
     ['LOSER', 1],

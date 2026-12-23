@@ -105,6 +105,9 @@ describe('camera link routing', () => {
 
     expect(renderPath('/tournaments')).toContain('Protected portal');
     expect(renderPath('/toc')).toContain('Protected portal');
+    expect(renderPath('/match/new')).toContain('Protected portal');
+    expect(renderPath('/match/123')).toContain('Protected portal');
+    expect(renderPath('/match/123/edit')).toContain('Protected portal');
   });
 
   it('exposes ToC seasons on the regular app route', () => {

@@ -449,8 +449,9 @@ begin
       title = public.standalone_public_data(next_details, next_score, next_status)->>'title',
       venue_name = next_details->>'venue', format = next_details->>'gameType',
       scheduled_start_at = (next_details->>'scheduledStart')::timestamptz,
-      public_info = jsonb_set(b.public_info, '{location}',
+      public_info = jsonb_set(jsonb_set(b.public_info, '{location}',
         to_jsonb(concat_ws(', ', nullif(btrim(next_details->>'city'), ''), nullif(btrim(next_details->>'state'), '')))),
+        '{now}', to_jsonb(public.standalone_public_data(next_details, next_score, next_status)->>'title')),
       updated_at = clock_timestamp()
     where b.tournament_id = m.tournament_id::text and b.owner_id = m.owner_id and b.status = 'SCHEDULED';
     update public.tdtv_broadcast_directory d set

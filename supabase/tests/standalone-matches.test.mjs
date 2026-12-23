@@ -72,6 +72,12 @@ test('standalone matches are private, versioned and retain a completed live broa
       );
       create table public.tdtv_lobby_config (id boolean primary key);
       insert into public.tdtv_lobby_config values (true);
+      create table public.tdtv_channel_moderation (channel_id text primary key, state text, changed_at timestamptz default now());
+      create table public.tdtv_director_moderation (director_id uuid primary key, revoked boolean, changed_at timestamptz default now());
+      create table public.tdtv_moderation_audit (
+        actor_id uuid, director_id uuid, channel_id text, broadcast_id uuid, action text, reason text,
+        previous_state jsonb, new_state jsonb
+      );
       create function public.end_completed_tournament_broadcast() returns trigger language plpgsql as $$
       begin return new; end $$;
       create trigger end_completed_tournament_broadcast after insert or update of status on public.tournaments
@@ -85,8 +91,15 @@ test('standalone matches are private, versioned and retain a completed live broa
       'create or replace function public.update_tdtv_broadcast_status('));
     await db.exec(await functionFromMigration('20261219140000_tdtv_broadcast_handoff.sql',
       'create or replace function public.update_tdtv_broadcast_session('));
+    await db.exec(await functionFromMigration('20261218010000_tdtv_broadcast_moderation.sql',
+      'create or replace function public.guard_tdtv_moderation()'));
+    await db.exec(await functionFromMigration('20261218010000_tdtv_broadcast_moderation.sql',
+      'create or replace function public.admin_moderate_tdtv_broadcast('));
+    await db.exec(`create trigger guard_tdtv_moderation before insert or update on public.tdtv_broadcasts
+      for each row execute function public.guard_tdtv_moderation()`);
     await db.exec('grant execute on function public.update_tdtv_broadcast_session(uuid, uuid, text, text, timestamptz) to authenticated');
     await db.exec(await readFile(new URL('../migrations/20261223020000_standalone_matches.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../migrations/20261223030000_standalone_match_listing.sql', import.meta.url), 'utf8'));
     assert.deepEqual((await db.query("select tablename from pg_publication_tables where pubname = 'supabase_realtime'")).rows,
       [{ tablename: 'standalone_match_public' }]);
 
@@ -102,6 +115,9 @@ test('standalone matches are private, versioned and retain a completed live broa
     const first = await create();
     assert.equal(first.status, 'SCHEDULED');
     assert.equal(first.details.players[1].raceTo, 3);
+    const listed = (await db.query('select * from public.get_my_open_standalone_matches()')).rows;
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].get_my_open_standalone_matches.tournamentId, tournament);
     assert.deepEqual(await create(), first);
     await assert.rejects(create({ ...details, venue: 'Different' }), /Request ID/);
     await assert.rejects(create(details, randomUUID()), /already exists/);
@@ -128,6 +144,11 @@ test('standalone matches are private, versioned and retain a completed live broa
       await assert.rejects(db.query('select public.create_standalone_match($1, $2, $3::jsonb)',
         [randomUUID(), randomUUID(), JSON.stringify(invalid)]), /Invalid standalone player/);
     }
+    const longTitle = { ...details, players: [
+      { ...details.players[0], name: 'a'.repeat(60) }, { ...details.players[1], name: 'b'.repeat(60) }
+    ] };
+    await assert.rejects(db.query('select public.create_standalone_match($1, $2, $3::jsonb)',
+      [randomUUID(), randomUUID(), JSON.stringify(longTitle)]), /publication limits/);
     const concurrencyId = randomUUID();
     await db.query('select public.create_standalone_match($1, $2, $3::jsonb)',
       [concurrencyId, randomUUID(), JSON.stringify(details)]);
@@ -161,6 +182,7 @@ test('standalone matches are private, versioned and retain a completed live broa
     await db.exec('reset role');
     const directory = (await db.query('select title, public_info from public.tdtv_broadcast_directory')).rows[0];
     assert.equal(directory.title, 'Edited match');
+    assert.equal(directory.public_info.now, 'Edited match');
     assert.equal(directory.public_info.location, 'Dallas, TX');
     assert.ok(!JSON.stringify(directory).includes('private $500'));
     await db.exec(`
@@ -177,9 +199,11 @@ test('standalone matches are private, versioned and retain a completed live broa
     await assert.rejects(db.exec('select * from public.standalone_match_requests'), /permission denied/);
 
     await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${other}', false)`);
+    assert.equal((await db.query('select * from public.get_my_open_standalone_matches()')).rows.length, 0);
     await assert.rejects(db.query('select public.get_standalone_match($1)', [tournament]), /not found/);
     await assert.rejects(mutate(1, { action: 'SCORE', player: 0, delta: 1 }), /not found/);
     await db.exec("select set_config('request.jwt.claim.sub', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', false)");
+    await assert.rejects(db.query('select * from public.get_my_open_standalone_matches()'), /active director/);
     await assert.rejects(db.query('select public.create_standalone_match($1, $2, $3::jsonb)',
       [randomUUID(), randomUUID(), JSON.stringify(details)]), /active director/);
     await db.exec(`select set_config('request.jwt.claim.sub', '${owner}', false)`);
@@ -203,6 +227,8 @@ test('standalone matches are private, versioned and retain a completed live broa
     const completed = await mutate(two.version, { action: 'CONFIRM_WINNER' });
     assert.equal(completed.score.winner, 0);
     assert.equal(completed.status, 'COMPLETED');
+    assert.ok((await db.query('select * from public.get_my_open_standalone_matches()')).rows
+      .some((row) => row.get_my_open_standalone_matches.tournamentId === tournament));
     assert.equal((await db.query('select * from public.get_standalone_match_history()')).rows.length, 1);
     await db.exec('reset role');
     assert.equal((await db.query('select status from public.tdtv_broadcasts')).rows[0].status, 'LIVE');
@@ -225,7 +251,22 @@ test('standalone matches are private, versioned and retain a completed live broa
       [broadcast, session, 'channel-1', 'ENDED', revision]);
     await db.exec('reset role');
     assert.equal((await db.query('select status from public.tdtv_broadcast_directory')).rows[0].status, 'ENDED');
+    await db.exec('set role authenticated');
+    assert.ok(!(await db.query('select * from public.get_my_open_standalone_matches()')).rows
+      .some((row) => row.get_my_open_standalone_matches.tournamentId === tournament));
+    await db.exec('reset role');
     assert.equal((await db.query('select count(*)::int as n from public.tdtv_lobby_config')).rows[0].n, 1);
+    const moderatedBroadcast = randomUUID();
+    await db.query(`insert into public.tdtv_broadcasts(broadcast_id, owner_id, tournament_id, channel_id, relay_session_id, status, updated_at)
+      values ($1,$2,$3,'moderated',$4,'LIVE',now())`, [moderatedBroadcast, owner, concurrencyId, session]);
+    await db.query("insert into public.tdtv_broadcast_directory(broadcast_id, channel_id, status, updated_at) values ($1,'moderated','LIVE',now())", [moderatedBroadcast]);
+    await db.exec('set role authenticated');
+    await assert.rejects(db.query("select public.admin_moderate_tdtv_broadcast($1,'TERMINATE','Violation')", [moderatedBroadcast]), /administrator required/);
+    await db.exec("select set_config('request.jwt.claim.sub', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', false)");
+    await db.query("select public.admin_moderate_tdtv_broadcast($1,'TERMINATE','Violation')", [moderatedBroadcast]);
+    await db.exec('reset role');
+    assert.equal((await db.query("select status from public.tdtv_broadcast_directory where channel_id = 'moderated'")).rows[0].status, 'ENDED');
+    assert.equal((await db.query('select action from public.tdtv_moderation_audit')).rows[0].action, 'TERMINATE');
     await db.exec(`
       insert into public.tournaments(id, owner_id, name, format, status, seeding_method, table_count,
         is_template, entry_fee, green_fee, payout_positions)

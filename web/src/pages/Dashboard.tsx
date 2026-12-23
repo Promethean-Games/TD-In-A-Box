@@ -1,21 +1,37 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getCurrentUser, getUserTierLabel } from '@/lib/auth';
 import { useTournamentStore } from '@/store/tournamentStore';
 import DirectorWelcomeModal from '@/components/DirectorWelcomeModal';
 import { trackConversion } from '@/lib/conversionAnalytics';
 import { getPublicAssetPath } from '@/lib/appPaths';
+import { getOpenStandaloneMatches, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
+import { standaloneMatchTitle } from '@/lib/standaloneMatch';
 import './Dashboard.css';
 
 export default function Dashboard() {
   const { tournaments, fetchTournaments, loading, error } = useTournamentStore();
   const currentUser = getCurrentUser();
+  const [matches, setMatches] = useState<StoredStandaloneMatch[]>([]);
+  const [matchError, setMatchError] = useState('');
   useEffect(() => {
     fetchTournaments();
   }, [fetchTournaments]);
+  useEffect(() => {
+    let active = true;
+    if (currentUser.id !== 'guest-user') {
+      void getOpenStandaloneMatches().then((items) => {
+        if (active) setMatches(items);
+      }).catch((reason: unknown) => {
+        if (active) setMatchError(reason instanceof Error ? reason.message : 'Unable to load matches.');
+      });
+    }
+    return () => { active = false; };
+  }, [currentUser.id]);
 
   const quickActions = [
     { title: 'Create Tournament', subtitle: 'Start a new event', icon: '🏆', href: '/tournament/new' },
+    { title: 'Broadcast a Match', subtitle: 'Schedule or stream a head-to-head match', icon: '🎱', href: '/match/new' },
     { title: 'Manage Tournaments', subtitle: 'Open drafts and live events', icon: '📋', href: '/tournaments' },
     { title: 'Manage ToC', subtitle: 'Seasons & qualifiers', icon: '📅', href: '/toc' },
     { title: 'Go Live', subtitle: 'Broadcast setup', icon: '📺', href: '/tv-guide' }
@@ -95,6 +111,7 @@ export default function Dashboard() {
 
       <main className="dashboard-main">
         {error && <p role="alert">{error}</p>}
+        {matchError && <p role="alert">Matches could not be loaded: {matchError}</p>}
         <section className="hero-row">
           <div>
             <div className="eyebrow">OPERATIONS</div>
@@ -133,11 +150,11 @@ export default function Dashboard() {
         <section className="content-grid">
           <div className="panel">
             <div className="panel-header">
-                <h3>Active Tournaments</h3>
+                <h3>Upcoming and Active Events</h3>
                 <Link className="link-inline" to="/tournaments">View All</Link>
               </div>
 
-              {featuredTournaments.length === 0 ? (
+              {featuredTournaments.length === 0 && matches.length === 0 ? (
                 <div className="empty-state-panel">
                   <h4>No live events yet</h4>
                   <p>Start a tournament to see it here.</p>
@@ -156,6 +173,17 @@ export default function Dashboard() {
                         <div className="item-stats">
                           <span>{tournament.players} players</span>
                         </div>
+                      </div>
+                      <div className="badge-arrow" aria-hidden="true">›</div>
+                    </Link>
+                  ))}
+                  {matches.map((match) => (
+                    <Link key={match.tournamentId} className="tournament-item" to={`/match/${match.tournamentId}`}>
+                      <div className="thumb" aria-hidden="true" />
+                      <div className="item-copy">
+                        <div className="meta"><span className="status-pill">Match</span><span>{match.status === 'COMPLETED' ? 'Final · Broadcast active' : match.status === 'IN_PROGRESS' ? 'In progress' : 'Scheduled'}</span></div>
+                        <h4>{standaloneMatchTitle(match.details)}</h4>
+                        <div className="item-stats"><span>{match.details.gameType} · {new Date(match.details.scheduledStart).toLocaleString()}</span></div>
                       </div>
                       <div className="badge-arrow" aria-hidden="true">›</div>
                     </Link>

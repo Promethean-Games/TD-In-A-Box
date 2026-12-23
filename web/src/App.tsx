@@ -15,6 +15,8 @@ import { stopTournamentCameraPresenceForOtherUser } from '@/lib/tournamentCamera
 import Dashboard from '@/pages/Dashboard';
 import Tournament from '@/pages/Tournament';
 import TournamentSetup from '@/pages/TournamentSetup';
+import StandaloneMatchSetup from '@/pages/StandaloneMatchSetup';
+import StandaloneMatchManage from '@/pages/StandaloneMatchManage';
 import Tournaments from '@/pages/Tournaments';
 import Toc from '@/pages/Toc';
 import Workspace from '@/pages/Workspace';
@@ -202,6 +204,9 @@ export function AppLayout() {
                   <Route path="/tournaments" element={<Tournaments />} />
                   <Route path="/toc" element={<Toc />} />
                   <Route path="/tournament/new" element={<TournamentSetup />} />
+                  <Route path="/match/new" element={<StandaloneMatchSetup />} />
+                  <Route path="/match/:id/edit" element={<StandaloneMatchSetup />} />
+                  <Route path="/match/:id" element={<StandaloneMatchManage />} />
                   <Route path="/tournament/:id" element={<Tournament />} />
                   <Route path="/tournament/:id/workspace" element={<Workspace />} />
                   <Route path="/broadcast/:id" element={<BroadcastView />} />
@@ -226,6 +231,9 @@ export function AppLayout() {
                 <Route path="/tournaments" element={<Tournaments />} />
                 <Route path="/toc" element={<Toc />} />
                 <Route path="/tournament/new" element={<TournamentSetup />} />
+                <Route path="/match/new" element={<StandaloneMatchSetup />} />
+                <Route path="/match/:id/edit" element={<StandaloneMatchSetup />} />
+                <Route path="/match/:id" element={<StandaloneMatchManage />} />
                 <Route path="/tournament/:id" element={<Tournament />} />
                 <Route path="/tournament/:id/workspace" element={<Workspace />} />
                 <Route path="/broadcast/:id" element={<BroadcastView />} />

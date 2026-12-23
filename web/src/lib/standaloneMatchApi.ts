@@ -1,7 +1,11 @@
-import { endTdtvBroadcast, type TdtvBroadcastDirectoryEntry } from '@/lib/broadcastDirectory';
+import {
+  endTdtvBroadcast, goLiveTdtvBroadcast, publishTdtvBroadcast,
+  type TdtvBroadcastDirectoryEntry, type TdtvBroadcastPublishInput
+} from '@/lib/broadcastDirectory';
 import { supabase } from '@/lib/supabase';
 import {
   validateStandaloneMatch,
+  standaloneMatchTitle,
   type MatchPlayer,
   type PublicStandaloneMatch,
   type StandaloneMatchDetails,
@@ -40,6 +44,42 @@ export type StandaloneMatchCommand =
   | { action: 'BREAKER'; player: MatchPlayer }
   | { action: 'UNDO' }
   | { action: 'CONFIRM_WINNER' };
+
+export interface StandaloneBroadcastTarget {
+  channelId: string;
+  channelNumber: string;
+  timeZone: string;
+  expectedUpdatedAt?: string;
+}
+
+export function standaloneBroadcastInput(
+  match: StoredStandaloneMatch, target: StandaloneBroadcastTarget, status: 'SCHEDULED' | 'LIVE'
+): TdtvBroadcastPublishInput {
+  if (match.status === 'COMPLETED') throw new Error('A completed match cannot start a new broadcast.');
+  const { details } = match;
+  const title = standaloneMatchTitle(details);
+  return {
+    tournamentId: match.tournamentId, channelId: target.channelId, channelNumber: target.channelNumber,
+    tournamentName: title, venueName: details.venue, format: details.gameType, status,
+    scheduledStart: details.scheduledStart, timeZone: target.timeZone, expectedUpdatedAt: target.expectedUpdatedAt,
+    publicInfo: {
+      now: title, next: '', round: 'Match',
+      location: [details.city.trim(), details.state.trim()].filter(Boolean).join(', ')
+    }
+  };
+}
+
+export function scheduleStandaloneBroadcast(
+  match: StoredStandaloneMatch, target: StandaloneBroadcastTarget
+): Promise<TdtvBroadcastDirectoryEntry> {
+  return publishTdtvBroadcast(standaloneBroadcastInput(match, target, 'SCHEDULED'));
+}
+
+export function goLiveStandaloneBroadcast(
+  match: StoredStandaloneMatch, target: StandaloneBroadcastTarget
+): Promise<TdtvBroadcastDirectoryEntry> {
+  return goLiveTdtvBroadcast(standaloneBroadcastInput(match, target, 'LIVE'));
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -179,6 +219,12 @@ export async function getStandaloneMatch(tournamentId: string): Promise<StoredSt
   return readStoredMatch(await callRpc('get_standalone_match', { p_tournament_id: tournamentId }));
 }
 
+export async function getOpenStandaloneMatches(): Promise<StoredStandaloneMatch[]> {
+  const data = await callRpc('get_my_open_standalone_matches');
+  if (!Array.isArray(data)) throw new Error('The standalone match list returned by the server is invalid.');
+  return data.map(readStoredMatch);
+}
+
 export async function mutateStandaloneMatch(
   tournamentId: string, requestId: string, expectedVersion: number, command: StandaloneMatchCommand
 ): Promise<StoredStandaloneMatch> {
@@ -217,14 +263,17 @@ export function endStandaloneBroadcast(channelId: string, broadcastId: string): 
   return endTdtvBroadcast(channelId, broadcastId);
 }
 
+let standaloneSubscriptionSequence = 0;
+
 export function subscribeToPublicStandaloneMatch(
   tournamentId: string,
   onChange: (record: PublicStandaloneRecord) => void,
-  onError: (message: string) => void
+  onError: (message: string) => void,
+  onSubscribed?: () => void
 ): () => void {
   if (!supabase) throw new Error('Supabase is required for standalone match updates.');
   const client = supabase;
-  const channel = client.channel(`standalone-match-${tournamentId}`)
+  const channel = client.channel(`standalone-match-${tournamentId}-${++standaloneSubscriptionSequence}`)
     .on('postgres_changes', {
       event: '*', schema: 'public', table: 'standalone_match_public', filter: `tournament_id=eq.${tournamentId}`
     }, (payload) => {
@@ -236,6 +285,7 @@ export function subscribeToPublicStandaloneMatch(
         onError(error instanceof Error ? error.message : 'Invalid standalone match update.');
       }
     }).subscribe((status, error) => {
+      if (status === 'SUBSCRIBED') onSubscribed?.();
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         onError(error?.message ?? 'Unable to subscribe to standalone match updates.');
       }

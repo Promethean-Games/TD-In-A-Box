@@ -8,6 +8,7 @@ import * as directory from '@/lib/broadcastDirectory';
 import type { BroadcastChannel, BroadcastOverlayFrame, BroadcastPublication } from '@/lib/broadcast';
 import type { TdtvBroadcastDirectoryEntry } from '@/lib/broadcastDirectory';
 import { TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
+import * as standaloneMatch from '@/lib/usePublicStandaloneMatch';
 
 describe('TDTV viewer branding', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -16,6 +17,31 @@ describe('TDTV viewer branding', () => {
     const markup = renderToStaticMarkup(<ViewerEndedScreen />);
     expect(markup).toContain('images/stream-ended.gif');
     expect(markup).toContain('alt="This stream has ended"');
+  });
+
+  it('shows a standalone final score and hides bracket and next-match information', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: 'watchtdtv.com' },
+      localStorage: { getItem: () => null, setItem: () => undefined }
+    });
+    vi.spyOn(standaloneMatch, 'usePublicStandaloneMatch').mockReturnValue({
+      error: '', record: { tournamentId: 'match', version: 3, data: {
+        title: 'Alice vs. Bob', venue: 'Hall', city: '', state: '', scheduledStart: '2027-01-01T12:00:00Z',
+        gameType: '9-Ball', status: 'COMPLETED', breaker: 1, winner: 0,
+        players: [{ name: 'Alice', comment: '', raceTo: 7, score: 7 },
+          { name: 'Bob', comment: '', raceTo: 9, score: 6 }]
+      } }
+    });
+    const markup = renderToStaticMarkup(
+      <StaticRouter location="/channel/match-channel">
+        <Routes><Route path="/channel/:channelId" element={<TdtvViewer />} /></Routes>
+      </StaticRouter>
+    );
+    expect(markup).toContain('MATCH · FINAL');
+    expect(markup).toContain('Alice · Winner');
+    expect(markup).toContain('Bob score 6');
+    expect(markup).not.toContain('Tournament Bracket');
+    expect(markup).not.toContain('viewer-info-next');
   });
 
   it('displays the supplied TDTV and Promethean logos and subheader', () => {

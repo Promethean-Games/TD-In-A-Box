@@ -4,17 +4,23 @@ import type { StandaloneMatchDetails } from './standaloneMatch';
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   endBroadcast: vi.fn(),
+  publishBroadcast: vi.fn(),
+  goLive: vi.fn(),
   channel: vi.fn(),
   removeChannel: vi.fn()
 }));
 vi.mock('./supabase', () => ({
   supabase: { rpc: mocks.rpc, channel: mocks.channel, removeChannel: mocks.removeChannel }
 }));
-vi.mock('./broadcastDirectory', () => ({ endTdtvBroadcast: mocks.endBroadcast }));
+vi.mock('./broadcastDirectory', () => ({
+  endTdtvBroadcast: mocks.endBroadcast, publishTdtvBroadcast: mocks.publishBroadcast,
+  goLiveTdtvBroadcast: mocks.goLive
+}));
 
 import {
   createStandaloneMatch, endStandaloneBroadcast, getPublicStandaloneMatch, getStandaloneMatch,
-  getStandaloneMatchHistory, mutateStandaloneMatch, subscribeToPublicStandaloneMatch
+  getOpenStandaloneMatches, getStandaloneMatchHistory, goLiveStandaloneBroadcast, mutateStandaloneMatch, scheduleStandaloneBroadcast,
+  subscribeToPublicStandaloneMatch
 } from './standaloneMatchApi';
 
 const details: StandaloneMatchDetails = {
@@ -78,6 +84,30 @@ describe('standalone match data access', () => {
     mocks.endBroadcast.mockResolvedValue({ status: 'ENDED' });
     expect(await endStandaloneBroadcast('channel', 'broadcast')).toEqual({ status: 'ENDED' });
     expect(mocks.endBroadcast).toHaveBeenCalledWith('channel', 'broadcast');
+  });
+
+  it('validates the signed-in director open match list', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [stored], error: null }).mockResolvedValueOnce({ data: null, error: { message: 'not authorized' } });
+    expect(await getOpenStandaloneMatches()).toMatchObject([stored]);
+    expect(mocks.rpc).toHaveBeenCalledWith('get_my_open_standalone_matches', undefined);
+    await expect(getOpenStandaloneMatches()).rejects.toThrow('not authorized');
+  });
+
+  it('uses the existing publication pipeline without including payout', async () => {
+    mocks.rpc.mockResolvedValue({ data: stored, error: null });
+    const match = await getStandaloneMatch('tournament');
+    const target = { channelId: 'channel', channelNumber: '1', timeZone: 'UTC' };
+    await scheduleStandaloneBroadcast(match, target);
+    await goLiveStandaloneBroadcast(match, target);
+    const scheduled = mocks.publishBroadcast.mock.calls[0][0];
+    expect(scheduled).toMatchObject({
+      tournamentId: 'tournament', status: 'SCHEDULED', tournamentName: 'Alice vs. Bob',
+      publicInfo: { now: 'Alice vs. Bob', round: 'Match', location: 'Austin, TX' }
+    });
+    expect(JSON.stringify(scheduled)).not.toContain('private payout');
+    expect(mocks.goLive.mock.calls[0][0].status).toBe('LIVE');
+    expect(() => scheduleStandaloneBroadcast({ ...match, status: 'COMPLETED' }, target))
+      .toThrow('completed match');
   });
 
   it('subscribes only to public match projection updates and reports subscription errors', () => {
