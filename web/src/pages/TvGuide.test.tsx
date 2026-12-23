@@ -17,6 +17,7 @@ vi.mock('@/lib/broadcast', () => ({
     status: 'LIVE',
     route: 'https://watchtdtv.com/#/tdtv/channel/channel-123'
   }],
+  isWatchableTdtvChannel: () => true,
   subscribeToBroadcastPublications: vi.fn()
 }));
 

@@ -3,7 +3,7 @@ import { getTournamentCityState, type Tournament } from '@/lib/tournament';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { isInfoChannelId, isInfoChannelName } from '@/lib/channel';
 import { getTdtvPublicChannelUrl } from '@/lib/tdtvDomain';
-import { getTdtvBroadcastDirectory } from '@/lib/broadcastDirectory';
+import { getTdtvBroadcastByChannelId, getTdtvBroadcastDirectory } from '@/lib/broadcastDirectory';
 import { hasLiveBroadcastAuthorization } from '@/lib/broadcastModeration';
 
 export type BroadcastStatus = 'LIVE' | 'STANDBY' | 'UP_NEXT';
@@ -808,4 +808,13 @@ export function deriveBroadcastChannelsFromTournaments(tournaments: Tournament[]
     .map((publication) => publicationToChannel(publication));
 
   return [loopChannel, ...tournamentChannels, ...orphanPublicationChannels];
+}
+
+export function isWatchableTdtvChannel(channel: BroadcastChannel): boolean {
+  if (channel.id === TDTV_LOOP_CHANNEL_ID) return true;
+  if (channel.status !== 'LIVE') return false;
+  const entry = getTdtvBroadcastByChannelId(channel.id);
+  if (entry) return entry.status === 'LIVE' && entry.cameraAvailable;
+  const stream = getPublishedBroadcastLiveStream(channel.id);
+  return Boolean(stream?.getVideoTracks().some((track) => track.readyState === 'live'));
 }

@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { deriveBroadcastChannelsFromTournaments, subscribeToBroadcastPublications } from '@/lib/broadcast';
+import { deriveBroadcastChannelsFromTournaments, isWatchableTdtvChannel, subscribeToBroadcastPublications } from '@/lib/broadcast';
 import { openTdtvChannel, TDTV_PUBLIC_ORIGIN } from '@/lib/tdtvDomain';
 import { useTournamentStore } from '@/store/tournamentStore';
 import './TvGuide.css';
 
-const filters = ['All', 'Live', 'Standby', 'Featured'];
+const filters = ['All', 'Live', 'Featured'];
 
 export default function TvGuide() {
   const { tournaments } = useTournamentStore();
   const [, setPublicationVersion] = useState(0);
-  const channels = deriveBroadcastChannelsFromTournaments(tournaments);
+  const channels = deriveBroadcastChannelsFromTournaments(tournaments).filter(isWatchableTdtvChannel);
   const [query, setQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<string>('All');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -27,7 +27,6 @@ export default function TvGuide() {
       const filterPass =
         activeFilter === 'All' ||
         (activeFilter === 'Live' && channel.status === 'LIVE') ||
-        (activeFilter === 'Standby' && channel.status !== 'LIVE') ||
         (activeFilter === 'Featured' && channel.id === 'featured');
 
       const q = query.trim().toLowerCase();

@@ -25,6 +25,7 @@ export interface TdtvBroadcastDirectoryEntry {
   publicInfo: Record<string, string>;
   updatedAt: string;
   heartbeatAt: string | null;
+  cameraAvailable: boolean;
   adminAssignedChannel?: boolean;
 }
 
@@ -69,6 +70,7 @@ interface DatabaseBroadcastRow {
   public_info?: Record<string, unknown> | null;
   updated_at: string;
   heartbeat_at?: string | null;
+  camera_available?: boolean;
   admin_assigned_channel?: boolean;
 }
 
@@ -92,6 +94,7 @@ function mapBroadcastRow(row: DatabaseBroadcastRow): TdtvBroadcastDirectoryEntry
     publicInfo,
     updatedAt: row.updated_at,
     heartbeatAt: row.heartbeat_at ?? null,
+    cameraAvailable: row.camera_available === true,
     adminAssignedChannel: row.admin_assigned_channel === true
   };
 }
@@ -140,8 +143,23 @@ export function clearOwnedTdtvBroadcasts(): void {
 
 export async function refreshTdtvBroadcastDirectory(): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
-  const { data, error } = await supabase.rpc('get_tdtv_broadcast_directory');
-  if (error) throw new Error(`Unable to load the TDTV broadcast directory: ${error.message}`);
+  const clearCameraAvailability = () => {
+    if (!Array.from(directory.values()).some((entry) => entry.cameraAvailable)) return;
+    directory = new Map(Array.from(directory, ([id, entry]) => [id, { ...entry, cameraAvailable: false }]));
+    emitDirectoryChanged();
+  };
+  let response;
+  try {
+    response = await supabase.rpc('get_tdtv_broadcast_directory');
+  } catch (error) {
+    clearCameraAvailability();
+    throw error;
+  }
+  const { data, error } = response;
+  if (error) {
+    clearCameraAvailability();
+    throw new Error(`Unable to load the TDTV broadcast directory: ${error.message}`);
+  }
   const rows = Array.isArray(data) ? data as DatabaseBroadcastRow[] : [];
   const entries = rows.map(mapBroadcastRow);
   const ownedChanged = Array.from(ownedDirectory.values()).some((owned) => {

@@ -6,6 +6,7 @@ import {
   getBroadcastOverlayFrames,
   getBroadcastPublicationByChannelId,
   getPublishedBroadcastLiveStream,
+  isWatchableTdtvChannel,
   subscribeToBroadcastPublications,
   getTdtvLobbySlides,
   TDTV_LOOP_CHANNEL_ID,
@@ -108,7 +109,7 @@ export default function TdtvViewer() {
   const [relayOverlay, setRelayOverlay] = useState<{ channelId: string; sessionId: string | undefined; frame: BroadcastOverlayFrame | null } | null>(null);
 
   const schedule = useMemo(() => channels
-    .filter((channel) => channel.id !== TDTV_LOOP_CHANNEL_ID)
+    .filter((channel) => channel.id !== TDTV_LOOP_CHANNEL_ID && isWatchableTdtvChannel(channel))
     .map((channel) => {
       const publication = getBroadcastPublicationByChannelId(channel.id, isPublicTdtvSite);
       const tournament = tournaments.find((entry) =>
@@ -120,24 +121,16 @@ export default function TdtvViewer() {
         date: publication?.scheduledStart ?? tournament?.date ?? null
       };
     })
-    .filter((entry) => entry.status === 'LIVE' || entry.status === 'UP_NEXT' || entry.status === 'STANDBY')
     .sort((left, right) => {
-      const statusRank = (status: string) => status === 'LIVE' ? 0 : status === 'UP_NEXT' ? 1 : 2;
-      const byStatus = statusRank(left.status) - statusRank(right.status);
-      if (byStatus !== 0) return byStatus;
       const leftDate = left.date ? new Date(left.date).getTime() : Number.MAX_SAFE_INTEGER;
       const rightDate = right.date ? new Date(right.date).getTime() : Number.MAX_SAFE_INTEGER;
       return leftDate - rightDate;
     }), [channels, tournaments, isPublicTdtvSite]);
 
   const activeChannel = useMemo(() => {
-    const activePublicationChannel = channels.find((channel) =>
-      channel.id !== TDTV_LOOP_CHANNEL_ID &&
-      getBroadcastPublicationByChannelId(channel.id, isPublicTdtvSite)?.status === 'LIVE'
-    );
     const fallback = channelId
       ? channels.find((channel) => channel.id === channelId) ?? null
-      : activePublicationChannel ?? schedule[0]?.channel ?? channels[0] ?? null;
+      : schedule[0]?.channel ?? channels.find((channel) => channel.id === TDTV_LOOP_CHANNEL_ID) ?? null;
 
     return {
       id: channelId ?? fallback?.id ?? 'empty',
@@ -155,7 +148,7 @@ export default function TdtvViewer() {
         { id: 'player-2', name: 'Player 2', score: 0 }
       ]
     };
-  }, [channelId, schedule, channels, isPublicTdtvSite]);
+  }, [channelId, schedule, channels]);
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id, isPublicTdtvSite);
@@ -707,8 +700,8 @@ export default function TdtvViewer() {
             {schedule.length === 0 ? (
               <div className="schedule-empty">
                 <Trophy size={30} />
-                <strong>No tournaments scheduled</strong>
-                <span>Upcoming and live broadcasts will appear here.</span>
+                <strong>No live tournaments available</strong>
+                <span>Live broadcasts with a connected camera will appear here.</span>
               </div>
             ) : null}
           </div>

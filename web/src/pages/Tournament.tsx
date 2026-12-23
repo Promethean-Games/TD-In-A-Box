@@ -3250,7 +3250,7 @@ export default function Tournament() {
         }
       });
       setCameraError(null);
-      setCameraStatusNote('Tournament scheduled and published to the public TDTV guide.');
+      setCameraStatusNote('Tournament scheduled. It will appear on TDTV when live with a connected camera.');
     } catch (error) {
       setCameraError(error instanceof Error ? error.message : 'Unable to schedule the TDTV broadcast.');
     } finally {
@@ -4735,7 +4735,7 @@ export default function Tournament() {
                         </span>
                       </div>
                       <p className="broadcast-copy">
-                        Publishing makes the tournament name, venue, format, channel and schedule visible in the public TDTV guide. Private tournament and player details are not published.
+                        Publishing prepares the tournament for TDTV. It appears in the public guide when live with a connected camera. Private tournament and player details are not published.
                       </p>
                       <label className="control-group">
                         <span>Scheduled start</span>
@@ -4750,7 +4750,7 @@ export default function Tournament() {
                         <div>
                           <p className="broadcast-copy">Publishing to the public TDTV directory requires Pro+ or Venue.</p>
                           <PremiumFeatureOffer title="TDTV Publishing" feature="broadcast"
-                            description="Share your live tournament and schedule with viewers on the public TDTV guide." />
+                            description="Share your live tournament with viewers on the public TDTV guide." />
                         </div>
                       )}
                       <div className="camera-route-row">

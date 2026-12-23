@@ -11,6 +11,7 @@ import {
   assignAdminBroadcastChannel,
   endTdtvBroadcast,
   getOwnedTdtvBroadcastByTournamentId,
+  getTdtvBroadcastByChannelId,
   goLiveTdtvBroadcast,
   refreshOwnedTdtvBroadcasts,
   refreshTdtvBroadcastDirectory,
@@ -73,6 +74,23 @@ describe('TDTV channel handoff', () => {
       location: 'Austin, Texas',
       format: '9 Ball'
     });
+  });
+
+  it('maps public camera availability and treats missing values as unavailable', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [{ ...row('event', 'LIVE', 'event-id', 'event-session'), camera_available: true }], error: null });
+    await refreshTdtvBroadcastDirectory();
+    expect(getTdtvBroadcastByChannelId('channel-1')?.cameraAvailable).toBe(true);
+    mocks.rpc.mockResolvedValueOnce({ data: [row('event', 'LIVE', 'event-id', 'event-session')], error: null });
+    await refreshTdtvBroadcastDirectory();
+    expect(getTdtvBroadcastByChannelId('channel-1')?.cameraAvailable).toBe(false);
+  });
+
+  it('hides previously available cameras when the directory cannot be refreshed', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [{ ...row('event', 'LIVE', 'event-id', 'event-session'), camera_available: true }], error: null });
+    await refreshTdtvBroadcastDirectory();
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'offline' } });
+    await expect(refreshTdtvBroadcastDirectory()).rejects.toThrow('offline');
+    expect(getTdtvBroadcastByChannelId('channel-1')?.cameraAvailable).toBe(false);
   });
 
   it('keeps tournament history distinct and targets the requested broadcast session', async () => {

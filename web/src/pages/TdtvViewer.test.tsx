@@ -4,7 +4,9 @@ import { StaticRouter } from 'react-router-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import TdtvViewer, { ViewerEndedScreen, ViewerMatchOverlay } from './TdtvViewer';
 import * as broadcast from '@/lib/broadcast';
-import type { BroadcastOverlayFrame, BroadcastPublication } from '@/lib/broadcast';
+import * as directory from '@/lib/broadcastDirectory';
+import type { BroadcastChannel, BroadcastOverlayFrame, BroadcastPublication } from '@/lib/broadcast';
+import type { TdtvBroadcastDirectoryEntry } from '@/lib/broadcastDirectory';
 import { TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
 
 describe('TDTV viewer branding', () => {
@@ -60,6 +62,38 @@ describe('TDTV viewer branding', () => {
     );
     expect(markup.match(/Tournament comments/g)).toHaveLength(1);
     expect(markup).toContain(status === 'LIVE' ? 'Start the conversation.' : 'Comments are available during live broadcasts.');
+  });
+
+  it('lists only live channels with detected cameras alongside the lobby', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: 'watchtdtv.com' },
+      localStorage: { getItem: () => null, setItem: () => undefined }
+    });
+    const channel = (id: string, name: string, status: BroadcastChannel['status']): BroadcastChannel => ({
+      id, number: '01', name, status, now: name, next: '', route: `/tdtv/channel/${id}`,
+      venue: '', location: '', format: '', round: '', watching: 0,
+      players: [{ id: '', name: '', score: 0 }, { id: '', name: '', score: 0 }]
+    });
+    vi.spyOn(broadcast, 'deriveBroadcastChannelsFromTournaments').mockReturnValue([
+      channel(broadcast.TDTV_LOOP_CHANNEL_ID, 'Lobby', 'LIVE'),
+      channel('live', 'Live with Camera', 'LIVE'),
+      channel('no-camera', 'Live without Camera', 'LIVE'),
+      channel('standby', 'Standby Event', 'STANDBY'),
+      channel('scheduled', 'Scheduled Event', 'UP_NEXT'),
+      channel('unpublished', 'Unpublished Event', 'LIVE')
+    ]);
+    vi.spyOn(directory, 'getTdtvBroadcastByChannelId').mockImplementation((id) => {
+      if (id !== 'live' && id !== 'no-camera') return null;
+      return { status: 'LIVE', cameraAvailable: id === 'live' } as TdtvBroadcastDirectoryEntry;
+    });
+    const markup = renderToStaticMarkup(<StaticRouter location="/"><TdtvViewer /></StaticRouter>);
+    const schedule = markup.split('aria-label="Tournament schedule"')[1];
+    expect(schedule).toContain('Channel 00 - TDTV Lobby');
+    expect(schedule).toContain('Live with Camera');
+    expect(schedule).not.toContain('Live without Camera');
+    expect(schedule).not.toContain('Standby Event');
+    expect(schedule).not.toContain('Scheduled Event');
+    expect(schedule).not.toContain('Unpublished Event');
   });
 });
 

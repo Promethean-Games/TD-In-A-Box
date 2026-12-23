@@ -13,6 +13,7 @@ const broadcast: TdtvBroadcastDirectoryEntry = {
   venueName: 'Test Venue',
   format: 'Tournament',
   scheduledStart: null,
+  cameraAvailable: false,
   timeZone: 'UTC',
   status: 'LIVE',
   publicInfo: {},

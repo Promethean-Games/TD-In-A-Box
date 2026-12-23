@@ -145,6 +145,8 @@ The handoff migration disables the older channel-only host RPCs so an old feed c
 
 Phone cameras retry unexpected connection losses while the camera session remains active. Keep the sender open, allow camera access, and keep the director's broadcast live; reconnecting may take time when signaling or the network is unavailable. Denied permissions, a closed app or browser tab, or an intentional stop require manual action. The relay retains its viewer connections during a temporary camera interruption and resumes the feed when the camera reconnects.
 
+Apply `20261223010000_tdtv_live_camera_availability.sql` before deploying the updated TDTV viewer. The schedule lists the Lobby and live broadcasts with recently reported camera presence; scheduled, inactive, disconnected, and completed tournaments are hidden. Camera presence expires after 90 seconds, and directory refresh can take up to 45 seconds. A connected camera does not guarantee uninterrupted viewer playback.
+
 ### Pro+ test account setup
 
 For a privileged feature-testing account, create the user in the configured Supabase project using the Supabase Dashboard or another trusted admin-only tool. Do not add its password or a service-role key to this repository or any `VITE_` environment variable.
