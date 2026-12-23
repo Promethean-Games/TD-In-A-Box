@@ -125,6 +125,7 @@ import { getTemporaryIceConfiguration } from '@/lib/turnIce';
 import { describeIceCandidate, describeSelectedCandidatePair } from '@/lib/webrtcDiagnostics';
 import { createCarouselScrollTracker, getCenteredCarouselScrollLeft } from '@/lib/matchCarousel';
 import { useBroadcastSounds } from '@/lib/broadcastSounds';
+import { usePreviewFullscreen } from '@/lib/usePreviewFullscreen';
 import './Tournament.css';
 
 const SEEDING_OPTIONS: { value: TournamentSeedMode; label: string }[] = [
@@ -330,6 +331,8 @@ export default function Tournament() {
   const [activeBracketMatchId, setActiveBracketMatchId] = useState<string | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
+  const previewShellRef = useRef<HTMLDivElement | null>(null);
+  const previewFullscreen = usePreviewFullscreen(previewShellRef, workflowTab === 'BROADCAST');
   const activeCameraStreamRef = useRef<MediaStream | null>(broadcastHostSession.stream);
   const remoteVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const registeredPhoneCameraIdsRef = useRef(new Set<string>());
@@ -1407,15 +1410,19 @@ export default function Tournament() {
       currentTdtvPublication?.status === 'LIVE' &&
       currentTdtvPublication.channelId === activeChannelId &&
       Boolean(currentTdtvPublication.relaySessionId) &&
-      currentTdtvPublication.relaySessionId === hostRelaySessionId &&
-      hasLiveVideoTrack;
+      currentTdtvPublication.relaySessionId === hostRelaySessionId;
 
-    if (!shouldRelayLiveFeed || !outgoingStream || !currentTdtvPublication) {
+    const relayMatchesPublication = liveRelayRef.current?.channelId === activeChannelId &&
+      liveRelayRef.current.broadcastId === currentTdtvPublication?.broadcastId &&
+      liveRelayRef.current.relaySessionId === currentTdtvPublication?.relaySessionId;
+    if (!shouldRelayLiveFeed || (liveRelayRef.current && !relayMatchesPublication)) {
       if (liveRelayRef.current) {
         void liveRelayRef.current.stop();
         liveRelayRef.current = null;
         broadcastHostSession.relay = null;
       }
+    }
+    if (!shouldRelayLiveFeed || !outgoingStream || !hasLiveVideoTrack || !currentTdtvPublication) {
       return;
     }
 
@@ -4070,7 +4077,8 @@ export default function Tournament() {
                         {broadcastConfig.streamStatus === 'LIVE' ? 'LIVE' : 'INACTIVE'}
                       </span>
                     </div>
-                    <div className={`broadcast-preview-stage ${!previewVideoActive ? 'broadcast-preview-stage--empty' : ''}`} ref={previewStageRef}>
+                    <div className={`broadcast-fullscreen-shell ${previewFullscreen.expanded ? 'broadcast-fullscreen-shell--expanded' : ''}`} ref={previewShellRef}>
+                      <div className={`broadcast-preview-stage ${!previewVideoActive ? 'broadcast-preview-stage--empty' : ''}`} ref={previewStageRef}>
                       <video
                         ref={previewVideoRef}
                         autoPlay
@@ -4097,6 +4105,17 @@ export default function Tournament() {
                         </div>
                       ) : null}
                       <BroadcastPreviewOverlay frame={previewVideoActive ? activePreviewOverlay : null} tdLogos={tdLogos} />
+                      </div>
+                      <button
+                        type="button"
+                        className="preview-fullscreen-toggle"
+                        onClick={() => void previewFullscreen.toggle()}
+                        aria-pressed={previewFullscreen.isFullscreen}
+                      >
+                        <Expand size={16} aria-hidden="true" />
+                        {previewFullscreen.isFullscreen ? 'Exit full screen' : 'Full screen'}
+                      </button>
+                      {previewFullscreen.error && <div className="preview-fullscreen-error" role="alert">{previewFullscreen.error}</div>}
                     </div>
                     <div className="broadcast-preview-meta">
                       <span>

@@ -143,6 +143,8 @@ Apply migrations through `20261219140000_tdtv_broadcast_handoff.sql` and deploy 
 
 The handoff migration disables the older channel-only host RPCs so an old feed cannot control its replacement. Existing director and viewer browser tabs need to reload the updated app; older clients cannot host or view the new session.
 
+Phone cameras retry unexpected connection losses while the camera session remains active. Keep the sender open, allow camera access, and keep the director's broadcast live; reconnecting may take time when signaling or the network is unavailable. Denied permissions, a closed app or browser tab, or an intentional stop require manual action. The relay retains its viewer connections during a temporary camera interruption and resumes the feed when the camera reconnects.
+
 ### Pro+ test account setup
 
 For a privileged feature-testing account, create the user in the configured Supabase project using the Supabase Dashboard or another trusted admin-only tool. Do not add its password or a service-role key to this repository or any `VITE_` environment variable.

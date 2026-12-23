@@ -10,6 +10,7 @@ import { createPreviewStateSender, REMOTE_PREVIEW_CHANNEL, type RemoteCameraPrev
 import { parseRemoteCameraStatus, REMOTE_CAMERA_STATUS_CHANNEL, type RemoteCameraStatus } from '@/lib/remoteCameraStatus';
 
 export const MAX_REMOTE_PHONE_CAMERAS = 3;
+const DISCONNECT_GRACE_MS = 5_000;
 
 export interface RemotePhoneCameraSession {
   cameraId: string;
@@ -48,234 +49,210 @@ export async function createRemotePhoneCameraSession(): Promise<RemotePhoneCamer
   if (sessions.size >= MAX_REMOTE_PHONE_CAMERAS) {
     throw new Error(`Up to ${MAX_REMOTE_PHONE_CAMERAS} phone cameras can be paired at once.`);
   }
-
   const cameraIndex = getNextRemotePhoneCameraIndex(sessions.keys());
-  if (!cameraIndex) {
-    throw new Error(`Up to ${MAX_REMOTE_PHONE_CAMERAS} phone cameras can be paired at once.`);
-  }
-
+  if (!cameraIndex) throw new Error(`Up to ${MAX_REMOTE_PHONE_CAMERAS} phone cameras can be paired at once.`);
   const cameraId = `remote-phone-${cameraIndex}`;
+  let pairCode = generatePairCode();
+  while (Array.from(sessions.values()).some((existing) => existing.pairCode === pairCode)) pairCode = generatePairCode();
+
   let signalClient: PairSignalClient | null = null;
   let peer: RTCPeerConnection | null = null;
   let closed = false;
   const hostSessionId = generatePairSessionId();
   let senderSessionId = '';
+  const previousSenderSessions = new Set<string>();
   let pendingIce: RTCIceCandidateInit[] = [];
-  let isCreatingOffer = false;
+  let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let previewState: RemoteCameraPreviewState | null = null;
   let sendPreviewState: ((state: RemoteCameraPreviewState) => void) | null = null;
+  let messageQueue = Promise.resolve();
 
-  let pairCode = generatePairCode();
-  while (Array.from(sessions.values()).some((existing) => existing.pairCode === pairCode)) {
-    pairCode = generatePairCode();
-  }
-
+  const clearDisconnectTimer = () => {
+    if (disconnectTimer !== null) clearTimeout(disconnectTimer);
+    disconnectTimer = null;
+  };
   const session: RemotePhoneCameraSession = {
-    cameraId,
-    pairCode,
-    status: 'waiting',
-    stream: null,
-    deviceStatus: null,
+    cameraId, pairCode, status: 'waiting', stream: null, deviceStatus: null,
     setPreviewState: (state) => {
       previewState = state;
-      if (sendPreviewState) sendPreviewState(state);
+      sendPreviewState?.(state);
     },
     stop: async () => {
       if (closed) return;
       closed = true;
-      if (signalClient) {
-        await signalClient.send({
-          type: 'stop',
-          from: 'host',
-          ts: Date.now(),
-          sessionId: hostSessionId
-        }).catch(() => undefined);
-        signalClient.close();
-        signalClient = null;
-      }
-      peer?.close();
+      clearDisconnectTimer();
+      const currentPeer = peer;
       peer = null;
+      currentPeer?.close();
+      const client = signalClient;
+      signalClient = null;
+      if (client) {
+        try {
+          await client.send({ type: 'stop', from: 'host', ts: Date.now(), sessionId: hostSessionId });
+        } catch (error) {
+          console.warn('Unable to notify the phone that pairing stopped.', error);
+        } finally {
+          client.close();
+        }
+      }
       sessions.delete(cameraId);
       notifySessionsChanged();
     }
   };
-
   sessions.set(cameraId, session);
   notifySessionsChanged();
 
   const updateSession = (updates: Partial<RemotePhoneCameraSession>) => {
+    if (closed) return;
     Object.assign(session, updates);
     notifySessionsChanged();
   };
 
-  const sendOffer = async () => {
-    if (!peer || !signalClient || closed || peer.remoteDescription) return;
-    if (peer.localDescription?.type === 'offer') {
-      await signalClient.send({
-        type: 'offer',
-        from: 'host',
-        payload: peer.localDescription.toJSON(),
-        ts: Date.now(),
-        sessionId: hostSessionId
-      });
-      return;
-    }
-    if (isCreatingOffer || peer.signalingState !== 'stable') return;
-    isCreatingOffer = true;
-    try {
-      const offer = await peer.createOffer();
-      await peer.setLocalDescription(offer);
-      const localDescription = peer.localDescription;
-      if (closed || !signalClient || localDescription?.type !== 'offer') return;
-      await signalClient.send({
-        type: 'offer',
-        from: 'host',
-        payload: localDescription.toJSON(),
-        ts: Date.now(),
-        sessionId: hostSessionId
-      });
-    } finally {
-      isCreatingOffer = false;
-    }
-  };
-
-  try {
-    signalClient = await createPairSignalClient(session.pairCode, (message: PairSignalMessage) => {
-      if (closed || message.from !== 'sender') return;
-
-      void (async () => {
-        if (message.type === 'ready') {
-          senderSessionId = message.sessionId ?? senderSessionId;
-          updateSession({ status: 'connecting', error: undefined });
-          await sendOffer();
-          return;
-        }
-
-        if (message.sessionId && senderSessionId && message.sessionId !== senderSessionId) return;
-
-        if (message.type === 'answer' && message.payload && peer && !peer.remoteDescription) {
-          await peer.setRemoteDescription(new RTCSessionDescription(message.payload as RTCSessionDescriptionInit));
-          for (const candidate of pendingIce) {
-            await peer.addIceCandidate(new RTCIceCandidate(candidate));
-          }
-          pendingIce = [];
-          return;
-        }
-
-        if (message.type === 'ice' && message.payload && peer) {
-          const candidate = message.payload as RTCIceCandidateInit;
-          if (peer.remoteDescription) {
-            await peer.addIceCandidate(new RTCIceCandidate(candidate));
-          } else {
-            pendingIce.push(candidate);
-          }
-          return;
-        }
-
-        if (message.type === 'stop') {
-          await session.stop();
-        }
-      })().catch((error: unknown) => {
-        if (closed) return;
-        updateSession({
-          status: 'error',
-          error: error instanceof Error ? error.message : 'Phone camera signaling failed.'
-        });
-      });
-    });
-    if (closed) {
-      signalClient.close();
-      signalClient = null;
-      return session;
-    }
-
+  const createPeer = async () => {
+    clearDisconnectTimer();
+    const oldPeer = peer;
+    peer = null;
+    oldPeer?.close();
+    pendingIce = [];
+    sendPreviewState = null;
+    updateSession({ stream: null, deviceStatus: null, status: 'connecting', error: undefined });
     const iceConfiguration = await getTemporaryIceConfiguration();
-    if (closed) return session;
-    peer = new RTCPeerConnection({ iceServers: iceConfiguration.iceServers });
-    peer.addTransceiver('video', { direction: 'recvonly' });
-    const previewChannel = peer.createDataChannel(REMOTE_PREVIEW_CHANNEL);
+    if (closed) return;
+    const current = new RTCPeerConnection({ iceServers: iceConfiguration.iceServers });
+    peer = current;
+    current.addTransceiver('video', { direction: 'recvonly' });
+    const previewChannel = current.createDataChannel(REMOTE_PREVIEW_CHANNEL);
     const sendState = createPreviewStateSender(previewChannel);
     previewChannel.onopen = () => {
+      if (peer !== current || closed) return;
       sendPreviewState = sendState;
       if (previewState) sendState(previewState);
     };
     previewChannel.onclose = () => {
-      sendPreviewState = null;
+      if (peer === current) sendPreviewState = null;
     };
     previewChannel.onerror = (error) => console.error('Remote camera preview channel failed.', error);
-    const statusChannel = peer.createDataChannel(REMOTE_CAMERA_STATUS_CHANNEL);
+    const statusChannel = current.createDataChannel(REMOTE_CAMERA_STATUS_CHANNEL);
     statusChannel.onmessage = (event) => {
+      if (peer !== current || closed) return;
       const deviceStatus = parseRemoteCameraStatus(event.data);
       if (!deviceStatus) {
         console.warn('Invalid phone camera status message.');
         return;
       }
-      if (!closed && (session.deviceStatus?.batteryPercent !== deviceStatus.batteryPercent ||
-        session.deviceStatus?.wifiSignalLevel !== deviceStatus.wifiSignalLevel)) {
-        updateSession({ deviceStatus });
-      }
+      if (session.deviceStatus?.batteryPercent !== deviceStatus.batteryPercent ||
+        session.deviceStatus?.wifiSignalLevel !== deviceStatus.wifiSignalLevel) updateSession({ deviceStatus });
     };
     statusChannel.onclose = () => {
-      if (!closed && session.deviceStatus) updateSession({ deviceStatus: null });
+      if (peer === current && session.deviceStatus) updateSession({ deviceStatus: null });
     };
     statusChannel.onerror = (error) => console.error('Remote camera status channel failed.', error);
-
-    peer.onicecandidate = (event) => {
-      if (!event.candidate || !signalClient || closed) return;
+    current.onicecandidate = (event) => {
+      if (!event.candidate || !signalClient || closed || peer !== current) return;
       void signalClient.send({
-        type: 'ice',
-        from: 'host',
-        payload: event.candidate.toJSON(),
-        ts: Date.now(),
-        sessionId: hostSessionId
+        type: 'ice', from: 'host', payload: event.candidate.toJSON(), ts: Date.now(), sessionId: hostSessionId
       }).catch((error: unknown) => {
-        updateSession({
-          status: 'error',
-          error: error instanceof Error ? error.message : 'Unable to send phone camera ICE candidate.'
-        });
+        if (peer === current) updateSession({ status: 'error', error: error instanceof Error ? error.message : 'Unable to send phone camera ICE candidate.' });
       });
     };
-
-    peer.ontrack = (event) => {
-      if (closed || event.track.kind !== 'video') return;
+    current.ontrack = (event) => {
+      if (closed || peer !== current || event.track.kind !== 'video') return;
       const stream = event.streams[0] ?? new MediaStream([event.track]);
-      updateSession({ stream, status: 'connecting' });
+      updateSession({
+        stream,
+        status: current.connectionState === 'connected' && !event.track.muted ? 'connected' : 'connecting'
+      });
       event.track.onunmute = () => {
-        if (!closed) updateSession({ stream, status: 'connected', error: undefined });
+        if (peer === current) updateSession({ stream, status: 'connected', error: undefined });
       };
       event.track.onended = () => {
-        if (closed) return;
-        updateSession({ stream: null, deviceStatus: null, status: 'error', error: 'Phone camera video ended. Reconnect the phone.' });
+        if (peer === current) updateSession({ stream: null, deviceStatus: null, status: 'connecting', error: 'Phone camera video ended. Waiting for reconnection.' });
       };
     };
-
-    peer.onconnectionstatechange = () => {
-      if (!peer || closed) return;
-      if (peer.connectionState === 'connected') {
-        const hasLiveVideo = Boolean(
-          session.stream?.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted)
-        );
-        updateSession({
-          status: hasLiveVideo ? 'connected' : 'connecting',
-          error: undefined
-        });
-      } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
-        updateSession({
-          status: 'error',
-          deviceStatus: null,
-          error: `Phone camera connection ${peer.connectionState}. Reconnect the phone.`
-        });
+    current.onconnectionstatechange = () => {
+      if (peer !== current || closed) return;
+      if (current.connectionState === 'connected') {
+        clearDisconnectTimer();
+        const hasLiveVideo = Boolean(session.stream?.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted));
+        updateSession({ status: hasLiveVideo ? 'connected' : 'connecting', error: undefined });
+      } else if (current.connectionState === 'failed') {
+        clearDisconnectTimer();
+        updateSession({ status: 'connecting', stream: null, deviceStatus: null, error: 'Camera connection failed. Waiting for reconnection.' });
+      } else if (current.connectionState === 'disconnected' && disconnectTimer === null) {
+        disconnectTimer = setTimeout(() => {
+          disconnectTimer = null;
+          if (peer === current && current.connectionState === 'disconnected') {
+            updateSession({ status: 'connecting', stream: null, deviceStatus: null, error: 'Camera connection interrupted. Waiting for reconnection.' });
+          }
+        }, DISCONNECT_GRACE_MS);
       }
     };
-  } catch (error) {
-    updateSession({
-      status: 'error',
-      error: error instanceof Error ? error.message : 'Unable to start phone camera pairing.'
+  };
+
+  const sendOffer = async () => {
+    const current = peer;
+    const client = signalClient;
+    if (!current || !client || closed || current.remoteDescription) return;
+    if (!current.localDescription) {
+      const offer = await current.createOffer();
+      if (peer !== current || closed) return;
+      await current.setLocalDescription(offer);
+    }
+    if (peer !== current || closed || current.localDescription?.type !== 'offer') return;
+    await client.send({
+      type: 'offer', from: 'host', payload: current.localDescription.toJSON(), ts: Date.now(), sessionId: hostSessionId
     });
+  };
+
+  try {
+    await createPeer();
+    if (closed) return session;
+    const earlyMessages: PairSignalMessage[] = [];
+    const handleMessage = (message: PairSignalMessage) => {
+      if (closed || message.from !== 'sender') return;
+      if (!signalClient) {
+        earlyMessages.push(message);
+        return;
+      }
+      messageQueue = messageQueue.then(async () => {
+        if (closed) return;
+        if (message.type === 'ready') {
+          if (message.sessionId && previousSenderSessions.has(message.sessionId)) return;
+          if (message.sessionId && senderSessionId && message.sessionId !== senderSessionId) {
+            previousSenderSessions.add(senderSessionId);
+            await createPeer();
+          }
+          senderSessionId = message.sessionId ?? senderSessionId;
+          if (session.status !== 'connected') updateSession({ status: 'connecting', error: undefined });
+          await sendOffer();
+        } else if (message.sessionId && senderSessionId && message.sessionId !== senderSessionId) {
+          return;
+        } else if (message.type === 'answer' && message.payload && peer && !peer.remoteDescription) {
+          const current = peer;
+          await current.setRemoteDescription(new RTCSessionDescription(message.payload as RTCSessionDescriptionInit));
+          for (const candidate of pendingIce) await current.addIceCandidate(new RTCIceCandidate(candidate));
+          pendingIce = [];
+        } else if (message.type === 'ice' && message.payload && peer) {
+          const candidate = message.payload as RTCIceCandidateInit;
+          if (peer.remoteDescription) await peer.addIceCandidate(new RTCIceCandidate(candidate));
+          else pendingIce.push(candidate);
+        } else if (message.type === 'stop') {
+          await session.stop();
+        }
+      }).catch((error: unknown) => {
+        updateSession({ status: 'error', error: error instanceof Error ? error.message : 'Phone camera signaling failed.' });
+      });
+    };
+    const client = await createPairSignalClient(pairCode, handleMessage);
+    if (closed) client.close();
+    else {
+      signalClient = client;
+      earlyMessages.forEach(handleMessage);
+    }
+  } catch (error) {
     await session.stop();
     throw error;
   }
-
   return session;
 }
 

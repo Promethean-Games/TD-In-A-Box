@@ -185,36 +185,9 @@ export async function createPairSignalClient(
         }
       };
     } catch (error) {
-      try {
-        void channel.unsubscribe();
-      } catch {
-        // ignore cleanup errors while falling back
-      }
-
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        const fallback = new BroadcastChannel(signalSessionKey);
-        fallback.onmessage = (event: MessageEvent<unknown>) => {
-          const payload = unwrapSignalEnvelope(event?.data);
-          if (!payload) return;
-          onMessage(payload);
-        };
-
-        return {
-          transport: 'broadcast-channel',
-          send: async (message) => {
-            fallback.postMessage({
-              version: 1,
-              pairCode: signalSessionKey.replace(/^webrtc-pair-/, ''),
-              sessionId: message.sessionId ?? null,
-              message
-            });
-          },
-          close: () => {
-            fallback.close();
-          }
-        };
-      }
-
+      void channel.unsubscribe().catch((cleanupError: unknown) => {
+        console.warn('[webrtc-pair] Unable to close failed signaling channel.', cleanupError);
+      });
       throw error;
     }
   }

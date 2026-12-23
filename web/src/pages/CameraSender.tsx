@@ -15,19 +15,8 @@ import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
 import { createPreviewStateReceiver, REMOTE_PREVIEW_CHANNEL, type RemoteCameraPreviewState } from '@/lib/remoteCameraPreview';
 import { REMOTE_CAMERA_STATUS_CHANNEL, sendBrowserCameraStatus } from '@/lib/remoteCameraStatus';
 import { getPublicAssetPath } from '@/lib/appPaths';
+import { usePreviewFullscreen } from '@/lib/usePreviewFullscreen';
 import './CameraSender.css';
-
-type FullscreenDoc = Document & {
-  webkitFullscreenElement?: Element;
-  msFullscreenElement?: Element;
-  webkitExitFullscreen?: () => Promise<void> | void;
-  msExitFullscreen?: () => Promise<void> | void;
-};
-
-type FullscreenElement = HTMLElement & {
-  webkitRequestFullscreen?: () => Promise<void> | void;
-  msRequestFullscreen?: () => Promise<void> | void;
-};
 
 type CameraSectionKey = 'pairCode' | 'preview';
 
@@ -51,7 +40,7 @@ export default function CameraSender() {
   const [error, setError] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
-  const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
+  const [isSessionActive, setIsSessionActive] = useState(false);
   const [broadcastPreview, setBroadcastPreview] = useState<RemoteCameraPreviewState | null>(null);
   const [previewStageWidth, setPreviewStageWidth] = useState(0);
   const [openSections, setOpenSections] = useState<Record<CameraSectionKey, boolean>>({
@@ -63,6 +52,7 @@ export default function CameraSender() {
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const signalClientRef = useRef<PairSignalClient | null>(null);
   const previewShellRef = useRef<HTMLDivElement | null>(null);
+  const previewFullscreen = usePreviewFullscreen(previewShellRef, openSections.preview);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
   const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const senderSessionIdRef = useRef('');
@@ -70,6 +60,11 @@ export default function CameraSender() {
   const manualStopRef = useRef(false);
   const hasActivatedSessionRef = useRef(false);
   const reconnectTimerRef = useRef<number | null>(null);
+  const readyTimerRef = useRef<number | null>(null);
+  const connectionTimerRef = useRef<number | null>(null);
+  const reconnectAttemptsRef = useRef(0);
+  const sessionGenerationRef = useRef(0);
+  const signalQueueRef = useRef<Promise<void>>(Promise.resolve());
   const isConnectingRef = useRef(false);
   const isConnectedRef = useRef(false);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
@@ -144,6 +139,24 @@ export default function CameraSender() {
     }
   };
 
+  const clearConnectionTimers = () => {
+    if (readyTimerRef.current !== null) window.clearTimeout(readyTimerRef.current);
+    if (connectionTimerRef.current !== null) window.clearTimeout(connectionTimerRef.current);
+    readyTimerRef.current = null;
+    connectionTimerRef.current = null;
+  };
+
+  const scheduleReconnect = (delay?: number) => {
+    if (manualStopRef.current || !hasActivatedSessionRef.current || reconnectTimerRef.current !== null) return;
+    const wait = delay ?? Math.min(30_000, 2_000 * 2 ** Math.min(reconnectAttemptsRef.current, 4));
+    reconnectAttemptsRef.current += 1;
+    setStatus(`Connection interrupted. Retrying in ${Math.ceil(wait / 1000)}s…`);
+    reconnectTimerRef.current = window.setTimeout(() => {
+      reconnectTimerRef.current = null;
+      if (!manualStopRef.current) void connectCameraRef.current('auto');
+    }, wait);
+  };
+
   const releaseWakeLock = async () => {
     const lock = wakeLockRef.current;
     wakeLockRef.current = null;
@@ -156,13 +169,20 @@ export default function CameraSender() {
   };
 
   const requestWakeLock = async () => {
-    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    if (wakeLockRef.current || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    const generation = sessionGenerationRef.current;
     try {
       const wakeLockApi = navigator as Navigator & {
         wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
       };
       const lock = await wakeLockApi.wakeLock?.request('screen');
-      if (lock) wakeLockRef.current = lock;
+      if (lock) {
+        if (manualStopRef.current || generation !== sessionGenerationRef.current || wakeLockRef.current) {
+          await lock.release();
+        } else {
+          wakeLockRef.current = lock;
+        }
+      }
     } catch {
       // best effort only; continue without wake lock when unavailable
     }
@@ -184,30 +204,20 @@ export default function CameraSender() {
   };
 
   const stopSession = async (notifyHost = true) => {
+    sessionGenerationRef.current += 1;
     clearReconnectTimer();
-    await releaseWakeLock();
+    clearConnectionTimers();
     const signalClient = signalClientRef.current;
-    if (notifyHost && signalClient) {
-      try {
-        await signalClient.send({ type: 'stop', from: 'sender', ts: Date.now(), sessionId: senderSessionIdRef.current });
-      } catch {
-        // ignore teardown signal errors while closing the session
-      }
-    }
-    signalClient?.close();
+    const senderSessionId = senderSessionIdRef.current;
     signalClientRef.current = null;
     senderSessionIdRef.current = '';
     hostSessionIdRef.current = '';
     const peer = peerRef.current;
-    if (peer) {
-      peer.close();
-      peerRef.current = null;
-    }
+    peerRef.current = null;
     const stream = streamRef.current;
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
+    streamRef.current = null;
+    peer?.close();
+    stream?.getTracks().forEach((track) => track.stop());
     if (previewRef.current) {
       previewRef.current.srcObject = null;
     }
@@ -215,6 +225,15 @@ export default function CameraSender() {
     setIsConnected(false);
     isConnectedRef.current = false;
     setStatus('Disconnected');
+    await releaseWakeLock();
+    if (notifyHost && signalClient) {
+      try {
+        await signalClient.send({ type: 'stop', from: 'sender', ts: Date.now(), sessionId: senderSessionId });
+      } catch (error) {
+        console.warn('Unable to notify the host that the camera stopped.', error);
+      }
+    }
+    signalClient?.close();
   };
   stopSessionRef.current = stopSession;
 
@@ -276,6 +295,7 @@ export default function CameraSender() {
     };
     window.__tdiabStopCamera = () => {
       manualStopRef.current = true;
+      setIsSessionActive(false);
       void stopSessionRef.current();
     };
     window.__tdiabCameraState = () => {
@@ -293,24 +313,9 @@ export default function CameraSender() {
 
   useEffect(() => {
     return () => {
+      manualStopRef.current = true;
+      hasActivatedSessionRef.current = false;
       void stopSessionRef.current();
-    };
-  }, []);
-
-  useEffect(() => {
-    const syncFullscreenState = () => {
-      const doc = document as FullscreenDoc;
-      const fullscreenElement = doc.fullscreenElement ?? doc.webkitFullscreenElement ?? doc.msFullscreenElement ?? null;
-      setIsPreviewFullscreen(fullscreenElement === previewShellRef.current);
-    };
-
-    document.addEventListener('fullscreenchange', syncFullscreenState);
-    document.addEventListener('webkitfullscreenchange', syncFullscreenState as EventListener);
-    document.addEventListener('MSFullscreenChange', syncFullscreenState as EventListener);
-    return () => {
-      document.removeEventListener('fullscreenchange', syncFullscreenState);
-      document.removeEventListener('webkitfullscreenchange', syncFullscreenState as EventListener);
-      document.removeEventListener('MSFullscreenChange', syncFullscreenState as EventListener);
     };
   }, []);
 
@@ -393,6 +398,8 @@ export default function CameraSender() {
       if (message.type === 'stop') {
         reportSenderConnectionEvent('host-stop', 'Host requested sender stop.', 'WARN');
         manualStopRef.current = true;
+        hasActivatedSessionRef.current = false;
+        setIsSessionActive(false);
         await stopSession(false);
       }
     } catch (err) {
@@ -426,20 +433,32 @@ export default function CameraSender() {
     if (mode === 'manual') {
       manualStopRef.current = false;
       hasActivatedSessionRef.current = true;
+      reconnectAttemptsRef.current = 0;
+      setIsSessionActive(true);
     }
 
     setIsConnecting(true);
     isConnectingRef.current = true;
     setError(null);
     setStatus(mode === 'auto' ? 'Reconnecting camera…' : 'Opening camera...');
+    let retry = false;
+    let generation = sessionGenerationRef.current;
     try {
       clearReconnectTimer();
-      await stopSession(false);
+      const stopping = stopSession(false);
+      generation = sessionGenerationRef.current;
+      await stopping;
+      if (manualStopRef.current || generation !== sessionGenerationRef.current) return;
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' } },
         audio: false
       });
+      if (manualStopRef.current || generation !== sessionGenerationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       if (!stream.getVideoTracks().length) {
+        stream.getTracks().forEach((track) => track.stop());
         throw new Error('No video track was produced by the selected camera. Try another camera or browser.');
       }
       streamRef.current = stream;
@@ -455,7 +474,21 @@ export default function CameraSender() {
       }
 
       senderSessionIdRef.current = generatePairSessionId();
-      const signalClient = await createPairSignalClient(nextPairCode, handleSignalMessage);
+      signalQueueRef.current = Promise.resolve();
+      const signalClient = await createPairSignalClient(nextPairCode, (message) => {
+        signalQueueRef.current = signalQueueRef.current.then(async () => {
+          if (generation === sessionGenerationRef.current && !manualStopRef.current) await handleSignalMessage(message);
+        }).catch((failure: unknown) => {
+          if (generation === sessionGenerationRef.current) {
+            setError(failure instanceof Error ? failure.message : 'Camera signaling failed.');
+            scheduleReconnect();
+          }
+        });
+      });
+      if (manualStopRef.current || generation !== sessionGenerationRef.current) {
+        signalClient.close();
+        return;
+      }
       signalClientRef.current = signalClient;
       reportSenderConnectionEvent('signal-client-ready', `Signal client ready using ${signalClient.transport}.`, 'INFO', nextPairCode);
 
@@ -464,6 +497,7 @@ export default function CameraSender() {
           reportSenderConnectionEvent('turn-ice-config-fallback', message, 'WARN', nextPairCode);
         }
       });
+      if (manualStopRef.current || generation !== sessionGenerationRef.current) return;
       reportSenderConnectionEvent(
         'turn-ice-config',
         `Sender using ${turnIceConfiguration.source === 'cloudflare-turn' ? 'temporary Cloudflare' : 'legacy fallback'} ICE configuration; serverCount=${turnIceConfiguration.iceServers.length}.`,
@@ -492,6 +526,7 @@ export default function CameraSender() {
       };
       stream.getTracks().forEach((track) => peer.addTrack(track, stream));
       peer.onicecandidate = (event) => {
+        if (peerRef.current !== peer || manualStopRef.current) return;
         if (!event.candidate) {
           reportSenderConnectionEvent(
             'sender-ice-gathering-complete',
@@ -514,6 +549,8 @@ export default function CameraSender() {
           payload: event.candidate.toJSON(),
           ts: Date.now(),
           sessionId: senderSessionIdRef.current
+        }).catch((failure: unknown) => {
+          reportSenderConnectionEvent('sender-ice-send-failed', failure instanceof Error ? failure.message : 'Unable to send ICE candidate.', 'WARN', nextPairCode);
         });
         reportSenderConnectionEvent(
           'sender-ice-dispatched',
@@ -523,6 +560,7 @@ export default function CameraSender() {
         );
       };
       peer.onconnectionstatechange = () => {
+        if (peerRef.current !== peer || manualStopRef.current) return;
         reportSenderConnectionEvent(
           'sender-connection-state',
           `Sender peer connection state=${peer.connectionState}; ${describeSenderPeerState(peer)}`,
@@ -530,6 +568,10 @@ export default function CameraSender() {
           nextPairCode
         );
         if (peer.connectionState === 'connected') {
+          clearReconnectTimer();
+          clearConnectionTimers();
+          reconnectAttemptsRef.current = 0;
+          setError(null);
           void describeSelectedCandidatePair(peer).then((summary) => {
             if (!summary) return;
             reportSenderConnectionEvent('sender-selected-candidate-pair', `${summary}; ${describeSenderPeerState(peer)}`, 'INFO', nextPairCode);
@@ -549,12 +591,7 @@ export default function CameraSender() {
           setStatus(`Connection ${peer.connectionState}`);
           setIsConnected(false);
           isConnectedRef.current = false;
-          if (!manualStopRef.current) {
-            clearReconnectTimer();
-            reconnectTimerRef.current = window.setTimeout(() => {
-              void connectCameraRef.current('auto');
-            }, 1600);
-          }
+          scheduleReconnect(peer.connectionState === 'disconnected' ? 5_000 : undefined);
         }
       };
       peer.oniceconnectionstatechange = () => {
@@ -585,33 +622,40 @@ export default function CameraSender() {
 
       stream.getTracks().forEach((track) => {
         track.onended = () => {
-          if (manualStopRef.current) return;
+          if (manualStopRef.current || streamRef.current !== stream) return;
           setStatus('Camera track ended. Reconnecting…');
-          clearReconnectTimer();
-          reconnectTimerRef.current = window.setTimeout(() => {
-            void connectCameraRef.current('auto');
-          }, 900);
+          scheduleReconnect();
         };
       });
 
       const sendReadySignal = async (attempt: number) => {
+        const isConnected = () => peer.connectionState === 'connected';
+        if (peerRef.current !== peer || manualStopRef.current || generation !== sessionGenerationRef.current || isConnected()) return;
         try {
           await signalClient.send({ type: 'ready', from: 'sender', ts: Date.now(), sessionId: senderSessionIdRef.current });
-        } catch {
-          // silent retry on transport issues
+        } catch (failure) {
+          reportSenderConnectionEvent('ready-send-failed', failure instanceof Error ? failure.message : 'Unable to send ready signal.', 'WARN', nextPairCode);
         }
 
+        if (peerRef.current !== peer || manualStopRef.current || generation !== sessionGenerationRef.current || isConnected()) return;
         if (attempt < 3) {
-          window.setTimeout(() => {
+          readyTimerRef.current = window.setTimeout(() => {
+            readyTimerRef.current = null;
             void sendReadySignal(attempt + 1);
           }, 1200);
         }
       };
 
       await sendReadySignal(1);
+      if (manualStopRef.current || generation !== sessionGenerationRef.current || peerRef.current !== peer || peer.connectionState === 'connected') return;
+      connectionTimerRef.current = window.setTimeout(() => {
+        connectionTimerRef.current = null;
+        if (peerRef.current === peer && peer.connectionState !== 'connected') scheduleReconnect();
+      }, 20_000);
       reportSenderConnectionEvent('sender-ready', 'Sender ready signal sent and waiting for host offer.', 'INFO', nextPairCode);
       setStatus('Camera ready. Waiting for host offer...');
     } catch (err) {
+      if (manualStopRef.current || generation !== sessionGenerationRef.current) return;
       reportSenderConnectionEvent(
         'sender-connect-failed',
         err instanceof Error ? err.message : 'Unable to start camera sender session.',
@@ -619,9 +663,11 @@ export default function CameraSender() {
         nextPairCode
       );
       setError(err instanceof Error ? err.message : 'Unable to start camera sender session.');
+      retry = !manualStopRef.current;
     } finally {
       setIsConnecting(false);
       isConnectingRef.current = false;
+      if (retry) scheduleReconnect();
     }
   };
   connectCameraRef.current = connectCamera;
@@ -636,10 +682,7 @@ export default function CameraSender() {
       const peerState = peerRef.current?.connectionState;
       const healthy = tracksLive && (peerState === 'connected' || peerState === 'connecting');
       if (healthy || isConnectingRef.current) return;
-      clearReconnectTimer();
-      reconnectTimerRef.current = window.setTimeout(() => {
-        void connectCameraRef.current('auto');
-      }, 500);
+      scheduleReconnect(500);
     };
 
     const handleVisibilityChange = () => {
@@ -649,47 +692,16 @@ export default function CameraSender() {
     };
 
     window.addEventListener('focus', tryReconnect);
+    window.addEventListener('online', tryReconnect);
     window.addEventListener('pageshow', tryReconnect);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('focus', tryReconnect);
+      window.removeEventListener('online', tryReconnect);
       window.removeEventListener('pageshow', tryReconnect);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [normalizedPairCode]);
-
-  const togglePreviewFullscreen = async () => {
-    const doc = document as FullscreenDoc;
-    const previewShell = previewShellRef.current as FullscreenElement | null;
-    if (!previewShell) return;
-    const fullscreenElement = doc.fullscreenElement ?? doc.webkitFullscreenElement ?? doc.msFullscreenElement ?? null;
-    if (fullscreenElement === previewShell) {
-      if (doc.exitFullscreen) {
-        await doc.exitFullscreen();
-        return;
-      }
-      if (doc.webkitExitFullscreen) {
-        await doc.webkitExitFullscreen();
-        return;
-      }
-      if (doc.msExitFullscreen) {
-        await doc.msExitFullscreen();
-      }
-      return;
-    }
-
-    if (previewShell.requestFullscreen) {
-      await previewShell.requestFullscreen();
-      return;
-    }
-    if (previewShell.webkitRequestFullscreen) {
-      await previewShell.webkitRequestFullscreen();
-      return;
-    }
-    if (previewShell.msRequestFullscreen) {
-      await previewShell.msRequestFullscreen();
-    }
-  };
 
   return (
     <section className="camera-remote-page">
@@ -724,18 +736,19 @@ export default function CameraSender() {
 
       <button
         type="button"
-        className={`camera-primary-action ${isConnected ? 'camera-primary-action--stop' : 'camera-primary-action--start'}`}
+        className={`camera-primary-action ${isSessionActive ? 'camera-primary-action--stop' : 'camera-primary-action--start'}`}
         onClick={() => {
-          if (isConnected) {
+          if (isSessionActive) {
             manualStopRef.current = true;
+            hasActivatedSessionRef.current = false;
+            setIsSessionActive(false);
             void stopSession();
             return;
           }
           void connectCamera('manual');
         }}
-        disabled={isConnecting}
       >
-        {isConnected ? 'Stop Camera' : isConnecting ? 'Connecting…' : 'Connect Camera'}
+        {isSessionActive ? 'Stop Camera' : isConnecting ? 'Connecting…' : 'Connect Camera'}
       </button>
 
       {error ? (
@@ -793,17 +806,14 @@ export default function CameraSender() {
               <section className="camera-preview-card">
                 <div className="camera-preview-head">
                   <strong>Live preview</strong>
-                  <button type="button" className="camera-preview-fullscreen" onClick={togglePreviewFullscreen}>
-                    {isPreviewFullscreen ? 'Exit full screen' : 'Full screen'}
-                  </button>
                 </div>
-                <div className="camera-preview-fullscreen-shell" ref={previewShellRef}>
+                <div className={`camera-preview-fullscreen-shell ${previewFullscreen.expanded ? 'camera-preview-fullscreen-shell--expanded' : ''}`} ref={previewShellRef}>
                   <div
                     className="camera-remote-preview-stage"
                     ref={previewStageRef}
                     style={{
                       aspectRatio: broadcastPreview?.aspectRatio ?? 16 / 7,
-                      maxWidth: isPreviewFullscreen ? `calc(100vh * ${broadcastPreview?.aspectRatio ?? 16 / 7})` : undefined
+                      maxWidth: previewFullscreen.isFullscreen ? `calc(100vh * ${broadcastPreview?.aspectRatio ?? 16 / 7})` : undefined
                     }}
                   >
                     <video ref={previewRef} className="camera-sender-preview" autoPlay muted playsInline controls={false} />
@@ -823,6 +833,10 @@ export default function CameraSender() {
                       <BroadcastPreviewOverlay frame={null} />
                     )}
                   </div>
+                  <button type="button" className="camera-preview-fullscreen" onClick={() => void previewFullscreen.toggle()} aria-pressed={previewFullscreen.isFullscreen}>
+                    {previewFullscreen.isFullscreen ? 'Exit full screen' : 'Full screen'}
+                  </button>
+                  {previewFullscreen.error && <div className="camera-preview-fullscreen-error" role="alert">{previewFullscreen.error}</div>}
                 </div>
                 <p className="camera-preview-note">
                   {isConnected && (!broadcastPreview || !broadcastPreview.available)

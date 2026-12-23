@@ -208,4 +208,41 @@ describe('broadcast moderation authorization', () => {
     expect(replaceTrack).toHaveBeenCalledTimes(2);
     await relay.stop();
   });
+
+  it('switches an existing viewer to a recovered camera track without stopping the relay', async () => {
+    let receiver: ((message: { payload: unknown }) => void) | undefined;
+    const channel = {
+      subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
+      on: (_type: string, _filter: unknown, callback: typeof receiver) => { receiver = callback; return channel; },
+      send: vi.fn().mockResolvedValue('ok'),
+      unsubscribe: vi.fn().mockResolvedValue('ok')
+    };
+    mocks.channel.mockReturnValue(channel);
+    const replaceTrack = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn();
+    vi.stubGlobal('RTCPeerConnection', class {
+      connectionState = 'new';
+      localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
+      close = close;
+      addTrack = vi.fn();
+      createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
+      setLocalDescription = vi.fn().mockResolvedValue(undefined);
+      getTransceivers = () => [{ sender: { track: { kind: 'video' }, replaceTrack }, receiver: { track: { kind: 'video' } } }];
+    });
+    vi.useFakeTimers();
+    const oldTrack = { kind: 'video', readyState: 'ended' };
+    const recoveredTrack = { kind: 'video', readyState: 'live' };
+    const stream = (track: object) => ({ getVideoTracks: () => [track], getAudioTracks: () => [] } as unknown as MediaStream);
+    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', stream(oldTrack));
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'viewer-1' } });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const update = relay.updateStream(stream(recoveredTrack));
+    await vi.advanceTimersByTimeAsync(220);
+    await update;
+    expect(replaceTrack).toHaveBeenCalledWith(recoveredTrack);
+    expect(close).not.toHaveBeenCalled();
+    expect(channel.send.mock.calls.some(([message]) => message.payload.type === 'host-stop')).toBe(false);
+    await relay.stop();
+  });
 });

@@ -1878,6 +1878,64 @@
   color: #abf6d4;
 }
 
+.broadcast-fullscreen-shell {
+  position: relative;
+  min-width: 0;
+  background: #000;
+}
+
+.broadcast-fullscreen-shell:is(:fullscreen, :-webkit-full-screen, .broadcast-fullscreen-shell--expanded) {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+
+.broadcast-fullscreen-shell--expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+}
+
+.broadcast-fullscreen-shell:is(:fullscreen, :-webkit-full-screen, .broadcast-fullscreen-shell--expanded) .broadcast-preview-stage {
+  width: 100%;
+  max-width: calc(100vh * 16 / 7);
+  aspect-ratio: 16 / 7;
+  min-height: 0;
+}
+
+.preview-fullscreen-toggle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
+  cursor: pointer;
+}
+
+.preview-fullscreen-error {
+  position: absolute;
+  z-index: 5;
+  top: 60px;
+  right: 8px;
+  max-width: min(320px, calc(100% - 16px));
+  padding: 8px;
+  background: #47131a;
+  color: #fff;
+  border-radius: 6px;
+}
+
 .broadcast-preview-stage {
   position: relative;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -3753,6 +3811,12 @@
   .broadcast-preview-stage--empty {
     aspect-ratio: auto;
     min-height: 100px;
+  }
+
+  .broadcast-fullscreen-shell:is(:fullscreen, :-webkit-full-screen, .broadcast-fullscreen-shell--expanded) .broadcast-preview-stage {
+    max-width: calc(100vh * 16 / 10);
+    aspect-ratio: 16 / 10;
+    min-height: 0;
   }
 
   .winner-pick-grid,

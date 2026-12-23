@@ -79,6 +79,7 @@ class NativePairSignalClient(
     private val joined = CompletableDeferred<Unit>()
     private val okHttpClient = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(25, TimeUnit.SECONDS)
         .build()
     private var webSocket: WebSocket? = null
     private var heartbeatJob: Job? = null
@@ -130,6 +131,7 @@ class NativePairSignalClient(
 
     suspend fun close() {
         closedExplicitly = true
+        joined.completeExceptionally(IllegalStateException("Supabase signaling closed."))
         heartbeatJob?.cancelAndJoin()
         heartbeatJob = null
         val leaveFrame = PhoenixFrame(
@@ -265,7 +267,10 @@ class NativePairSignalClient(
                     payload = buildJsonObject { },
                     ref = nextRef()
                 )
-                webSocket?.send(json.encodeToString(PhoenixFrame.serializer(), heartbeatFrame))
+                if (webSocket?.send(json.encodeToString(PhoenixFrame.serializer(), heartbeatFrame)) != true) {
+                    if (!closedExplicitly) onTransportFailure("Supabase heartbeat could not be sent.")
+                    break
+                }
             }
         }
     }
@@ -301,7 +306,9 @@ class NativePairSignalClient(
                 ref = joinRef,
                 joinRef = joinRef
             )
-            webSocket.send(json.encodeToString(PhoenixFrame.serializer(), joinFrame))
+            if (!webSocket.send(json.encodeToString(PhoenixFrame.serializer(), joinFrame))) {
+                joined.completeExceptionally(IllegalStateException("Supabase signaling join could not be sent."))
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -323,6 +330,13 @@ class NativePairSignalClient(
                 } else if (status != "ok" && !joined.isCompleted) {
                     joined.completeExceptionally(IllegalStateException("Supabase signaling join failed."))
                 }
+                return
+            }
+
+            if (frame.topic == topic && (frame.event == "phx_error" || frame.event == "phx_close")) {
+                val error = IllegalStateException("Supabase signaling channel ${frame.event}.")
+                joined.completeExceptionally(error)
+                if (!closedExplicitly) onTransportFailure(error.message)
                 return
             }
 
@@ -360,7 +374,12 @@ class NativePairSignalClient(
             }
         }
 
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(code, reason)
+        }
+
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            joined.completeExceptionally(IllegalStateException(reason.ifBlank { "Supabase signaling closed." }))
             scope.launch {
                 heartbeatJob?.cancelAndJoin()
                 heartbeatJob = null
@@ -371,6 +390,7 @@ class NativePairSignalClient(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            heartbeatJob?.cancel()
             if (!joined.isCompleted) {
                 joined.completeExceptionally(t)
             }

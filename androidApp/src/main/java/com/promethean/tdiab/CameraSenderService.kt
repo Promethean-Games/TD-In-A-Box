@@ -20,16 +20,20 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Mutex
@@ -63,7 +67,6 @@ import org.webrtc.VideoCapturer
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.util.concurrent.CopyOnWriteArraySet
-import java.util.concurrent.atomic.AtomicBoolean
 import java.nio.ByteBuffer
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -99,10 +102,16 @@ class CameraSenderService : Service() {
     private val pendingRemoteIce = mutableListOf<IceCandidate>()
     private var manualDisconnect = false
     private var reconnectJob: Job? = null
+    private var reconnectCancelOnRecovery = false
+    private var startupJob: Job? = null
+    private var disconnectGraceJob: Job? = null
+    private var stableConnectionJob: Job? = null
+    private val reconnectBackoff = SenderRetryBackoff()
+    private var peerGeneration = 0
+    private var captureGeneration = 0
     private var readyAnnouncementJob: Job? = null
     private var offerTimeoutJob: Job? = null
     private var postOfferConnectionTimeoutJob: Job? = null
-    private val answerDispatchGuard = AtomicBoolean(false)
     private var hasReceivedHostOffer = false
     private var hasReceivedHostSignal = false
     private var hasLoggedInboundIce = false
@@ -116,6 +125,7 @@ class CameraSenderService : Service() {
     private val connectStartupLock = Any()
     private var startupPairCode: String? = null
     private var signalTransportRestartJob: Job? = null
+    private var signalTransportFailurePending = false
     private var statusChannel: DataChannel? = null
     private var statusJob: Job? = null
 
@@ -151,9 +161,7 @@ class CameraSenderService : Service() {
         when (intent?.action) {
             ACTION_CONNECT -> {
                 if (nextPairCode.isNotBlank()) {
-                    serviceScope.launch {
-                        connect(nextPairCode, source = "service-intent")
-                    }
+                    requestConnect(nextPairCode, source = "service-intent")
                 }
             }
 
@@ -167,14 +175,16 @@ class CameraSenderService : Service() {
     }
 
     override fun onDestroy() {
-        runBlocking {
+        manualDisconnect = true
+        startupJob?.cancel()
+        serviceScope.launch {
             shutdownSession(notifyStop = false, clearPairCode = false, stopForegroundSession = false)
+            peerConnectionFactory?.dispose()
+            peerConnectionFactory = null
+            eglBase?.release()
+            eglBase = null
+            serviceScope.cancel()
         }
-        peerConnectionFactory?.dispose()
-        peerConnectionFactory = null
-        eglBase?.release()
-        eglBase = null
-        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -183,9 +193,7 @@ class CameraSenderService : Service() {
             get() = _uiState
 
         fun connect(pairCode: String) {
-            serviceScope.launch {
-                this@CameraSenderService.connect(pairCode, source = "binder")
-            }
+            requestConnect(pairCode, source = "binder")
         }
 
         fun disconnect() {
@@ -201,6 +209,23 @@ class CameraSenderService : Service() {
         fun detachPreview(renderer: SurfaceViewRenderer) {
             detachPreviewRenderer(renderer)
         }
+    }
+
+    private fun requestConnect(pairCode: String, source: String, preservedSessionId: String? = null) {
+        if (startupJob?.isActive == true) return
+        if (source != "auto-reconnect") {
+            manualDisconnect = false
+            reconnectBackoff.reset()
+        }
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                connect(pairCode, source, preservedSessionId)
+            } finally {
+                if (startupJob === currentCoroutineContext()[Job]) startupJob = null
+            }
+        }
+        startupJob = job
+        job.start()
     }
 
     private fun initializePeerFactory() {
@@ -320,7 +345,6 @@ class CameraSenderService : Service() {
             return
         }
 
-        manualDisconnect = false
         hasReceivedHostOffer = false
         hasReceivedHostSignal = false
         hasLoggedInboundIce = false
@@ -329,8 +353,7 @@ class CameraSenderService : Service() {
         localIceSequence = 0
         activePairCode = pairCode
         activeHostSessionId = null
-        reconnectJob?.cancel()
-        val reusedSessionId = preservedSessionId ?: stickySessionId
+        val reusedSessionId = if (source == "auto-reconnect") null else preservedSessionId ?: stickySessionId
         logConnectionReport(
             stage = "connect-requested",
             detail = "Connect requested from $source; senderSession=${reusedSessionId ?: "new"}.",
@@ -376,14 +399,7 @@ class CameraSenderService : Service() {
             videoSender = rtcPeer.addTrack(track)
             attachTrackToPreviews(track)
 
-            val nextSignalClient = NativePairSignalClient(
-                supabaseUrl = BuildConfig.SUPABASE_URL,
-                apiKey = BuildConfig.SUPABASE_ANON_KEY,
-                pairCode = pairCode,
-                scope = serviceScope,
-                onSignalMessage = ::handleSignalMessage,
-                onTransportFailure = ::handleSignalTransportFailure
-            )
+            val nextSignalClient = createSignalClient(pairCode)
             signalClient = nextSignalClient
             logConnectionReport(
                 stage = "signal-connecting",
@@ -391,7 +407,7 @@ class CameraSenderService : Service() {
                 pairCode = pairCode
             )
             withContext(Dispatchers.IO) {
-                nextSignalClient.connect()
+                withTimeout(15_000) { nextSignalClient.connect() }
             }
 
             logConnectionReport(
@@ -411,6 +427,7 @@ class CameraSenderService : Service() {
             releaseConnectStartup(pairCode)
         } catch (error: Throwable) {
             releaseConnectStartup(pairCode)
+            currentCoroutineContext().ensureActive()
             logConnectionReport(
                 stage = "connect-failed",
                 detail = error.message ?: "Unknown startup failure.",
@@ -426,22 +443,32 @@ class CameraSenderService : Service() {
             )
             shutdownSession(notifyStop = false, clearPairCode = false, stopForegroundSession = false)
             releaseWakeLock()
+            scheduleReconnect("Native sender startup failed.")
         }
     }
 
     private fun createSignalClient(pairCode: String): NativePairSignalClient {
-        return NativePairSignalClient(
+        lateinit var client: NativePairSignalClient
+        client = NativePairSignalClient(
             supabaseUrl = BuildConfig.SUPABASE_URL,
             apiKey = BuildConfig.SUPABASE_ANON_KEY,
             pairCode = pairCode,
             scope = serviceScope,
-            onSignalMessage = ::handleSignalMessage,
-            onTransportFailure = ::handleSignalTransportFailure
+            onSignalMessage = { message ->
+                if (!manualDisconnect && signalClient === client) handleSignalMessage(message)
+            },
+            onTransportFailure = { reason ->
+                serviceScope.launch {
+                    if (!manualDisconnect && signalClient === client) handleSignalTransportFailure(reason)
+                }
+            }
         )
+        return client
     }
 
     private fun handleSignalTransportFailure(reason: String?) {
         if (manualDisconnect) return
+        if (startupJob?.isActive == true) return
         val pairCode = activePairCode ?: return
         val detail = reason ?: "Signaling transport dropped."
         logConnectionReport(
@@ -451,6 +478,7 @@ class CameraSenderService : Service() {
             pairCode = pairCode
         )
         if (signalTransportRestartJob?.isActive == true) {
+            signalTransportFailurePending = true
             logConnectionReport(
                 stage = "signal-transport-restart-already-running",
                 detail = "A signaling transport restart is already in progress.",
@@ -459,17 +487,22 @@ class CameraSenderService : Service() {
             )
             return
         }
-        signalTransportRestartJob = serviceScope.launch(Dispatchers.IO) {
+        signalTransportRestartJob = serviceScope.launch {
             try {
-                restartSignalTransport(detail)
+                val backoff = SenderRetryBackoff()
+                while (!manualDisconnect && activePairCode == pairCode) {
+                    signalTransportFailurePending = false
+                    if (restartSignalTransport(detail) && !signalTransportFailurePending) break
+                    delay(backoff.nextDelayMs())
+                }
             } finally {
-                signalTransportRestartJob = null
+                if (signalTransportRestartJob === currentCoroutineContext()[Job]) signalTransportRestartJob = null
             }
         }
     }
 
-    private suspend fun restartSignalTransport(reason: String) {
-        val pairCode = activePairCode ?: return
+    private suspend fun restartSignalTransport(reason: String): Boolean {
+        val pairCode = activePairCode ?: return true
         val sessionId = activeSessionId ?: stickySessionId
         val previousClient = signalClient
         if (previousClient == null) {
@@ -479,7 +512,7 @@ class CameraSenderService : Service() {
                 severity = "WARN",
                 pairCode = pairCode
             )
-            return
+            return true
         }
         logConnectionReport(
             stage = "signal-transport-restart-start",
@@ -493,12 +526,14 @@ class CameraSenderService : Service() {
         signalClient = replacementClient
         runCatching { previousClient.close() }
         if (manualDisconnect || activePairCode != pairCode) {
-            return
+            runCatching { replacementClient.close() }
+            return true
         }
         try {
             withContext(Dispatchers.IO) {
-                replacementClient.connect()
+                withTimeout(15_000) { replacementClient.connect() }
             }
+            if (manualDisconnect || signalClient !== replacementClient) return true
             logConnectionReport(
                 stage = "signal-transport-restart-complete",
                 detail = "Signaling transport restored for sender session ${sessionId ?: "none"}.",
@@ -507,55 +542,56 @@ class CameraSenderService : Service() {
             if (!hasReceivedHostSignal && !hasReceivedHostOffer) {
                 startReadyAnnouncements(replacementClient, pairCode)
             }
+            return true
         } catch (error: Throwable) {
+            currentCoroutineContext().ensureActive()
             logConnectionReport(
                 stage = "signal-transport-restart-failed",
                 detail = error.message ?: "Failed to restart signaling transport.",
                 severity = "ERROR",
                 pairCode = pairCode
             )
-            if (!manualDisconnect) {
-                signalTransportRestartJob = serviceScope.launch(Dispatchers.IO) {
-                    delay(2_000)
-                    if (!manualDisconnect && activePairCode == pairCode && signalClient === replacementClient) {
-                        try {
-                            restartSignalTransport("Retrying signaling transport restart.")
-                        } finally {
-                            signalTransportRestartJob = null
-                        }
-                    }
-                }
-            }
+            return false
         }
     }
 
     private suspend fun startLocalVideoCapture(): VideoTrack {
         val factory = peerConnectionFactory ?: error("PeerConnectionFactory was not initialized.")
         val eglContext = eglBase?.eglBaseContext ?: error("EGL context unavailable.")
-        val capturer = createVideoCapturer() ?: error("No usable Android camera was found.")
+        val generation = ++captureGeneration
+        val capturer = createVideoCapturer(generation) ?: error("No usable Android camera was found.")
+        var helper: SurfaceTextureHelper? = null
+        var source: VideoSource? = null
+        var track: VideoTrack? = null
         try {
-            val helper = SurfaceTextureHelper.create("TDIAB-CameraCapture", eglContext)
+            val createdHelper = SurfaceTextureHelper.create("TDIAB-CameraCapture", eglContext)
                 ?: error("Failed to create SurfaceTextureHelper.")
-            val source = factory.createVideoSource(false)
-            capturer.initialize(helper, applicationContext, source.capturerObserver)
+            helper = createdHelper
+            val createdSource = factory.createVideoSource(false)
+            source = createdSource
+            capturer.initialize(createdHelper, applicationContext, createdSource.capturerObserver)
             capturer.startCapture(1280, 720, 30)
 
-            val track = factory.createVideoTrack("tdiab-native-camera", source).apply {
-                setEnabled(true)
-            }
+            val createdTrack = factory.createVideoTrack("tdiab-native-camera", createdSource)
+            track = createdTrack
+            createdTrack.setEnabled(true)
 
             videoCapturer = capturer
-            surfaceTextureHelper = helper
-            videoSource = source
-            videoTrack = track
-            return track
+            surfaceTextureHelper = createdHelper
+            videoSource = createdSource
+            videoTrack = createdTrack
+            return createdTrack
         } catch (error: Throwable) {
+            runCatching { capturer.stopCapture() }
             runCatching { capturer.dispose() }
+            runCatching { track?.dispose() }
+            runCatching { helper?.dispose() }
+            runCatching { source?.dispose() }
             throw error
         }
     }
 
-    private fun createVideoCapturer(): CameraVideoCapturer? {
+    private fun createVideoCapturer(generation: Int): CameraVideoCapturer? {
         val enumerator = if (Camera2Enumerator.isSupported(applicationContext)) {
             Camera2Enumerator(applicationContext)
         } else {
@@ -566,7 +602,21 @@ class CameraSenderService : Service() {
             ?: enumerator.deviceNames.firstOrNull()
             ?: return null
 
-        return enumerator.createCapturer(preferredDevice, null)
+        val events = object : CameraVideoCapturer.CameraEventsHandler {
+            private fun recover(reason: String) {
+                serviceScope.launch {
+                    if (!manualDisconnect && generation == captureGeneration) scheduleReconnect(reason)
+                }
+            }
+
+            override fun onCameraError(errorDescription: String) = recover("Camera error: $errorDescription")
+            override fun onCameraDisconnected() = recover("Camera disconnected.")
+            override fun onCameraFreezed(errorDescription: String) = recover("Camera froze: $errorDescription")
+            override fun onCameraOpening(cameraName: String) = Unit
+            override fun onFirstFrameAvailable() = Unit
+            override fun onCameraClosed() = Unit
+        }
+        return enumerator.createCapturer(preferredDevice, events)
     }
 
     private suspend fun resolveIceServers(pairCode: String): List<PeerConnection.IceServer> {
@@ -592,6 +642,7 @@ class CameraSenderService : Service() {
                 fetchedIceServers
             }
         } catch (error: Throwable) {
+            currentCoroutineContext().ensureActive()
             logConnectionReport(
                 stage = "turn-ice-config-fallback",
                 detail = "TURN credential fetch failed; using legacy fallback ICE servers. ${error.message ?: "unknown error"}",
@@ -603,12 +654,15 @@ class CameraSenderService : Service() {
     }
 
     private fun createPeerConnection(iceServers: List<PeerConnection.IceServer>): PeerConnection {
+        val generation = ++peerGeneration
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers)
         rtcConfig.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         val connection = peerConnectionFactory?.createPeerConnection(
             rtcConfig,
             object : PeerConnection.Observer {
                 override fun onIceCandidate(candidate: IceCandidate) {
+                    serviceScope.launch {
+                    if (generation != peerGeneration || manualDisconnect) return@launch
                     runCatching {
                         val currentSignalClient = signalClient ?: return@runCatching
                         localIceSequence += 1
@@ -644,12 +698,14 @@ class CameraSenderService : Service() {
                                     detail = "Local ICE candidate #$localIceSequence dispatched to host; mid=${candidate.sdpMid ?: "none"}; index=${candidate.sdpMLineIndex}; session=${activeSessionId ?: "none"}; ${describeIceCandidate(candidate)}; ${describePeerState(peerConnection)}."
                                 )
                             }.onFailure { error ->
+                                if (error is CancellationException) throw error
                                 logConnectionReport(
                                     stage = "ice-send-failed",
                                     detail = "Failed to send ICE candidate #$localIceSequence; mid=${candidate.sdpMid ?: "none"}; index=${candidate.sdpMLineIndex}; ${describeIceCandidate(candidate)}; ${error.message ?: "unknown error"}; ${describePeerState(peerConnection)}.",
                                     severity = "WARN",
                                     pairCode = activePairCode
                                 )
+                                handleSignalTransportFailure("Failed to send ICE candidate.")
                             }
                         }
                     }.onFailure { error ->
@@ -660,9 +716,12 @@ class CameraSenderService : Service() {
                             pairCode = activePairCode
                         )
                     }
+                    }
                 }
 
                 override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
+                    serviceScope.launch {
+                    if (generation != peerGeneration || manualDisconnect) return@launch
                     runCatching {
                         logConnectionReport(
                             stage = "peer-connection-state",
@@ -672,6 +731,19 @@ class CameraSenderService : Service() {
                         )
                         when (newState) {
                             PeerConnection.PeerConnectionState.CONNECTED -> {
+                                disconnectGraceJob?.cancel()
+                                disconnectGraceJob = null
+                                if (reconnectCancelOnRecovery) {
+                                    reconnectJob?.cancel()
+                                    reconnectJob = null
+                                }
+                                stableConnectionJob?.cancel()
+                                stableConnectionJob = serviceScope.launch {
+                                    delay(30_000)
+                                    if (generation == peerGeneration &&
+                                        peerConnection?.connectionState() == PeerConnection.PeerConnectionState.CONNECTED
+                                    ) reconnectBackoff.reset()
+                                }
                                 postOfferConnectionTimeoutJob?.cancel()
                                 postOfferConnectionTimeoutJob = null
                                 logConnectionReport(
@@ -689,9 +761,15 @@ class CameraSenderService : Service() {
                             }
 
                             PeerConnection.PeerConnectionState.FAILED -> {
+                                stableConnectionJob?.cancel()
                                 if (!manualDisconnect) {
-                                    scheduleReconnect("WebRTC connection ${newState.name.lowercase()}.")
+                                    scheduleReconnect("WebRTC connection ${newState.name.lowercase()}.", cancelOnRecovery = true)
                                 }
+                            }
+
+                            PeerConnection.PeerConnectionState.DISCONNECTED -> {
+                                stableConnectionJob?.cancel()
+                                scheduleDisconnectGrace(generation)
                             }
 
                             else -> Unit
@@ -704,9 +782,12 @@ class CameraSenderService : Service() {
                             pairCode = activePairCode
                         )
                     }
+                    }
                 }
 
                 override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+                    serviceScope.launch {
+                    if (generation != peerGeneration || manualDisconnect) return@launch
                     runCatching {
                         logConnectionReport(
                             stage = "ice-connection-state",
@@ -717,7 +798,18 @@ class CameraSenderService : Service() {
                             logSelectedCandidatePair("selected-candidate-pair", state.name.lowercase(), peerConnection)
                         }
                         if (state == PeerConnection.IceConnectionState.FAILED && !manualDisconnect) {
-                            scheduleReconnect("ICE ${state.name.lowercase()}.")
+                            stableConnectionJob?.cancel()
+                            scheduleReconnect("ICE ${state.name.lowercase()}.", cancelOnRecovery = true)
+                        }
+                        if (state == PeerConnection.IceConnectionState.DISCONNECTED) {
+                            stableConnectionJob?.cancel()
+                            scheduleDisconnectGrace(generation)
+                        }
+                        if ((state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED) &&
+                            peerConnection?.connectionState() != PeerConnection.PeerConnectionState.DISCONNECTED
+                        ) {
+                            disconnectGraceJob?.cancel()
+                            disconnectGraceJob = null
                         }
                     }.onFailure { error ->
                         logConnectionReport(
@@ -726,6 +818,7 @@ class CameraSenderService : Service() {
                             severity = "ERROR",
                             pairCode = activePairCode
                         )
+                    }
                     }
                 }
 
@@ -752,7 +845,11 @@ class CameraSenderService : Service() {
                 override fun onAddStream(stream: org.webrtc.MediaStream) = Unit
                 override fun onRemoveStream(stream: org.webrtc.MediaStream) = Unit
                 override fun onDataChannel(dataChannel: DataChannel) {
-                    if (dataChannel.label() == "camera-status") attachStatusChannel(dataChannel)
+                    serviceScope.launch {
+                        if (generation == peerGeneration && !manualDisconnect && dataChannel.label() == "camera-status") {
+                            attachStatusChannel(dataChannel)
+                        }
+                    }
                 }
                 override fun onRenegotiationNeeded() = Unit
                 override fun onAddTrack(receiver: org.webrtc.RtpReceiver, mediaStreams: Array<out org.webrtc.MediaStream>) = Unit
@@ -823,7 +920,7 @@ class CameraSenderService : Service() {
         val pairCode = activePairCode.orEmpty()
         val currentPeer = peerConnection
         val currentSignalClient = signalClient
-        if (!hasReceivedHostSignal) {
+        if (message.type == "offer" && !hasReceivedHostSignal) {
             hasReceivedHostSignal = true
             logConnectionReport(
                 stage = "host-signal-observed",
@@ -865,6 +962,7 @@ class CameraSenderService : Service() {
         var stopRequested = false
 
         sessionMutex.withLock {
+            if (manualDisconnect || peerConnection !== rtcPeer || signalClient !== signalTransportClient) return@withLock
             when (message.type) {
                 "offer" -> {
                     if (rtcPeer.signalingState() != PeerConnection.SignalingState.STABLE || rtcPeer.remoteDescription != null) {
@@ -896,6 +994,7 @@ class CameraSenderService : Service() {
                                 severity = "ERROR",
                                 pairCode = pairCode
                             )
+                            scheduleReconnect("Host offer payload was malformed.")
                             return@withLock
                         }
                         val sdp = payload["sdp"]?.jsonPrimitive?.content ?: run {
@@ -913,6 +1012,7 @@ class CameraSenderService : Service() {
                                 severity = "ERROR",
                                 pairCode = pairCode
                             )
+                            scheduleReconnect("Host offer SDP was missing.")
                             return@withLock
                         }
                         logConnectionReport(
@@ -926,6 +1026,7 @@ class CameraSenderService : Service() {
                             }
                         }
                         if (remoteDescriptionResult.isFailure) {
+                            currentCoroutineContext().ensureActive()
                             val failureDetail = remoteDescriptionResult.exceptionOrNull()?.message
                                 ?: "Failed to apply remote host offer."
                             runCatching {
@@ -943,9 +1044,7 @@ class CameraSenderService : Service() {
                                 severity = "ERROR",
                                 pairCode = pairCode
                             )
-                            if (!manualDisconnect) {
-                                startReadyAnnouncements(signalTransportClient, pairCode)
-                            }
+                            scheduleReconnect("Failed to apply host offer.")
                             return@withLock
                         }
                         hasReceivedHostOffer = true
@@ -970,6 +1069,7 @@ class CameraSenderService : Service() {
                             }
                         }
                         if (answerResult.isFailure) {
+                            currentCoroutineContext().ensureActive()
                             val failureDetail = answerResult.exceptionOrNull()?.message
                                 ?: "Failed to create local answer."
                             runCatching {
@@ -987,10 +1087,7 @@ class CameraSenderService : Service() {
                                 severity = "ERROR",
                                 pairCode = pairCode
                             )
-                            hasReceivedHostOffer = false
-                            if (!manualDisconnect) {
-                                startReadyAnnouncements(signalTransportClient, pairCode)
-                            }
+                            scheduleReconnect("Failed to create answer.")
                             return@withLock
                         }
                         val answer = answerResult.getOrThrow()
@@ -1010,14 +1107,10 @@ class CameraSenderService : Service() {
                             }
                         )
                         runCatching { drainPendingIce(rtcPeer) }
-                        applyLocalDescriptionAndSendAnswer(
-                            rtcPeer = rtcPeer,
-                            signalClient = signalTransportClient,
-                            answer = answer,
-                            answerMessage = answerToSend,
-                            pairCode = pairCode
-                        )
+                        withTimeout(10_000) { rtcPeer.setLocalDescriptionAwait(answer) }
+                        sendAnswerToHost(rtcPeer, signalTransportClient, answerToSend, pairCode)
                     } catch (error: Throwable) {
+                        currentCoroutineContext().ensureActive()
                         val failureDetail = error.message ?: "Offer handling failed."
                         runCatching {
                             sendSenderErrorSignal(
@@ -1091,6 +1184,8 @@ class CameraSenderService : Service() {
                         severity = "WARN"
                     )
                     manualDisconnect = true
+                    startupJob?.cancel()
+                    startupJob = null
                     stopRequested = true
                 }
             }
@@ -1133,148 +1228,6 @@ class CameraSenderService : Service() {
         }
     }
 
-    private fun applyLocalDescriptionAndSendAnswer(
-        rtcPeer: PeerConnection,
-        signalClient: NativePairSignalClient,
-        answer: SessionDescription,
-        answerMessage: PairSignalMessagePayload,
-        pairCode: String
-    ) {
-        serviceScope.launch(Dispatchers.IO) {
-            fun dispatchAnswer(trigger: String, detail: String? = null, severity: String = "INFO") {
-                if (!answerDispatchGuard.compareAndSet(false, true)) {
-                    logConnectionReport(
-                        stage = "answer-dispatch-skipped",
-                        detail = "Ignoring duplicate answer dispatch trigger $trigger; answer send is already in-flight.",
-                        severity = "INFO",
-                        pairCode = pairCode
-                    )
-                    return
-                }
-                val dispatchDetail = if (detail == null) "Dispatching answer via $trigger." else "Dispatching answer via $trigger; $detail"
-                logConnectionReport(
-                    stage = "answer-dispatch-triggered",
-                    detail = dispatchDetail,
-                    severity = severity,
-                    pairCode = pairCode
-                )
-                serviceScope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
-                    try {
-                        sendAnswerToHost(rtcPeer, signalClient, answerMessage, pairCode)
-                    } catch (error: Throwable) {
-                        answerDispatchGuard.set(false)
-                        logConnectionReport(
-                            stage = "answer-dispatch-failed",
-                            detail = error.message ?: "Answer dispatch failed after $trigger.",
-                            severity = "ERROR",
-                            pairCode = pairCode
-                        )
-                    }
-                }
-            }
-
-            try {
-                logConnectionReport(
-                    stage = "local-description-native-call-start",
-                    detail = "Calling PeerConnection.setLocalDescription with the created local answer.",
-                    pairCode = pairCode
-                )
-                serviceScope.launch(Dispatchers.IO) {
-                    delay(2_500)
-                    if (!answerDispatchGuard.get()) {
-                        val detail = "Timed out waiting for local-description callback."
-                        logConnectionReport(
-                            stage = "local-description-timeout-fallback",
-                            detail = "Proceeding with answer dispatch despite callback timeout.",
-                            severity = "WARN",
-                            pairCode = pairCode
-                        )
-                        runCatching {
-                            sendSenderErrorSignal(
-                                signalClient = signalClient,
-                                pairCode = pairCode,
-                                stage = "local-description-timeout-fallback",
-                                detail = detail
-                            )
-                        }
-                        dispatchAnswer("local-description-timeout", detail, "WARN")
-                    }
-                }
-                rtcPeer.setLocalDescription(
-                    object : SdpObserver {
-                        override fun onCreateSuccess(sessionDescription: SessionDescription?) = Unit
-
-                        override fun onSetSuccess() {
-                            logConnectionReport(
-                                stage = "local-description-callback-success",
-                                detail = "PeerConnection.setLocalDescription reported success.",
-                                pairCode = pairCode
-                            )
-                            serviceScope.launch(Dispatchers.IO) {
-                                runCatching { drainPendingIce(rtcPeer) }
-                            }
-                            logConnectionReport(
-                                stage = "local-description-set",
-                                detail = "Local answer applied successfully.",
-                                pairCode = pairCode
-                            )
-                            if (!answerDispatchGuard.get()) {
-                                dispatchAnswer("local-description-callback-success")
-                            }
-                        }
-
-                        override fun onSetFailure(error: String?) {
-                            val failureDetail = error ?: "PeerConnection.setLocalDescription reported failure."
-                            logConnectionReport(
-                                stage = "local-description-failed",
-                                detail = failureDetail,
-                                severity = "ERROR",
-                                pairCode = pairCode
-                            )
-                            serviceScope.launch(Dispatchers.IO) {
-                                runCatching {
-                                    sendSenderErrorSignal(
-                                        signalClient = signalClient,
-                                        pairCode = pairCode,
-                                        stage = "local-description-failed",
-                                        detail = failureDetail,
-                                        severity = "ERROR"
-                                    )
-                                }
-                            }
-                            if (!answerDispatchGuard.get()) {
-                                dispatchAnswer("local-description-callback-failure", failureDetail, "WARN")
-                            }
-                        }
-
-                        override fun onCreateFailure(error: String?) = Unit
-                    },
-                    answer
-                )
-            } catch (error: Throwable) {
-                val failureDetail = error.message ?: "PeerConnection.setLocalDescription reported failure."
-                logConnectionReport(
-                    stage = "local-description-failed",
-                    detail = failureDetail,
-                    severity = "ERROR",
-                    pairCode = pairCode
-                )
-                runCatching {
-                    sendSenderErrorSignal(
-                        signalClient = signalClient,
-                        pairCode = pairCode,
-                        stage = "local-description-failed",
-                        detail = failureDetail,
-                        severity = "ERROR"
-                    )
-                }
-                if (!answerDispatchGuard.get()) {
-                    dispatchAnswer("local-description-throw", failureDetail, "WARN")
-                }
-            }
-        }
-    }
-
     private suspend fun sendAnswerToHost(
         rtcPeer: PeerConnection,
         signalClient: NativePairSignalClient,
@@ -1282,7 +1235,7 @@ class CameraSenderService : Service() {
         pairCode: String
     ) {
         val transportClient = this.signalClient ?: signalClient
-        if (manualDisconnect || activePairCode != pairCode) {
+        if (manualDisconnect || activePairCode != pairCode || peerConnection !== rtcPeer) {
             logConnectionReport(
                 stage = "answer-send-skipped-stale",
                 detail = "Skipping answer publish because the sender session is no longer active for this pair code.",
@@ -1298,6 +1251,7 @@ class CameraSenderService : Service() {
             pairCode = pairCode
         )
         runCatching {
+            if (peerConnection !== rtcPeer || _uiState.value.connectionState == SenderConnectionState.CONNECTED) return@runCatching
             updateState(
                 pairCode = pairCode,
                 statusText = "Sending answer to host…",
@@ -1330,6 +1284,7 @@ class CameraSenderService : Service() {
                 pairCode = pairCode
             )
             runCatching {
+                if (peerConnection !== rtcPeer || _uiState.value.connectionState == SenderConnectionState.CONNECTED) return@runCatching
                 updateState(
                     pairCode = pairCode,
                     statusText = "Answer sent. Finishing secure connection…",
@@ -1346,6 +1301,7 @@ class CameraSenderService : Service() {
                 )
             }
         } catch (error: Throwable) {
+            currentCoroutineContext().ensureActive()
             val failureDetail = error.message ?: "Failed to send answer payload."
             logConnectionReport(
                 stage = "answer-send-failed",
@@ -1365,8 +1321,6 @@ class CameraSenderService : Service() {
             if (!manualDisconnect) {
                 scheduleReconnect("Failed to send answer payload.")
             }
-        } finally {
-            answerDispatchGuard.set(false)
         }
     }
 
@@ -1400,41 +1354,34 @@ class CameraSenderService : Service() {
         )
     }
 
-    private fun scheduleReconnect(reason: String) {
-        val pairCode = activePairCode ?: return
-        val hasLinkedSession = peerConnection?.remoteDescription != null ||
-            hasReceivedHostOffer ||
-            hasReceivedHostSignal ||
-            _uiState.value.connectionState == SenderConnectionState.CONNECTED
-        if (hasLinkedSession) {
-            logConnectionReport(
-                stage = "reconnect-skipped-linked-session",
-                detail = "Skipped reconnect because sender already has an active linked session.",
-                severity = "INFO",
-                pairCode = pairCode
-            )
+    private fun scheduleReconnect(reason: String, cancelOnRecovery: Boolean = false) {
+        if (manualDisconnect) return
+        if (reconnectJob?.isActive == true) {
+            if (!cancelOnRecovery) reconnectCancelOnRecovery = false
             return
         }
+        reconnectCancelOnRecovery = cancelOnRecovery
+        val pairCode = activePairCode ?: return
         val scheduledSessionId = activeSessionId
-        val stickyReconnectSessionId = stickySessionId
+        val generation = peerGeneration
+        val retryDelay = reconnectBackoff.nextDelayMs()
         logConnectionReport(
             stage = "reconnect-scheduled",
-            detail = "$reason Preserving sender session ${scheduledSessionId ?: stickyReconnectSessionId ?: "none"}.",
+            detail = "$reason Retrying in ${retryDelay}ms with a new sender session.",
             severity = "WARN",
             pairCode = pairCode
         )
-        reconnectJob?.cancel()
         updateState(
             pairCode = pairCode,
             statusText = "Connection stalled. Reconnecting…",
             connectionState = SenderConnectionState.CONNECTING,
-            isStreaming = true,
+            isStreaming = videoTrack != null,
             errorText = reason
         )
         updateNotification("Reconnecting native sender…")
         reconnectJob = serviceScope.launch {
-            delay(1_500)
-            if (manualDisconnect || activePairCode != pairCode) {
+            delay(retryDelay)
+            if (manualDisconnect || activePairCode != pairCode || peerGeneration != generation) {
                 return@launch
             }
             if (scheduledSessionId != null && activeSessionId != scheduledSessionId) {
@@ -1446,40 +1393,29 @@ class CameraSenderService : Service() {
                 )
                 return@launch
             }
-            if (_uiState.value.connectionState == SenderConnectionState.CONNECTED) {
-                logConnectionReport(
-                    stage = "reconnect-skipped-connected",
-                    detail = "Skipped reconnect because sender is already connected.",
-                    severity = "INFO",
-                    pairCode = pairCode
-                )
-                return@launch
-            }
-            if (hasReceivedHostSignal) {
-                logConnectionReport(
-                    stage = "reconnect-skipped-host-handshake",
-                    detail = "Skipped reconnect because the sender is already in an active host handshake.",
-                    severity = "INFO",
-                    pairCode = pairCode
-                )
-                return@launch
-            }
-            if (hasReceivedHostOffer || peerConnection?.remoteDescription != null) {
-                logConnectionReport(
-                    stage = "reconnect-skipped-negotiated",
-                    detail = "Skipped reconnect because sender already negotiated a host offer.",
-                    severity = "INFO",
-                    pairCode = pairCode
-                )
-                return@launch
-            }
+            reconnectJob = null
+            startupJob?.cancelAndJoin()
+            if (manualDisconnect || activePairCode != pairCode) return@launch
             shutdownSession(notifyStop = false, clearPairCode = false, stopForegroundSession = false)
             if (!manualDisconnect && activePairCode == pairCode) {
-                connect(
+                requestConnect(
                     pairCode = pairCode,
                     source = "auto-reconnect",
-                    preservedSessionId = scheduledSessionId ?: stickyReconnectSessionId
+                    preservedSessionId = null
                 )
+            }
+        }
+    }
+
+    private fun scheduleDisconnectGrace(generation: Int) {
+        if (disconnectGraceJob?.isActive == true) return
+        disconnectGraceJob = serviceScope.launch {
+            delay(10_000)
+            if (!manualDisconnect && generation == peerGeneration &&
+                (peerConnection?.connectionState() == PeerConnection.PeerConnectionState.DISCONNECTED ||
+                    peerConnection?.iceConnectionState() == PeerConnection.IceConnectionState.DISCONNECTED)
+            ) {
+                scheduleReconnect("WebRTC remained disconnected.", cancelOnRecovery = true)
             }
         }
     }
@@ -1490,6 +1426,8 @@ class CameraSenderService : Service() {
             detail = "Sender disconnect requested from app UI."
         )
         manualDisconnect = true
+        startupJob?.cancel()
+        startupJob = null
         activePairCode = null
         stickySessionId = null
         clearPersistedSession()
@@ -1508,6 +1446,12 @@ class CameraSenderService : Service() {
         val activePeerConnection: PeerConnection?
 
         sessionMutex.withLock {
+            peerGeneration++
+            captureGeneration++
+            disconnectGraceJob?.cancel()
+            disconnectGraceJob = null
+            stableConnectionJob?.cancel()
+            stableConnectionJob = null
             readyAnnouncementJob?.cancel()
             readyAnnouncementJob = null
             offerTimeoutJob?.cancel()
@@ -1579,19 +1523,20 @@ class CameraSenderService : Service() {
 
         if (notifyStop && currentSignalClient != null) {
             runCatching {
-                currentSignalClient.send(
+                withTimeout(2_500) { currentSignalClient.send(
                     PairSignalMessagePayload(
                         type = "stop",
                         from = "sender",
                         ts = System.currentTimeMillis(),
                         sessionId = stopSessionId
                     )
-                )
+                ) }
             }
         }
-        answerDispatchGuard.set(false)
-        runCatching { currentSignalClient?.close() }
-        runCatching { activePeerConnection?.dispose() }
+        withContext(NonCancellable) {
+            runCatching { currentSignalClient?.close() }
+            runCatching { activePeerConnection?.dispose() }
+        }
     }
 
     private fun attachPreviewRenderer(renderer: SurfaceViewRenderer) {
@@ -1754,6 +1699,7 @@ class CameraSenderService : Service() {
                         )
                     }
                 } catch (error: Throwable) {
+                    currentCoroutineContext().ensureActive()
                     logConnectionReport(
                         stage = "ready-send-failed",
                         detail = error.message ?: "Failed to send ready signal.",
@@ -1761,7 +1707,11 @@ class CameraSenderService : Service() {
                         pairCode = pairCode
                     )
                     if (!manualDisconnect) {
-                        scheduleReconnect("Failed to send ready signal.")
+                        if (startupJob?.isActive == true) {
+                            scheduleReconnect("Failed to send ready signal.")
+                        } else {
+                            handleSignalTransportFailure("Failed to send ready signal.")
+                        }
                     }
                     return@launch
                 }
@@ -1801,7 +1751,6 @@ class CameraSenderService : Service() {
         postOfferConnectionTimeoutJob = serviceScope.launch {
             delay(20_000)
             if (!manualDisconnect &&
-                !hasReceivedHostSignal &&
                 activePairCode == pairCode &&
                 _uiState.value.connectionState != SenderConnectionState.CONNECTED
             ) {
@@ -1811,6 +1760,7 @@ class CameraSenderService : Service() {
                     severity = "WARN",
                     pairCode = pairCode
                 )
+                scheduleReconnect("Peer connection timed out after the offer.")
             }
         }
     }

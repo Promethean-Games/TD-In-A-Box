@@ -327,9 +327,14 @@
 }
 
 .camera-preview-fullscreen {
+  position: absolute;
+  z-index: 5;
+  top: 8px;
+  right: 8px;
+  min-height: 44px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(0, 0, 0, 0.82);
   color: #fff;
   padding: 0.75rem 0.9rem;
   font-weight: 700;
@@ -337,7 +342,20 @@
 }
 
 .camera-preview-fullscreen-shell {
+  position: relative;
   background: #000;
+}
+
+.camera-preview-fullscreen-error {
+  position: absolute;
+  z-index: 5;
+  top: 60px;
+  right: 8px;
+  max-width: min(320px, calc(100% - 16px));
+  padding: 8px;
+  border-radius: 6px;
+  background: #47131a;
+  color: #fff;
 }
 
 .camera-remote-preview-stage {
@@ -349,13 +367,19 @@
   background: #02060a;
 }
 
-.camera-preview-fullscreen-shell:fullscreen,
-.camera-preview-fullscreen-shell:-webkit-full-screen {
+.camera-preview-fullscreen-shell:is(:fullscreen, :-webkit-full-screen, .camera-preview-fullscreen-shell--expanded) {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.camera-preview-fullscreen-shell--expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
 }
 
 .camera-sender-preview {

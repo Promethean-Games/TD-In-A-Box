@@ -31,6 +31,8 @@ describe('remote camera page', () => {
     expect(markup).toContain('camera-sender-preview');
     expect(markup).toContain('playsinline=""');
     expect(markup).toContain('Full screen');
+    expect(markup).toMatch(/camera-preview-fullscreen-shell[^]*camera-preview-fullscreen"[^]*Full screen/);
+    expect(markup).toContain('aria-pressed="false"');
     expect(markup).not.toContain('Setup Guide');
     expect(markup).not.toContain('Connection diagnostics');
     expect(markup).not.toContain('Current link health');
