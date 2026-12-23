@@ -987,6 +987,10 @@ export class TournamentEngine {
   }
 
   static generateBracket(tournament: Tournament): Tournament {
+    return db.update(this.prepareBracket(tournament));
+  }
+
+  static prepareBracket(tournament: Tournament): Tournament {
     if (tournament.eventType === 'STANDALONE_MATCH' && (
       tournament.format !== 'SINGLE_ELIMINATION' ||
       tournament.players.length !== 2 ||
@@ -1024,10 +1028,10 @@ export class TournamentEngine {
     };
     const calculated = this.calculatePayouts(updated);
 
-    return db.update({
+    return {
       ...updated,
       payouts: calculated.payouts
-    });
+    };
   }
 
   static startTournament(tournament: Tournament): Tournament {

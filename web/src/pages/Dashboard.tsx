@@ -45,7 +45,7 @@ export default function Dashboard() {
 
   const tournamentList = Array.isArray(tournaments) ? tournaments : [];
 
-  const featuredTournaments = tournamentList.filter((tournament) => !tournament.isTemplate && tournament.status === 'ACTIVE').slice(0, 2).map((tournament) => ({
+  const featuredTournaments = tournamentList.filter((tournament) => !tournament.isTemplate && tournament.eventType !== 'STANDALONE_MATCH' && tournament.status === 'ACTIVE').slice(0, 2).map((tournament) => ({
     ...tournament,
     href: `/tournament/${tournament.id}`,
     players: safePlayerCount(tournament.players),
@@ -178,7 +178,7 @@ export default function Dashboard() {
                     </Link>
                   ))}
                   {matches.map((match) => (
-                    <Link key={match.tournamentId} className="tournament-item" to={`/match/${match.tournamentId}`}>
+                    <Link key={match.tournamentId} className="tournament-item" to={`/tournament/${match.tournamentId}?standalone=1&prepare=1`}>
                       <div className="thumb" aria-hidden="true" />
                       <div className="item-copy">
                         <div className="meta"><span className="status-pill">Match</span><span>{match.status === 'COMPLETED' ? 'Final · Broadcast active' : match.status === 'IN_PROGRESS' ? 'In progress' : 'Scheduled'}</span></div>

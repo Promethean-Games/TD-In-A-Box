@@ -1,6 +1,7 @@
 import { getCurrentUser } from './auth';
 import { supabase } from './supabase';
 import { db, normalizeTournament, type Tournament, type TournamentSync } from './tournament';
+import { validateStandaloneMatch, type StandaloneMatchDetails } from './standaloneMatch';
 
 type RemoteRecord = {
   id: string;
@@ -50,6 +51,46 @@ function readSnapshot(value: unknown, id: string): Tournament {
   if (!normalized) throw new Error('Invalid tournament received from the server.');
   normalized.sync = undefined;
   return normalized;
+}
+
+export async function saveStandaloneTournamentSnapshot(
+  tournament: Tournament,
+  expectedRevision: number,
+  details?: StandaloneMatchDetails
+): Promise<{ status: 'saved' | 'conflict'; revision: number; snapshot: Tournament | null; deleted: boolean }> {
+  if (!supabase) throw new Error('Shared tournament storage is not configured.');
+  const ownerId = getCurrentUser().id;
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw new Error(`Unable to verify the tournament session: ${sessionError.message}`);
+  if (ownerId === 'guest-user' || sessionData.session?.user.id !== ownerId) {
+    throw new Error('Sign in to synchronize your tournaments.');
+  }
+  if (tournament.eventType !== 'STANDALONE_MATCH' || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    throw new Error('Invalid standalone tournament save request.');
+  }
+  if (details) {
+    const errors = validateStandaloneMatch(details);
+    if (errors.length) throw new Error(errors.join(' '));
+  }
+  const { data, error } = await supabase.rpc('save_director_tournament', {
+    p_owner_id: ownerId,
+    p_id: tournament.id,
+    p_expected_revision: expectedRevision,
+    p_snapshot: { ...snapshot(tournament), ...(details ? { standaloneDetails: details } : {}) },
+    p_delete: false
+  });
+  if (error) throw new Error(`Unable to synchronize "${tournament.name}": ${error.message}`);
+  if (!data || typeof data !== 'object' ||
+    (data.status !== 'saved' && data.status !== 'conflict') ||
+    !Number.isSafeInteger(data.revision) || data.revision < 0) {
+    throw new Error('The server returned an invalid tournament synchronization response.');
+  }
+  return {
+    status: data.status,
+    revision: data.revision,
+    snapshot: data.snapshot == null ? null : readSnapshot(data.snapshot, tournament.id),
+    deleted: data.deleted === true
+  };
 }
 
 function canonical(value: unknown): string {
@@ -110,15 +151,23 @@ async function performSync(ownerId: string): Promise<void> {
   for (const tournament of db.getSyncRecords(ownerId)) {
     const sent = tournament.sync!;
     if (!sent.dirty || sent.conflict) continue;
-    const { data, error } = await supabase.rpc('save_director_tournament', {
-      p_owner_id: ownerId,
-      p_id: tournament.id,
-      p_expected_revision: sent.revision,
-      p_snapshot: snapshot(tournament),
-      p_delete: sent.deleted
-    });
-    if (error) throw new Error(`Unable to synchronize "${tournament.name}": ${error.message}`);
-    const result = data as { status?: string; revision?: number; snapshot?: unknown; deleted?: boolean } | null;
+    let result: { status?: string; revision?: number; snapshot?: unknown; deleted?: boolean } | null;
+    if (tournament.eventType === 'STANDALONE_MATCH') {
+      if (sent.deleted) {
+        throw new Error('Standalone matches cannot be deleted through tournament synchronization.');
+      }
+      result = await saveStandaloneTournamentSnapshot(tournament, sent.revision);
+    } else {
+      const { data, error } = await supabase.rpc('save_director_tournament', {
+        p_owner_id: ownerId,
+        p_id: tournament.id,
+        p_expected_revision: sent.revision,
+        p_snapshot: snapshot(tournament),
+        p_delete: sent.deleted
+      });
+      if (error) throw new Error(`Unable to synchronize "${tournament.name}": ${error.message}`);
+      result = data as typeof result;
+    }
     if (!result || !Number.isSafeInteger(result.revision) || (result.revision ?? -1) < 0) {
       throw new Error('The server returned an invalid tournament synchronization response.');
     }
@@ -135,7 +184,10 @@ async function performSync(ownerId: string): Promise<void> {
       if (sent.deleted && latest.sync.generation === sent.generation) {
         replace(ownerId, null, tournament.id);
       } else {
-        replace(ownerId, { ...latest, sync: {
+        const authoritative = result.snapshot != null && latest.sync.generation === sent.generation
+          ? readSnapshot(result.snapshot, tournament.id)
+          : latest;
+        replace(ownerId, { ...authoritative, sync: {
           ...latest.sync, revision: result.revision!, dirty: latest.sync.generation !== sent.generation, conflict: undefined
         } }, tournament.id);
       }

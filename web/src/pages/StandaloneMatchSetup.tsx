@@ -2,7 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { v4 as uuid } from 'uuid';
 import { validateStandaloneMatch, type MatchPlayer, type StandaloneMatchDetails } from '@/lib/standaloneMatch';
-import { createStandaloneMatch, getStandaloneMatch, mutateStandaloneMatch, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
+import { getStandaloneMatch, mutateStandaloneMatch, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
+import { getCurrentUser } from '@/lib/auth';
+import { db, type Tournament } from '@/lib/tournament';
+import { saveStandaloneTournamentSnapshot } from '@/lib/tournamentSync';
+import { prepareStandaloneTournament } from '@/lib/standaloneTournament';
 import { toLocalDateTimeInput } from '@/lib/tournamentDate';
 import './StandaloneMatch.css';
 
@@ -22,7 +26,7 @@ function initialDetails(): StandaloneMatchDetails {
   };
 }
 
-type Pending = { tournamentId: string; requestId: string; details: StandaloneMatchDetails; version: number | null; prepare: boolean };
+type Pending = { tournamentId: string; requestId: string; details: StandaloneMatchDetails; version: number | null; prepare: boolean; snapshot: Tournament | null };
 
 export default function StandaloneMatchSetup() {
   const { id } = useParams<{ id: string }>();
@@ -63,11 +67,27 @@ export default function StandaloneMatchSetup() {
     setPending(request);
     setError('');
     try {
-      const result = request.version === null
-        ? await createStandaloneMatch(request.tournamentId, request.requestId, request.details)
-        : await mutateStandaloneMatch(request.tournamentId, request.requestId, request.version, { action: 'EDIT', details: request.details });
+      if (request.version === null) {
+        if (!request.snapshot) throw new Error('The prepared tournament is missing.');
+        const ownerId = getCurrentUser().id;
+        const result = await saveStandaloneTournamentSnapshot(request.snapshot, 0, request.details);
+        if (getCurrentUser().id !== ownerId) throw new Error('The signed-in account changed while saving the match.');
+        const saved = result.snapshot;
+        if (!saved || result.deleted || saved.id !== request.tournamentId ||
+          saved.eventType !== 'STANDALONE_MATCH' ||
+          saved.players.length !== 2 ||
+          saved.players.some((player, index) => player.id !== request.snapshot?.players[index]?.id) ||
+          saved.matches.length !== 1 || saved.matches[0].id !== request.snapshot.matches[0].id) {
+          throw new Error('Unable to verify the saved match. Review the event before retrying.');
+        }
+        db.setSyncRecord(ownerId, {
+          ...saved, sync: { ownerId, revision: result.revision, generation: 0, dirty: false, deleted: false }
+        }, saved.id);
+      } else {
+        await mutateStandaloneMatch(request.tournamentId, request.requestId, request.version, { action: 'EDIT', details: request.details });
+      }
       setPending(null);
-      navigate(request.prepare ? `/match/${result.tournamentId}?prepare=1` : '/', { replace: true });
+      navigate(request.prepare ? `/tournament/${request.tournamentId}?standalone=1&prepare=1` : '/', { replace: true });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'Unable to save the match.';
       if (message.includes('Match changed elsewhere')) {
@@ -89,8 +109,14 @@ export default function StandaloneMatchSetup() {
     const preparedDetails = { ...details, scheduledStart: details.scheduledStart && !Number.isNaN(date.getTime()) ? date.toISOString() : '' };
     const errors = validateStandaloneMatch(preparedDetails);
     if (errors.length) { setError(errors.join(' ')); return; }
-    void submit({ tournamentId: id ?? uuid(), requestId: uuid(), details: preparedDetails, version: stored?.version ?? null,
-      prepare: submitter instanceof HTMLButtonElement && submitter.value === 'prepare' });
+    try {
+      const tournamentId = id ?? uuid();
+      void submit({ tournamentId, requestId: uuid(), details: preparedDetails, version: stored?.version ?? null,
+        snapshot: id ? null : prepareStandaloneTournament(tournamentId, preparedDetails),
+        prepare: submitter instanceof HTMLButtonElement && submitter.value === 'prepare' });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to prepare the match.');
+    }
   }
 
   if (loading) return <main className="match-page"><p role="status">Loading match...</p></main>;

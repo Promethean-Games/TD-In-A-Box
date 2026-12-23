@@ -22,7 +22,7 @@ import {
   Video
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
@@ -69,6 +69,7 @@ import {
   normalizePayoutPercentages
 } from '@/lib/tournament';
 import { useTournamentStore } from '@/store/tournamentStore';
+import { loadStandaloneTournament } from '@/lib/loadStandaloneTournament';
 import {
   createPairSignalClient,
   generatePairCode,
@@ -230,6 +231,11 @@ function getTournamentStageLabel(matchCount: number, status: 'DRAFT' | 'READY' |
 
 export default function Tournament() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const standaloneRoute = searchParams.get('standalone') === '1';
+  const prepareBroadcast = searchParams.get('prepare') === '1';
+  const [standaloneLoading, setStandaloneLoading] = useState(standaloneRoute);
+  const [standaloneLoadError, setStandaloneLoadError] = useState('');
   const broadcastController = useBroadcastController();
   const { openRelay: openBroadcastRelay, closeRelay: closeBroadcastRelay } = broadcastController;
   const {
@@ -447,19 +453,29 @@ export default function Tournament() {
     }
   };
 
-  useEffect(() => {    if (!id) {
+  useEffect(() => {
+    let active = true;
+    if (!id) {
       setCurrentTournament(null);
       clearError();
       return;
     }
 
     clearError();
-    try {
+    setCurrentTournament(null);
+    if (standaloneRoute) {
+      setStandaloneLoading(true);
+      setStandaloneLoadError('');
+      void loadStandaloneTournament(id).then(() => {
+        if (active) fetchTournament(id);
+      }).catch((reason: unknown) => {
+        if (active) setStandaloneLoadError(reason instanceof Error ? reason.message : 'Unable to load the match.');
+      }).finally(() => { if (active) setStandaloneLoading(false); });
+    } else {
       fetchTournament(id);
-    } catch {
-      setCurrentTournament(null);
     }
-  }, [clearError, fetchTournament, id, setCurrentTournament]);
+    return () => { active = false; };
+  }, [clearError, fetchTournament, id, setCurrentTournament, standaloneRoute]);
 
   useEffect(() => {
     setSeedingMode(currentTournament.seedingMethod ?? 'ENTERED');
@@ -480,10 +496,17 @@ export default function Tournament() {
   }, [payoutPositionsInput]);
 
   useEffect(() => {
-    if (currentTournament?.status === 'ACTIVE') {
+    if (currentTournament?.status === 'ACTIVE' && !(standaloneRoute && prepareBroadcast)) {
       setWorkflowTab('BRACKET');
     }
-  }, [currentTournament?.status]);
+  }, [currentTournament?.status, standaloneRoute, prepareBroadcast]);
+
+  useEffect(() => {
+    if (standaloneRoute && prepareBroadcast && currentTournament.id === id &&
+      currentTournament.eventType === 'STANDALONE_MATCH') {
+      setWorkflowTab('BROADCAST');
+    }
+  }, [currentTournament.id, currentTournament.eventType, id, prepareBroadcast, standaloneRoute]);
 
   useEffect(() => {
     if (!isBracketExpanded) return;
@@ -2049,6 +2072,14 @@ export default function Tournament() {
     );
   }, [updateBroadcastConfig]);
 
+  useEffect(() => {
+    if (currentTournament.eventType !== 'STANDALONE_MATCH' || currentTournament.id !== id || !selectedCameraSource?.id) return;
+    const cameraId = selectedCameraSource.id;
+    updateBroadcastConfig((current) => current.cameraTableMap?.[cameraId] === 1 ? current : {
+      ...current, cameraTableMap: { ...(current.cameraTableMap ?? {}), [cameraId]: 1 }
+    });
+  }, [currentTournament.eventType, currentTournament.id, id, selectedCameraSource?.id, updateBroadcastConfig]);
+
   const markCameraConnected = useCallback((cameraId: string, selectCamera = true) => {
     updateBroadcastConfig((current) => {
       const connected = new Set(current.connectedCameraIds ?? []);
@@ -3517,6 +3548,9 @@ export default function Tournament() {
       if (nearestId) setActiveBracketMatchId(nearestId);
     });
   };
+  if (standaloneRoute && standaloneLoading) return <main><p role="status">Loading match...</p></main>;
+  if (standaloneRoute && standaloneLoadError) return <main><p role="alert">{standaloneLoadError}</p><Link to="/">Return to Dashboard</Link></main>;
+
   return (
     <div className="tournament-page">
       <section className="tournament-header-shell">
@@ -3978,6 +4012,9 @@ export default function Tournament() {
 
           {(workflowTab === 'BROADCAST' || isReplayAiring) && (
             <div className="broadcast-tab" hidden={workflowTab !== 'BROADCAST'}>
+              {currentTournament.eventType === 'STANDALONE_MATCH' && currentTournament.matches.length === 1 && (
+                <p>Table 1: {currentTournament.matches[0].entrants.map(getPlayerName).join(' vs. ')}</p>
+              )}
               {!isPayingMember ? (
                 <div className="broadcast-upgrade-card broadcast-upgrade-card--basic">
                   <div className="broadcast-upgrade-hero">

@@ -574,6 +574,11 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       alter table public.tournaments add column if not exists entry_fee numeric not null default 0;
       alter table public.tournaments add column if not exists green_fee numeric not null default 0;
       alter table public.tournaments add column if not exists updated_at timestamptz not null default now();
+      alter table public.tournament_players add column if not exists display_name text;
+      alter table public.tournament_players add column if not exists seed integer;
+      alter table public.tournament_players add column if not exists wins integer;
+      alter table public.tournament_players add column if not exists losses integer;
+      alter table public.tournament_players add column if not exists eliminated boolean;
       set role authenticated;
       select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);`);
     const standaloneId = '77777777-1111-4111-8111-111111111111';
@@ -613,6 +618,24 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       [standaloneLive.broadcast_id, standaloneLive.relay_session_id, 'channel-fixture', 'ENDED', standaloneLive.updated_at])).rows[0];
     assert.equal(end.status, 'ENDED');
     assert.equal((await authorize(standaloneLive)).rows[0].allowed, false);
+    const snapshotId = '77777777-6666-4666-8666-666666666666';
+    const playerIds = ['77777777-7777-4777-8777-777777777777', '77777777-8888-4888-8888-888888888888'];
+    const bracketId = '77777777-9999-4999-8999-999999999999';
+    const standaloneSnapshot = {
+      id: snapshotId, name: 'Alice vs. Bob', eventType: 'STANDALONE_MATCH', format: 'SINGLE_ELIMINATION',
+      status: 'READY', seedingMethod: 'ENTERED', tableCount: 1, isTemplate: false, bracketGenerated: true,
+      players: playerIds.map((id, i) => ({ id, displayName: matchDetails.players[i].name,
+        seed: i + 1, wins: 0, losses: 0, eliminated: false })),
+      matches: [{ id: bracketId, round: 1, slot: 0, entrants: playerIds, state: 'PENDING',
+        winnerId: null, loserId: null, result: null }],
+      tableAssignments: { '1': bracketId }, standaloneDetails: matchDetails
+    };
+    const savedSnapshot = (await db.query('select public.save_director_tournament($1,$2,0,$3::jsonb,false) as result',
+      ['11111111-1111-4111-8111-111111111111', snapshotId, JSON.stringify(standaloneSnapshot)])).rows[0].result;
+    assert.equal(savedSnapshot.status, 'saved');
+    assert.equal(savedSnapshot.snapshot.matches[0].state, 'READY');
+    await db.query('select public.mutate_standalone_match($1,$2,1,$3::jsonb)',
+      [snapshotId, '77777777-aaaa-4aaa-8aaa-aaaaaaaaaaaa', JSON.stringify({ action: 'SCORE', player: 0, delta: 1 })]);
   } finally {
     await db.close();
   }

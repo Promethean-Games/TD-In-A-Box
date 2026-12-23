@@ -17,6 +17,7 @@ vi.mock('@/lib/standaloneMatchApi', () => ({
   createStandaloneMatch: mocks.create, getStandaloneMatch: mocks.get, mutateStandaloneMatch: mocks.mutate,
   endStandaloneBroadcast: mocks.end
 }));
+vi.mock('@/lib/tournamentSync', () => ({ saveStandaloneTournamentSnapshot: mocks.create }));
 vi.mock('@/lib/broadcastDirectory', () => ({
   refreshOwnedTdtvBroadcasts: mocks.refreshBroadcasts, getOwnedTdtvBroadcastByTournamentId: mocks.getBroadcast,
   subscribeToTdtvBroadcastDirectory: mocks.subscribe, setTdtvBroadcastHeartbeatChannel: mocks.heartbeat,
@@ -46,6 +47,7 @@ function open(path: string) {
     <Route path="/match/new" element={<StandaloneMatchSetup />} />
     <Route path="/match/:id/edit" element={<StandaloneMatchSetup />} />
     <Route path="/match/:id" element={<StandaloneMatchManage />} />
+    <Route path="/tournament/:id" element={<div>Tournament preparation</div>} />
     <Route path="/" element={<div>Dashboard</div>} />
   </Routes><Location /></MemoryRouter>);
 }
@@ -54,8 +56,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   server = fixture();
   mocks.get.mockImplementation(async () => structuredClone(server));
-  mocks.create.mockImplementation(async (id: string, _request: string, data: StandaloneMatchDetails) =>
-    ({ ...fixture(), tournamentId: id, details: data }));
+  mocks.create.mockImplementation(async (snapshot: import('@/lib/tournament').Tournament) =>
+    ({ status: 'saved', revision: 1, snapshot, deleted: false }));
   mocks.mutate.mockImplementation(async (_id: string, _request: string, version: number, command: StandaloneMatchCommand) => {
     if (version !== server.version) throw new Error('Match changed elsewhere');
     let score = server.score;
@@ -94,6 +96,15 @@ describe('standalone match director workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Save Match' }));
     await screen.findByText('Dashboard');
     expect(mocks.create).toHaveBeenCalledTimes(1);
+    const snapshot = mocks.create.mock.calls[0][0];
+    expect(mocks.create.mock.calls[0][1]).toBe(0);
+    expect(snapshot).toMatchObject({
+      eventType: 'STANDALONE_MATCH', format: 'SINGLE_ELIMINATION', tableCount: 1,
+      players: [expect.objectContaining({ displayName: 'Alice', identityMode: 'LOCAL_ONLY' }), expect.objectContaining({ displayName: 'Bob', identityMode: 'LOCAL_ONLY' })],
+      matches: [expect.objectContaining({ round: 1 })]
+    });
+    expect(snapshot.tableAssignments).toEqual({ '1': snapshot.matches[0].id });
+    expect(JSON.stringify(snapshot)).not.toContain('Fargo 503');
     expect(mocks.create.mock.calls[0][2]).toMatchObject({
       venue: 'Hall', breakFormat: 'WINNER', openingBreaker: 1,
       players: [{ name: 'Alice', comment: 'Fargo 503', raceTo: 6 }, { name: 'Bob', comment: '', raceTo: 4 }]
@@ -143,9 +154,8 @@ describe('standalone match director workflow', () => {
     expect(screen.getByLabelText('Increase player 1 race').hasAttribute('disabled')).toBe(true);
     expect(screen.getByLabelText('Decrease player 2 race').hasAttribute('disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Start Broadcast' }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('?prepare=1'));
-    expect(await screen.findByRole('heading', { name: 'Camera Preparation' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Connect Camera and Microphone' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('&prepare=1'));
+    expect(await screen.findByText('Tournament preparation')).toBeTruthy();
   });
 
   it('scores, changes breaker, undoes, confirms a winner and preserves the live broadcast', async () => {

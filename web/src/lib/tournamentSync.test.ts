@@ -76,6 +76,68 @@ beforeEach(() => {
 });
 
 describe('shared tournament synchronization', () => {
+  it('saves a standalone preset through the standard RPC and returns its authoritative snapshot', async () => {
+    const created = tournament.db.create('Match', 'SINGLE_ELIMINATION');
+    const preset = { ...created, eventType: 'STANDALONE_MATCH' as const };
+    const details = {
+      title: 'Match', venue: 'Hall', city: '', state: '', scheduledStart: '2027-01-01T12:00:00Z',
+      gameType: '9-Ball' as const, payout: 'private payout', displayPayout: false,
+      players: [{ name: 'Alice', comment: '', raceTo: 2 }, { name: 'Bob', comment: '', raceTo: 3 }] as [
+        { name: string; comment: string; raceTo: number }, { name: string; comment: string; raceTo: number }
+      ],
+      breakFormat: 'WINNER' as const, openingBreaker: 0 as const
+    };
+    const authoritative = { ...preset, name: 'Server match', sync: undefined };
+    mocks.rpc.mockResolvedValueOnce({ data: { status: 'saved', revision: 3, snapshot: authoritative }, error: null });
+    const result = await sync.saveStandaloneTournamentSnapshot(preset, 0, details);
+    expect(result.snapshot?.name).toBe('Server match');
+    expect(result.revision).toBe(3);
+    expect(mocks.rpc).toHaveBeenCalledWith('save_director_tournament', expect.objectContaining({
+      p_id: created.id, p_expected_revision: 0,
+      p_snapshot: expect.objectContaining({ eventType: 'STANDALONE_MATCH', standaloneDetails: details })
+    }));
+    mocks.rpc.mockResolvedValueOnce({ data: { status: 'conflict', revision: 4, snapshot: authoritative, deleted: false }, error: null });
+    expect((await sync.saveStandaloneTournamentSnapshot(preset, 3)).status).toBe('conflict');
+  });
+
+  it('stores the server snapshot returned by a successful synchronization', async () => {
+    const created = tournament.db.create('Client value', 'SINGLE_ELIMINATION');
+    const authoritative = { ...created, name: 'Canonical server value', sync: undefined };
+    mocks.rpc.mockResolvedValueOnce({ data: { status: 'saved', revision: 1, snapshot: authoritative }, error: null });
+    await sync.syncTournaments();
+    expect(tournament.db.getById(created.id)?.name).toBe('Canonical server value');
+    expect(tournament.db.getById(created.id)?.sync).toMatchObject({ revision: 1, dirty: false });
+  });
+
+  it('retains the authoritative standalone score when a stale local snapshot is uploaded', async () => {
+    const created = tournament.db.create('Match', 'SINGLE_ELIMINATION');
+    const standalone = tournament.db.update({ ...created, eventType: 'STANDALONE_MATCH' });
+    const authoritative = { ...standalone, status: 'COMPLETED' as const, sync: undefined };
+    remote.set(created.id, {
+      id: created.id, sync_revision: 2, sync_snapshot: authoritative, sync_deleted_at: null
+    });
+
+    await sync.syncTournaments();
+
+    expect(mocks.rpc).toHaveBeenCalledWith('save_director_tournament', expect.objectContaining({
+      p_expected_revision: 0,
+      p_snapshot: expect.objectContaining({ eventType: 'STANDALONE_MATCH' })
+    }));
+    expect(remote.get(created.id)?.sync_snapshot.status).toBe('COMPLETED');
+    expect(tournament.db.getById(created.id)?.sync?.conflict?.snapshot?.status).toBe('COMPLETED');
+  });
+
+  it('does not send standalone deletion through the standard save RPC', async () => {
+    const created = tournament.db.create('Match', 'SINGLE_ELIMINATION');
+    tournament.db.update({ ...created, eventType: 'STANDALONE_MATCH' });
+    tournament.db.delete(created.id);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await sync.syncTournaments();
+    log.mockRestore();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(sync.getTournamentSyncStatus().error).toContain('cannot be deleted');
+  });
+
   it('uploads new records and later edits while keeping pre-existing local records local', async () => {
     storage.setItem('tdiab_tournaments', JSON.stringify([{ id: 'legacy', name: 'Old' }]));
     tournament.db.refreshFromStorage();

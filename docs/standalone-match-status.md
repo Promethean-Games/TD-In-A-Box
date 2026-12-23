@@ -2,8 +2,10 @@
 
 The director setup and scoring pages use Phase 2 persistence. The TDTV player
 can display a published standalone match's public rack scoreboard and its
-existing live schedule card can show match details. Start Broadcast now opens
-camera and microphone preparation on the match management page. Go Live uses
+existing live schedule card can show match details. Start Broadcast and the
+dashboard now open the existing tournament Broadcast Hub. The older match
+management page remains available separately with its own preparation panel.
+On that page Go Live uses
 the existing TDTV publication, session, heartbeat and WebRTC relay services
 with the persisted standalone tournament ID. The director can score on the
 same page and explicitly end the session. Scheduled Guide listings are not
@@ -11,22 +13,26 @@ implemented, and real end-to-end media transmission has not been verified.
 Introduction graphics and historical replay scoreboards are also outstanding.
 The feature is not ready for production or Phase 5 acceptance.
 
-The requested migration to the existing tournament broadcast page is not yet
-implemented. The scoring controls have been extracted into
-`StandaloneMatchScoreboard` for reuse there; the current match management page
-still uses its separate broadcast panel. The tournament engine now permits
+The tournament page now loads standalone snapshots and opens its existing
+camera preparation controls, but standalone scoring and standalone go-live
+behavior have not yet been integrated into that page. The scoring controls
+have been extracted into `StandaloneMatchScoreboard` for reuse there; the
+current match management page still uses its separate broadcast panel.
+The tournament engine now permits
 initial generation of a standalone bracket only for a new two-player,
 single-elimination event with one table, and assigns the resulting match to
 table one. Starting and completing standalone events through the standard
 engine remain blocked so standalone scoring cannot diverge.
 
 The tournament page obtains its event and matchup from the standard tournament
-store and bracket snapshot. Standalone creation still deliberately creates
-neither tournament players nor a snapshot, and the standalone database guards
-reject both. A backward-compatible server transition must atomically persist
-the normal bracket structure and reconcile later edits and winner confirmation
-with the existing versioned scoring RPC; switching the setup route alone would
-not work. Do not remove the standalone broadcast panel until that path works.
+store and bracket snapshot. The additive
+`20261223050000_standalone_tournament_snapshots.sql` migration permits a
+validated standalone snapshot to be saved through `save_director_tournament`.
+New matches created on the setup page use that adapter and cache the
+authoritative snapshot. When reopening, the tournament route retrieves the
+owner-scoped snapshot; older standalone records without one are attached
+through the adapter and the server projects their existing score. Do not remove
+the standalone broadcast panel until scoring and broadcast integration work.
 
 The public player fetches the match projection by broadcast ID, subscribes to
 its allowlisted Realtime row, refetches on subscription and reconnection, and
@@ -40,7 +46,7 @@ live-camera-only filtering.
 
 The dashboard links to `/match/new` and lists scheduled or in-progress matches.
 Completed matches remain on the dashboard while their broadcast is active.
-`/match/:id/edit` edits scheduled details and `/match/:id` provides scoring,
+`/match/:id/edit` edits scheduled details and `/match/:id` still provides scoring,
 breaker override, undo, winner confirmation, and explicit broadcast ending.
 Preparation requests browser camera and microphone access, allows device and
 channel selection, previews video, and can mute the microphone. The relay is
@@ -77,10 +83,31 @@ the caller's own events; it is not a public projection.
 `20261223020000_standalone_matches.sql` adds the `event_type` discriminator to
 `tournaments`, defaulting existing rows to `STANDARD`. An atomic creation RPC
 inserts a real owner-scoped tournament and exactly one associated standalone
-match, without a bracket, tournament players, or a tournament snapshot.
-Deferred relationship checks and a primary key enforce the one-to-one
-relationship. Standard tournament snapshot synchronization remains unchanged;
-standalone records are accessed through their dedicated RPCs instead.
+match, initially without a bracket, tournament players, or a tournament
+snapshot. Deferred relationship checks and a primary key enforce the
+one-to-one relationship. The snapshot migration allows the standard save RPC
+to atomically create a standalone tournament and its one-match snapshot, or
+attach a snapshot to an existing standalone record without discarding its
+score. Existing records are not automatically rewritten.
+
+For a new standalone save, the snapshot must contain exactly two local players,
+one single-elimination matchup assigned to table one, and a
+`standaloneDetails` object matching those players. The details are consumed by
+the existing creation RPC and removed from the stored tournament snapshot.
+`saveStandaloneTournamentSnapshot` in `tournamentSync.ts` exposes this contract
+and returns the server's canonical snapshot and revision; callers must retain
+the details until a save is confirmed and handle revision conflicts. The setup
+page retains its prepared snapshot and details for retries while mounted.
+Background sync uses the adapter for dirty standalone snapshots; a stale
+revision becomes a conflict and cannot overwrite the match score.
+
+The existing versioned match RPC remains authoritative for details, private
+payout, scoring, and winner confirmation. A database trigger projects changes
+into the tournament snapshot and local-player rows, advancing the normal
+snapshot revision so stale saves conflict. After attachment, snapshot saves
+cannot change scoring or details; use the existing match RPC instead. Snapshot
+deletion of standalone events is not implemented. Standard tournament saves
+continue through their original implementation.
 
 The private match row contains validated details, payout, score, breaker,
 history, status and version. Only its owner can retrieve or mutate that row

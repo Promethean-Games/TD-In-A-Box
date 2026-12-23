@@ -45,13 +45,18 @@ test('standalone matches are private, versioned and retain a completed live broa
       create function public.is_platform_admin_user() returns boolean language sql stable as $$
         select auth.uid() = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'::uuid
       $$;
+      create table public.venues (id uuid primary key);
       create table public.tournaments (
         id uuid primary key, owner_id uuid, name text not null, format text not null, status text not null,
         seeding_method text not null, table_count integer not null, is_template boolean not null,
         entry_fee numeric not null, green_fee numeric not null, payout_positions integer not null,
-        sync_snapshot jsonb, sync_deleted_at timestamptz, updated_at timestamptz not null default now()
+        venue_id uuid references public.venues(id), sync_snapshot jsonb, sync_deleted_at timestamptz,
+        updated_at timestamptz not null default now()
       );
-      create table public.tournament_players (id uuid primary key, tournament_id uuid references public.tournaments(id));
+      create table public.tournament_players (
+        id uuid primary key, tournament_id uuid references public.tournaments(id),
+        display_name text, seed integer, wins integer, losses integer, eliminated boolean
+      );
       alter table public.tournaments enable row level security;
       grant usage on schema public, auth to anon, authenticated;
       grant select, insert, update, delete on public.tournaments to authenticated;
@@ -98,6 +103,7 @@ test('standalone matches are private, versioned and retain a completed live broa
     await db.exec(`create trigger guard_tdtv_moderation before insert or update on public.tdtv_broadcasts
       for each row execute function public.guard_tdtv_moderation()`);
     await db.exec('grant execute on function public.update_tdtv_broadcast_session(uuid, uuid, text, text, timestamptz) to authenticated');
+    await db.exec(await readFile(new URL('../migrations/20261218110000_shared_tournament_snapshots.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../migrations/20261223020000_standalone_matches.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../migrations/20261223030000_standalone_match_listing.sql', import.meta.url), 'utf8'));
     assert.deepEqual((await db.query("select tablename from pg_publication_tables where pubname = 'supabase_realtime'")).rows,
@@ -283,6 +289,113 @@ test('standalone matches are private, versioned and retain a completed live broa
     await db.exec('set role anon');
     assert.equal((await db.query('select public.get_public_standalone_match($1) as data', [broadcast])).rows[0].data, null);
     assert.equal((await db.query('select count(*)::int as n from public.standalone_match_public')).rows[0].n, 0);
+
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL('../migrations/20261220070000_tdtv_public_bracket.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../migrations/20261223050000_standalone_tournament_snapshots.sql', import.meta.url), 'utf8'));
+    const newId = randomUUID();
+    const standardId = randomUUID();
+    const playerIds = [randomUUID(), randomUUID()];
+    const matchup = randomUUID();
+    const base = {
+      id: newId, name: 'Alice vs. Bob', eventType: 'STANDALONE_MATCH', format: 'SINGLE_ELIMINATION',
+      status: 'READY', seedingMethod: 'ENTERED', tableCount: 1, isTemplate: false,
+      venueId: null, entryFee: 0, greenFee: 0, payoutPositions: 1, bracketGenerated: true,
+      result: null, players: playerIds.map((id, i) => ({
+        id, displayName: details.players[i].name, seed: i + 1, wins: 0, losses: 0, eliminated: false
+      })),
+      matches: [{ id: matchup, round: 1, slot: 0, entrants: playerIds,
+        winnerId: null, loserId: null, state: 'PENDING', result: null }],
+      tableAssignments: { '1': matchup }, standaloneDetails: details
+    };
+    const save = async (id, version, snapshot) => (await db.query(
+      'select public.save_director_tournament($1,$2,$3,$4::jsonb,false) as result',
+      [owner, id, version, JSON.stringify(snapshot)]
+    )).rows[0].result;
+    await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${owner}', false)`);
+    const standardSnapshot = { ...base, id: standardId, eventType: 'STANDARD' };
+    delete standardSnapshot.standaloneDetails;
+    standardSnapshot.players = standardSnapshot.players.map((p) => ({ ...p, id: randomUUID() }));
+    standardSnapshot.matches = [{ ...standardSnapshot.matches[0], entrants: standardSnapshot.players.map((p) => p.id) }];
+    assert.equal((await save(standardId, 0, standardSnapshot)).status, 'saved');
+    await assert.rejects(save(newId, 0, { ...base, tableCount: 2 }), /Invalid standalone two-player/);
+    const saved = await save(newId, 0, base);
+    assert.equal(saved.status, 'saved');
+    assert.equal(saved.snapshot.eventType, 'STANDALONE_MATCH');
+    assert.equal(saved.snapshot.matches[0].state, 'READY');
+    assert.equal(saved.snapshot.tableAssignments['1'], matchup);
+    assert.ok(!JSON.stringify(saved.snapshot).includes('private $500'));
+    const initial = (await db.query('select public.get_standalone_match($1) as m', [newId])).rows[0].m;
+    assert.equal(initial.details.payout, 'private $500');
+    assert.deepEqual(initial.details.players.map((p) => p.raceTo), [2, 3]);
+    const stale = await save(newId, 0, base);
+    assert.equal(stale.status, 'conflict');
+    await assert.rejects(save(newId, saved.revision, { ...saved.snapshot, status: 'COMPLETED' }), /match controls/);
+    await assert.rejects(db.query('select public.save_standard_director_tournament($1,$2,0,$3::jsonb,false)',
+      [owner, randomUUID(), JSON.stringify(standardSnapshot)]), /permission denied/);
+    const legacy = (await db.query('select public.get_standalone_match($1) as m', [concurrencyId])).rows[0].m;
+    const legacyRevision = Number((await db.query('select sync_revision from public.tournaments where id = $1', [concurrencyId])).rows[0].sync_revision);
+    const legacyPlayers = [randomUUID(), randomUUID()];
+    const legacyMatchId = randomUUID();
+    const legacySnapshot = {
+      ...base, id: concurrencyId,
+      players: base.players.map((p, i) => ({ ...p, id: legacyPlayers[i] })),
+      matches: [{ ...base.matches[0], id: legacyMatchId, entrants: legacyPlayers }],
+      tableAssignments: { '1': legacyMatchId }
+    };
+    delete legacySnapshot.standaloneDetails;
+    const attached = await save(concurrencyId, legacyRevision, legacySnapshot);
+    assert.equal(attached.status, 'saved');
+    assert.equal(attached.snapshot.matches[0].state, 'IN_PROGRESS');
+    assert.deepEqual((await db.query('select public.get_standalone_match($1) as m', [concurrencyId])).rows[0].m.score, legacy.score);
+    await db.exec(`select set_config('request.jwt.claim.sub', '${other}', false)`);
+    await assert.rejects(save(newId, saved.revision, saved.snapshot), /active director account/);
+    await assert.rejects(db.query('select public.save_director_tournament($1,$2,$3,$4::jsonb,false)',
+      [other, newId, saved.revision, JSON.stringify(saved.snapshot)]), /not available/);
+    await assert.rejects(db.query('select public.get_standalone_match($1)', [newId]), /not found/);
+    await db.exec(`select set_config('request.jwt.claim.sub', '${owner}', false); reset role`);
+    assert.equal((await db.query('select count(*)::int as n from public.tournament_players where tournament_id = $1', [newId])).rows[0].n, 2);
+    await assert.rejects(db.query('delete from public.tournament_players where tournament_id = $1', [newId]), /do not accept registered/);
+    const liveId = randomUUID();
+    await db.query(`insert into public.tdtv_broadcasts(broadcast_id, owner_id, tournament_id, channel_id, relay_session_id, status, updated_at)
+      values ($1,$2,$3,'new-live',$4,'LIVE',now())`, [liveId, owner, newId, session]);
+    await db.query("insert into public.tdtv_broadcast_directory(broadcast_id, channel_id, status, updated_at) values ($1,'new-live','LIVE',now())", [liveId]);
+    await db.exec('set role authenticated');
+    const scoreNew = async (version, command) => (await db.query(
+      'select public.mutate_standalone_match($1,$2,$3,$4::jsonb) as result',
+      [newId, randomUUID(), version, JSON.stringify(command)]
+    )).rows[0].result;
+    const firstRack = await scoreNew(1, { action: 'SCORE', player: 0, delta: 1 });
+    const changedSinceSnapshot = await save(newId, saved.revision, saved.snapshot);
+    assert.equal(changedSinceSnapshot.status, 'conflict');
+    assert.equal(changedSinceSnapshot.snapshot.matches[0].state, 'IN_PROGRESS');
+    assert.ok(!JSON.stringify(changedSinceSnapshot).includes('private $500'));
+    await assert.rejects(scoreNew(1, { action: 'SCORE', player: 1, delta: 1 }), /changed elsewhere/);
+    const changedBreaker = await scoreNew(firstRack.version, { action: 'BREAKER', player: 1 });
+    const undo = await scoreNew(changedBreaker.version, { action: 'UNDO' });
+    assert.deepEqual(undo.score.scores, [0, 0]);
+    assert.equal(undo.score.breaker, 1);
+    const rackAgain = await scoreNew(undo.version, { action: 'SCORE', player: 0, delta: 1 });
+    const corrected = await scoreNew(rackAgain.version, { action: 'SCORE', player: 0, delta: -1 });
+    assert.deepEqual(corrected.score.scores, [0, 0]);
+    const firstFinalRack = await scoreNew(corrected.version, { action: 'SCORE', player: 0, delta: 1 });
+    const secondRack = await scoreNew(firstFinalRack.version, { action: 'SCORE', player: 0, delta: 1 });
+    const final = await scoreNew(secondRack.version, { action: 'CONFIRM_WINNER' });
+    assert.equal(final.score.winner, 0);
+    await db.exec('reset role');
+    const row = (await db.query('select event_type, status, sync_snapshot from public.tournaments where id = $1', [newId])).rows[0];
+    assert.equal(row.event_type, 'STANDALONE_MATCH');
+    assert.equal(row.status, 'COMPLETED');
+    assert.equal(row.sync_snapshot.matches[0].result.score, '2-0');
+    assert.equal(row.sync_snapshot.matches[0].winnerId, playerIds[0]);
+    assert.equal((await db.query('select status from public.tdtv_broadcasts where broadcast_id = $1', [liveId])).rows[0].status, 'LIVE');
+    await db.exec('set role anon');
+    const projected = (await db.query('select public.get_public_standalone_match($1) as data', [liveId])).rows[0].data;
+    assert.equal(projected.data.players[0].score, 2);
+    assert.ok(!JSON.stringify(projected).includes('payout'));
+    const publicBracket = (await db.query('select public.get_tdtv_public_bracket($1) as data', [liveId])).rows[0].data;
+    assert.equal(publicBracket.matches[0].score, '2-0');
+    assert.ok(!JSON.stringify(publicBracket).includes('private $500'));
   } finally {
     await db.close();
   }
