@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { v4 as uuid } from 'uuid';
-import { pendingStandaloneWinner, standaloneMatchTitle, type MatchPlayer } from '@/lib/standaloneMatch';
+import { pendingStandaloneWinner, standaloneMatchTitle } from '@/lib/standaloneMatch';
 import {
-  endStandaloneBroadcast, getStandaloneMatch, mutateStandaloneMatch,
+  getStandaloneMatch, mutateStandaloneMatch,
   type StandaloneMatchCommand, type StoredStandaloneMatch
 } from '@/lib/standaloneMatchApi';
 import { getOwnedTdtvBroadcastByTournamentId, refreshOwnedTdtvBroadcasts, subscribeToTdtvBroadcastDirectory, type TdtvBroadcastDirectoryEntry } from '@/lib/broadcastDirectory';
-import { setTdtvBroadcastHeartbeatChannel } from '@/lib/broadcastDirectory';
-import { broadcastHostSession } from '@/lib/broadcastHostSession';
-import { clearPublishedBroadcastLiveStream } from '@/lib/broadcast';
 import MatchDialog from '@/components/MatchDialog';
 import StandaloneBroadcastControls from '@/components/StandaloneBroadcastControls';
-import { stopTournamentCameraPresence } from '@/lib/tournamentCameraPresence';
+import StandaloneMatchScoreboard from '@/components/StandaloneMatchScoreboard';
+import { useBroadcastController } from '@/lib/useBroadcastController';
 import './StandaloneMatch.css';
 
 type Pending = { requestId: string; version: number; command: StandaloneMatchCommand };
@@ -21,6 +19,7 @@ const breakLabels = { ALTERNATE: 'Alternate Break', WINNER: 'Winner Breaks', LOS
 export default function StandaloneMatchManage() {
   const { id = '' } = useParams<{ id: string }>();
   const location = useLocation();
+  const controller = useBroadcastController();
   const [match, setMatch] = useState<StoredStandaloneMatch | null>(null);
   const [broadcast, setBroadcast] = useState<TdtvBroadcastDirectoryEntry | null>(null);
   const [loading, setLoading] = useState(true);
@@ -123,20 +122,7 @@ export default function StandaloneMatchManage() {
     setBusy(true);
     setBroadcastError('');
     try {
-      await endStandaloneBroadcast(broadcast.channelId, broadcast.broadcastId);
-      setTdtvBroadcastHeartbeatChannel(broadcast.channelId, false);
-      clearPublishedBroadcastLiveStream(broadcast.channelId);
-      const relay = broadcastHostSession.relay;
-      if (relay?.broadcastId === broadcast.broadcastId) {
-        try {
-          await relay.stop();
-        } finally {
-          if (broadcastHostSession.relay === relay) broadcastHostSession.relay = null;
-          stopTournamentCameraPresence();
-          broadcastHostSession.stream?.getTracks().forEach((track) => track.stop());
-          broadcastHostSession.stream = null;
-        }
-      }
+      await controller.terminate(broadcast, { cancelScheduled: false, releaseMedia: true });
       await refreshOwnedTdtvBroadcasts();
       setBroadcast(getOwnedTdtvBroadcastByTournamentId(id));
       setEndOpen(false);
@@ -150,10 +136,8 @@ export default function StandaloneMatchManage() {
 
   if (loading) return <main className="match-page"><p role="status">Loading match...</p></main>;
   if (!match) return <main className="match-page"><p role="alert">{error}</p><Link to="/">Return to Dashboard</Link></main>;
-  const { details, score } = match;
+  const { details } = match;
   const completed = match.status === 'COMPLETED';
-  const pendingWinner = pendingStandaloneWinner(details, score);
-  const disabled = busy || Boolean(pending) || completed;
   return (
     <main className="match-page">
       <header>
@@ -165,35 +149,12 @@ export default function StandaloneMatchManage() {
       {broadcastError && <p className="match-error" role="alert">Broadcast status: {broadcastError}</p>}
       {pending && !busy && <button type="button" onClick={() => void send(pending)}>Retry Last Action</button>}
       {busy && <p role="status">Saving...</p>}
-      <section className="match-scoreboard" aria-label="Scoreboard">
-        {([0, 1] as const).map((player: MatchPlayer) => (
-          <div className={`match-score-player${score.winner === player ? ' match-winner' : ''}`} key={player}>
-            {score.winner === player && <strong>Winner</strong>}
-            <h2>{details.players[player].name}</h2>
-            {details.players[player].comment && <p>{details.players[player].comment}</p>}
-            <p>Race to {details.players[player].raceTo}</p>
-            <strong className="match-score" aria-label={`${details.players[player].name} score ${score.scores[player]}`}>{score.scores[player]}</strong>
-            <p>{score.breaker === player ? '● Current breaker' : 'Not breaking'}</p>
-            {!completed && <>
-              <button type="button" className="match-add" disabled={disabled || pendingWinner !== null || score.scores[player] >= details.players[player].raceTo} onClick={() => act({ action: 'SCORE', player, delta: 1 })}>+ Add rack</button>
-              <button type="button" disabled={disabled || score.scores[player] === 0} onClick={() => act({ action: 'SCORE', player, delta: -1 })}>− Remove rack</button>
-              <button type="button" disabled={disabled || score.breaker === player} onClick={() => act({ action: 'BREAKER', player })}>Set breaker</button>
-            </>}
-          </div>
-        ))}
-      </section>
-      {!completed && <div className="match-actions">
-        <button type="button" disabled={disabled || score.history.length === 0} onClick={() => act({ action: 'UNDO' })}>Undo last score</button>
-        {pendingWinner !== null && <button type="button" disabled={disabled} onClick={() => setWinnerOpen(true)}>Confirm winner</button>}
-        {match.status === 'SCHEDULED' && (!broadcast || broadcast.status === 'SCHEDULED') && <Link to={`/match/${id}/edit`}>Edit scheduled match</Link>}
-      </div>}
+      <StandaloneMatchScoreboard match={match} busy={busy} pending={Boolean(pending)}
+        canEdit={match.status === 'SCHEDULED' && (!broadcast || broadcast.status === 'SCHEDULED')}
+        winnerOpen={winnerOpen} onAction={act} onWinnerOpenChange={setWinnerOpen} />
       {!broadcastLoading && <StandaloneBroadcastControls match={match} publication={broadcast} preparing={prepare}
         onPrepare={() => setPrepare(true)} onEnd={() => setEndOpen(true)} />}
       <Link to="/">Return to Dashboard</Link>
-      {winnerOpen && pendingWinner !== null && <MatchDialog title="Confirm Winner" onCancel={() => { if (!busy) setWinnerOpen(false); }}>
-        <p>{details.players[pendingWinner].name} wins {score.scores[0]}–{score.scores[1]}.</p>
-          <div className="match-actions"><button type="button" disabled={disabled} onClick={() => act({ action: 'CONFIRM_WINNER' })}>Confirm Winner</button><button type="button" disabled={busy} onClick={() => setWinnerOpen(false)}>Return to Scoring</button></div>
-      </MatchDialog>}
       {endOpen && <MatchDialog title="End Broadcast?" onCancel={() => { if (!busy) setEndOpen(false); }}><p>Viewers will no longer receive this broadcast.</p>{broadcastError && <p role="alert">{broadcastError}</p>}<div className="match-actions"><button type="button" disabled={busy} onClick={() => void endBroadcast()}>End Broadcast</button><button type="button" disabled={busy} onClick={() => setEndOpen(false)}>Cancel</button></div></MatchDialog>}
     </main>
   );

@@ -46,14 +46,48 @@ function createTournamentFixture(overrides: Partial<Tournament> = {}): Tournamen
 }
 
 describe('tournament payout calculations', () => {
-  it('defaults legacy events to standard and prevents bracket progression for standalone matches', () => {
+  it('defaults legacy events to standard and restricts standalone bracket progression', () => {
     const legacy = createTournamentFixture();
     expect(normalizeTournament(legacy)?.eventType).toBe('STANDARD');
     const match = createTournamentFixture({ eventType: 'STANDALONE_MATCH' });
     expect(normalizeTournament(match)?.eventType).toBe('STANDALONE_MATCH');
-    expect(() => TournamentEngine.generateBracket(match)).toThrow('do not use brackets');
+    expect(() => TournamentEngine.generateBracket(match)).toThrow('two distinct players and one table');
     expect(() => TournamentEngine.startTournament(match)).toThrow('match controls');
     expect(() => TournamentEngine.completeMatch(match, 'match', 'p1')).toThrow('match controls');
+  });
+
+  it('generates the same single final as a standard two-player event and assigns table one', () => {
+    const base = createTournamentFixture({
+      id: 'two-player-standard', tableCount: 1, players: makePlayers(2),
+      payoutPositions: 1, payoutPercentages: [100]
+    });
+    const standard = TournamentEngine.generateBracket(base);
+    const standalone = TournamentEngine.generateBracket({
+      ...base, id: 'two-player-standalone', eventType: 'STANDALONE_MATCH'
+    });
+    const comparableMatch = (match: Tournament['matches'][number]) => ({ ...match, id: '' });
+    expect(standalone.matches.map(comparableMatch)).toEqual(standard.matches.map(comparableMatch));
+    expect(standalone.matches).toHaveLength(1);
+    expect(standalone.matches[0]).toMatchObject({ round: 1, slot: 0, entrants: ['p1', 'p2'], state: 'PENDING' });
+    expect(standalone.tableAssignments).toEqual({ '1': standalone.matches[0].id });
+    expect(() => TournamentEngine.generateBracket(standalone)).toThrow();
+    expect(() => TournamentEngine.completeMatch(standalone, standalone.matches[0].id, 'p1')).toThrow('match controls');
+  });
+
+  it('rejects invalid standalone bracket configurations', () => {
+    const base = createTournamentFixture({
+      eventType: 'STANDALONE_MATCH', tableCount: 1, players: makePlayers(2)
+    });
+    for (const invalid of [
+      { ...base, format: 'DOUBLE_ELIMINATION' as const },
+      { ...base, players: makePlayers(3) },
+      { ...base, players: [base.players[0], base.players[0]] },
+      { ...base, tableCount: 2 },
+      { ...base, status: 'ACTIVE' as const },
+      { ...base, isTemplate: true }
+    ]) {
+      expect(() => TournamentEngine.generateBracket(invalid)).toThrow('two distinct players and one table');
+    }
   });
 
   it('uses the canonical seeded bye slots and cross-platform feeder IDs', () => {

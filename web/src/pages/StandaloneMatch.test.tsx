@@ -19,7 +19,8 @@ vi.mock('@/lib/standaloneMatchApi', () => ({
 }));
 vi.mock('@/lib/broadcastDirectory', () => ({
   refreshOwnedTdtvBroadcasts: mocks.refreshBroadcasts, getOwnedTdtvBroadcastByTournamentId: mocks.getBroadcast,
-  subscribeToTdtvBroadcastDirectory: mocks.subscribe, setTdtvBroadcastHeartbeatChannel: mocks.heartbeat
+  subscribeToTdtvBroadcastDirectory: mocks.subscribe, setTdtvBroadcastHeartbeatChannel: mocks.heartbeat,
+  endTdtvBroadcast: mocks.end
 }));
 vi.mock('@/lib/broadcast', () => ({ clearPublishedBroadcastLiveStream: mocks.clearStream }));
 vi.mock('@/lib/broadcastHostSession', () => ({ broadcastHostSession: mocks.host }));

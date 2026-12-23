@@ -139,7 +139,7 @@ describe('standalone broadcast preparation', () => {
     await user.click(screen.getByRole('button', { name: 'Go Live' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Signaling unavailable');
     expect(mocks.standby).toHaveBeenCalledWith('channel-1', 'broadcast-1');
-    expect(mocks.heartbeat).not.toHaveBeenCalled();
+    expect(mocks.heartbeat).not.toHaveBeenCalledWith('channel-1', true, expect.anything(), expect.anything());
   });
 
   it('cleans up a relay that is terminated by moderation', async () => {

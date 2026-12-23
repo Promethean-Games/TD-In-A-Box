@@ -987,8 +987,18 @@ export class TournamentEngine {
   }
 
   static generateBracket(tournament: Tournament): Tournament {
-    if (tournament.eventType === 'STANDALONE_MATCH') {
-      throw new Error('Standalone matches do not use brackets.');
+    if (tournament.eventType === 'STANDALONE_MATCH' && (
+      tournament.format !== 'SINGLE_ELIMINATION' ||
+      tournament.players.length !== 2 ||
+      !tournament.players[0].id ||
+      !tournament.players[1].id ||
+      tournament.players[0].id === tournament.players[1].id ||
+      tournament.tableCount !== 1 ||
+      tournament.isTemplate ||
+      tournament.status !== 'DRAFT' ||
+      tournament.matches.length !== 0
+    )) {
+      throw new Error('A standalone bracket requires a new single-elimination event with two distinct players and one table.');
     }
     if (tournament.players.length < 2) {
       throw new Error('At least 2 players required');
@@ -1007,7 +1017,10 @@ export class TournamentEngine {
       matches,
       result: null,
       bracketGenerated: true,
-      status: 'READY'
+      status: 'READY',
+      ...(tournament.eventType === 'STANDALONE_MATCH'
+        ? { tableAssignments: assignTournamentTables(matches, 1) }
+        : {})
     };
     const calculated = this.calculatePayouts(updated);
 

@@ -4,13 +4,12 @@ import { formatChannelOptionLabel, getAllowedBroadcastChannelsForUser } from '@/
 import { clearPublishedBroadcastLiveStream, publishBroadcastLiveStream } from '@/lib/broadcast';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import {
-  getOwnedTdtvBroadcastByTournamentId, refreshOwnedTdtvBroadcasts,
-  setTdtvBroadcastHeartbeatChannel, setTdtvBroadcastStandby, startTdtvBroadcast,
+  setTdtvBroadcastHeartbeatChannel,
   type TdtvBroadcastDirectoryEntry
 } from '@/lib/broadcastDirectory';
-import { createHostChannelRelay } from '@/lib/liveRelay';
-import { goLiveStandaloneBroadcast, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
+import type { StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
 import { stopTournamentCameraPresence, updateTournamentCameraPresence } from '@/lib/tournamentCameraPresence';
+import { useBroadcastController } from '@/lib/useBroadcastController';
 import BroadcastPreviewStage from '@/components/broadcast/BroadcastPreviewStage';
 import { requestLocalBroadcastMedia } from '@/lib/broadcastMedia';
 import TdLogoManager from '@/components/TdLogoManager';
@@ -27,6 +26,7 @@ interface Props {
 
 export default function StandaloneBroadcastControls({ match, publication, preparing, onPrepare, onEnd }: Props) {
   const user = getCurrentUser();
+  const controller = useBroadcastController();
   const canCamera = canAccessEntitlement(user, 'broadcast.local');
   const canBroadcast = canAccessEntitlement(user, 'broadcast.tdtv');
   const channels = getAllowedBroadcastChannelsForUser(user);
@@ -118,39 +118,31 @@ export default function StandaloneBroadcastControls({ match, publication, prepar
       if (!canBroadcast) throw new Error('Your subscription does not include TDTV broadcasting.');
       if (!agreed) throw new Error('Agree to the broadcast terms before going live.');
       if (!stream?.getVideoTracks().some((track) => track.readyState === 'live')) throw new Error('Connect a camera before going live.');
-      await refreshOwnedTdtvBroadcasts();
-      const current = getOwnedTdtvBroadcastByTournamentId(match.tournamentId);
-      if (current && ['ENDED', 'CANCELLED'].includes(current.status)) throw new Error('This broadcast has ended and cannot be restarted.');
       const existingRelay = broadcastHostSession.relay;
       if (existingRelay) {
-        if (current && existingRelay.broadcastId === current.broadcastId && existingRelay.relaySessionId === current.relaySessionId) {
+        if (publication && existingRelay.broadcastId === publication.broadcastId && existingRelay.relaySessionId === publication.relaySessionId) {
           setNote('This broadcast is already connected.');
           return;
         }
         throw new Error('Another broadcast is active in this browser. End it before starting this match.');
       }
       const selected = channels.find((item) => item.id === channel);
-      const assigned = current?.adminAssignedChannel && current.channelId === channel;
-      if (!selected && !assigned) throw new Error('Select an eligible TDTV channel.');
-      if (current && current.channelId !== channel) throw new Error('This match is already assigned to a different channel.');
-      if (current?.status === 'LIVE' || current?.status === 'INTERRUPTED') {
-        session = current;
-        if (current.status === 'INTERRUPTED') {
-          session = await startTdtvBroadcast(current.channelId, current.broadcastId);
-          activatedHere = true;
-        }
-      } else if (current?.status === 'SCHEDULED' || current?.status === 'STANDBY') {
-        session = await startTdtvBroadcast(current.channelId, current.broadcastId);
-        activatedHere = true;
-      } else {
-        session = await goLiveStandaloneBroadcast(match, {
-          channelId: channel, channelNumber: String(selected?.number ?? current?.channelNumber ?? ''),
+      const result = await controller.prepareLive({
+        eventType: 'STANDALONE_MATCH', match,
+        target: {
+          channelId: channel, channelNumber: String(selected?.number ?? publication?.channelNumber ?? ''),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-        });
-        activatedHere = true;
-      }
+        },
+        validate: (current) => {
+          if (!selected && !(current?.adminAssignedChannel && current.channelId === channel)) {
+            throw new Error('Select an eligible TDTV channel.');
+          }
+        }
+      });
+      session = result.publication;
+      activatedHere = result.activated;
       const broadcast = session;
-      const relay = await createHostChannelRelay(broadcast.channelId, broadcast.broadcastId, broadcast.relaySessionId, stream, setError, () => {
+      await controller.openRelay(broadcast, stream, setError, () => {
         if (broadcastHostSession.relay?.broadcastId !== broadcast.broadcastId ||
           broadcastHostSession.relay.relaySessionId !== broadcast.relaySessionId) return;
         broadcastHostSession.relay = null;
@@ -162,9 +154,7 @@ export default function StandaloneBroadcastControls({ match, publication, prepar
         setStream(null);
         setNote('The broadcast relay has disconnected.');
       });
-      broadcastHostSession.relay = relay;
-      publishBroadcastLiveStream(broadcast.channelId, stream);
-      setTdtvBroadcastHeartbeatChannel(broadcast.channelId, true, broadcast.broadcastId, broadcast.relaySessionId);
+      controller.activate(broadcast, stream);
       updateTournamentCameraPresence(match.tournamentId, user.id, {
         connectedIds: ['standalone-camera'], selectedId: 'standalone-camera', activeStream: stream, networkPlaying: false
       });
@@ -173,7 +163,7 @@ export default function StandaloneBroadcastControls({ match, publication, prepar
       let message = reason instanceof Error ? reason.message : 'Unable to start the broadcast.';
       if (session && activatedHere && !broadcastHostSession.relay) {
         try {
-          await setTdtvBroadcastStandby(session.channelId, session.broadcastId);
+          await controller.standby(session);
         } catch (failure) {
           message += ` Unable to return the broadcast to standby: ${failure instanceof Error ? failure.message : 'unknown error'}.`;
         }

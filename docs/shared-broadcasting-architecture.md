@@ -1,7 +1,7 @@
 # Shared broadcasting architecture
 
-Phase 4B is incomplete. STANDARD and STANDALONE_MATCH still have separate
-controllers and do not yet share a Broadcast Control Center.
+Phase 4B.1 is incomplete. STANDARD and STANDALONE_MATCH do not yet share one
+authoritative broadcast lifecycle or a Broadcast Control Center.
 
 Both director screens use `BroadcastPreviewStage` for the camera preview and
 platform/TD logo overlay, and `requestLocalBroadcastMedia` for local browser
@@ -11,6 +11,16 @@ use `TdLogoManager`, the same owner-scoped logo configuration as tournaments.
 These shared pieces do not by themselves provide feature parity: the tournament
 controller owns remote cameras, broadcast configuration and instant replay,
 while the standalone controller owns its microphone controls and match scoring.
+`useBroadcastController` now provides shared publication preparation,
+heartbeat activation, standby, termination, and relay creation/closure to both
+director screens. Its event union preserves the existing standard and standalone
+publication contracts. These operations remain only a partial consolidation:
+the tournament still owns its relay-reconciliation effect and camera/pairing
+state, and the standalone panel owns its relay orchestration and media state.
+The match page and panel currently instantiate separate controller hooks; their
+in-flight operations are not mutually fenced. Termination and unmount do not
+yet cancel every pending publication or camera request, and relay reconciliation
+still requires migration before shared ownership can be claimed.
 
 Future work must migrate those controllers into one persistent control center
 with a typed event adapter. Keep match scoring and tournament progression in

@@ -37,15 +37,10 @@ import {
   saveBroadcastRuntimeConfig
 } from '@/lib/broadcast';
 import {
-  cancelTdtvBroadcast,
-  endTdtvBroadcast,
   getOwnedTdtvBroadcastByTournamentId,
   getTdtvBroadcastByChannelId,
-  goLiveTdtvBroadcast,
   publishTdtvBroadcast,
   refreshTdtvBroadcastDirectory,
-  setTdtvBroadcastHeartbeatChannel,
-  setTdtvBroadcastStandby,
   subscribeToTdtvBroadcastDirectory
 } from '@/lib/broadcastDirectory';
 import {
@@ -81,7 +76,7 @@ import {
   type PairSignalClient,
   type PairSignalMessage
 } from '@/lib/webrtcPairing';
-import { createHostChannelRelay, type HostChannelRelay } from '@/lib/liveRelay';
+import type { HostChannelRelay } from '@/lib/liveRelay';
 import {
   createTrimmedReplayClip,
   getReplayMetadataAt,
@@ -102,6 +97,7 @@ import {
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastPreviewStage from '@/components/broadcast/BroadcastPreviewStage';
 import { requestLocalBroadcastMedia } from '@/lib/broadcastMedia';
+import { useBroadcastController } from '@/lib/useBroadcastController';
 import { useBroadcastViewerCount } from '@/lib/viewerPresence';
 import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
@@ -234,6 +230,8 @@ function getTournamentStageLabel(matchCount: number, status: 'DRAFT' | 'READY' |
 
 export default function Tournament() {
   const { id } = useParams<{ id: string }>();
+  const broadcastController = useBroadcastController();
+  const { openRelay: openBroadcastRelay, closeRelay: closeBroadcastRelay } = broadcastController;
   const {
     currentTournament: currentTournamentStore,
     setCurrentTournament,
@@ -1418,9 +1416,8 @@ export default function Tournament() {
       liveRelayRef.current.relaySessionId === currentTdtvPublication?.relaySessionId;
     if (!shouldRelayLiveFeed || (liveRelayRef.current && !relayMatchesPublication)) {
       if (liveRelayRef.current) {
-        void liveRelayRef.current.stop();
+        void closeBroadcastRelay(liveRelayRef.current);
         liveRelayRef.current = null;
-        broadcastHostSession.relay = null;
       }
     }
     if (!shouldRelayLiveFeed || !outgoingStream || !hasLiveVideoTrack || !currentTdtvPublication) {
@@ -1435,26 +1432,23 @@ export default function Tournament() {
       void liveRelayRef.current.updateStream(outgoingStream).catch((error) => {
         setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV media source.');
       });
-      broadcastHostSession.relay = liveRelayRef.current;
       return;
     }
 
     void (async () => {
       try {
         if (liveRelayRef.current) {
-          await liveRelayRef.current.stop();
+          await closeBroadcastRelay(liveRelayRef.current);
           liveRelayRef.current = null;
-          broadcastHostSession.relay = null;
         }
-        const relay = await createHostChannelRelay(activeChannelId, currentTdtvPublication.broadcastId, currentTdtvPublication.relaySessionId, outgoingStream, (message) => {
+        const relay = await openBroadcastRelay(currentTdtvPublication, outgoingStream, (message) => {
           setCameraError(message);
         });
         if (cancelled) {
-          await relay.stop();
+          await closeBroadcastRelay(relay);
           return;
         }
         liveRelayRef.current = relay;
-        broadcastHostSession.relay = relay;
         await relay.updatePresentation(replayPresentationRef.current);
         await relay.updateOverlay(activePreviewOverlayRef.current);
       } catch (error) {
@@ -1469,6 +1463,7 @@ export default function Tournament() {
     };
   }, [
     activePreviewStream,
+    closeBroadcastRelay,
     broadcastConfig.streamStatus,
     currentTdtvPublication?.broadcastId,
     currentTdtvPublication?.channelId,
@@ -1476,6 +1471,7 @@ export default function Tournament() {
     currentTdtvPublication?.status,
     hostRelaySessionId,
     isReplayAiring,
+    openBroadcastRelay,
     replayOutputStream,
     selectedBroadcastChannel?.id
   ]);
@@ -3254,7 +3250,7 @@ export default function Tournament() {
     if (!publication || !currentTournament?.id) return;
     setIsBroadcastSaving(true);
     try {
-      const livePublication = await goLiveTdtvBroadcast({
+      const { publication: livePublication } = await broadcastController.prepareLive({ eventType: 'STANDARD', input: {
         tournamentId: publication.tournamentId,
         channelId: publication.channelId,
         channelNumber: publication.channelNumber,
@@ -3265,12 +3261,12 @@ export default function Tournament() {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         status: 'LIVE',
         publicInfo: { now: publication.now, next: publication.next, round: publication.round, location: publication.location }
-      });
+      } });
       const oldRelay = broadcastHostSession.relay;
       let cleanupWarning = '';
       if (oldRelay && oldRelay.relaySessionId !== livePublication.relaySessionId) {
         try {
-          await oldRelay.stop();
+          await broadcastController.closeRelay(oldRelay);
         } catch (error) {
           cleanupWarning = ` Previous relay cleanup failed: ${error instanceof Error ? error.message : 'unknown error'}.`;
         } finally {
@@ -3278,9 +3274,8 @@ export default function Tournament() {
           if (broadcastHostSession.relay === oldRelay) broadcastHostSession.relay = null;
         }
       }
-      setTdtvBroadcastHeartbeatChannel(publication.channelId, true, livePublication.broadcastId, livePublication.relaySessionId);
+      broadcastController.activate(livePublication, activePreviewStream);
       setHostRelaySessionId(livePublication.relaySessionId);
-      if (activePreviewStream) publishBroadcastLiveStream(publication.channelId, activePreviewStream);
       updateBroadcastConfig((current) => ({
         ...current,
         streamStatus: 'LIVE',
@@ -3328,10 +3323,8 @@ export default function Tournament() {
     }
     setIsBroadcastSaving(true);
     try {
-      await setTdtvBroadcastStandby(publication.channelId, publication.broadcastId);
-      setTdtvBroadcastHeartbeatChannel(publication.channelId, false);
+      await broadcastController.standby(publication);
       setHostRelaySessionId('');
-      clearPublishedBroadcastLiveStream(publication.channelId);
       updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
       playBroadcastSound('end');
       setCameraError(null);
@@ -3358,17 +3351,14 @@ export default function Tournament() {
     if (!publication) return;
     setIsBroadcastSaving(true);
     try {
+      await broadcastController.terminate(publication, { cancelScheduled: true, releaseMedia: false });
       if (publication.status === 'SCHEDULED' || publication.status === 'STANDBY') {
-        await cancelTdtvBroadcast(publication.channelId, publication.broadcastId);
         setCameraStatusNote('Scheduled broadcast cancelled.');
       } else {
-        await endTdtvBroadcast(publication.channelId, publication.broadcastId);
         playBroadcastSound('end');
         setCameraStatusNote('Broadcast ended.');
       }
-      setTdtvBroadcastHeartbeatChannel(publication.channelId, false);
       setHostRelaySessionId('');
-      clearPublishedBroadcastLiveStream(publication.channelId);
       updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
       setCameraError(null);
     } catch (error) {

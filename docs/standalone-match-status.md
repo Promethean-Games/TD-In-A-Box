@@ -11,6 +11,23 @@ implemented, and real end-to-end media transmission has not been verified.
 Introduction graphics and historical replay scoreboards are also outstanding.
 The feature is not ready for production or Phase 5 acceptance.
 
+The requested migration to the existing tournament broadcast page is not yet
+implemented. The scoring controls have been extracted into
+`StandaloneMatchScoreboard` for reuse there; the current match management page
+still uses its separate broadcast panel. The tournament engine now permits
+initial generation of a standalone bracket only for a new two-player,
+single-elimination event with one table, and assigns the resulting match to
+table one. Starting and completing standalone events through the standard
+engine remain blocked so standalone scoring cannot diverge.
+
+The tournament page obtains its event and matchup from the standard tournament
+store and bracket snapshot. Standalone creation still deliberately creates
+neither tournament players nor a snapshot, and the standalone database guards
+reject both. A backward-compatible server transition must atomically persist
+the normal bracket structure and reconcile later edits and winner confirmation
+with the existing versioned scoring RPC; switching the setup route alone would
+not work. Do not remove the standalone broadcast panel until that path works.
+
 The public player fetches the match projection by broadcast ID, subscribes to
 its allowlisted Realtime row, refetches on subscription and reconnection, and
 periodically reconciles. Versions prevent older updates from replacing newer
@@ -37,8 +54,10 @@ mutually excluded by this client and require further concurrency verification.
 Both event types now share the preview stage, platform-logo overlay, local
 camera capture helper and TD logo manager. The standalone preparation panel
 does not yet expose the standard tournament page's remote phone camera, network
-camera, orientation, quality or replay controls. The two events still have
-separate broadcast controllers and no server-enforced host lease; see
+camera, orientation, quality or replay controls. Both pages use
+`useBroadcastController` for publication preparation, heartbeat activation,
+standby, termination and relay creation/closure, but retain separate media and
+relay orchestration and have no server-enforced host lease; see
 `docs/shared-broadcasting-architecture.md`. Camera-only broadcasts cannot add
 a microphone for existing viewers after going live; select a microphone before
 starting instead.
