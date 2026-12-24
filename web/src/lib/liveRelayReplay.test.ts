@@ -69,6 +69,22 @@ describe('viewer replay presentation signaling', () => {
     await relay.stop();
   });
 
+  it('accepts valid historical standalone scores and rejects malformed snapshots', async () => {
+    const onPresentation = vi.fn();
+    const relay = await createViewerChannelRelay('table', vi.fn(), undefined, undefined, undefined, onPresentation, 'session');
+    const metadata = { tournamentId: 'event', tournamentName: 'Match', matchId: null, channelId: 'table',
+      tableNumber: null, round: null, stage: null, raceTo: null, matchStatus: null,
+      players: [{ id: 'a', name: 'Alice', score: 5 }, { id: 'b', name: 'Bob', score: 5 }],
+      standalone: { revision: 3, gameType: '9-Ball', status: 'IN_PROGRESS', breaker: 0, winner: null,
+        players: [{ name: 'Alice', raceTo: 7, score: 5 }, { name: 'Bob', raceTo: 9, score: 5 }] } };
+    const send = (payload: unknown) => receiver({ payload: { type: 'host-presentation-state', payload } });
+    send({ mode: 'REPLAY', speed: 1, metadata, standaloneMatch: true });
+    send({ mode: 'REPLAY', speed: 1, metadata: { ...metadata, standalone: { ...metadata.standalone, breaker: 4 } } });
+    expect(onPresentation).toHaveBeenCalledTimes(1);
+    expect(onPresentation).toHaveBeenCalledWith(expect.objectContaining({ metadata, standaloneMatch: true }));
+    await relay.stop();
+  });
+
   it('starts the stinger only on relay switch messages, not presentation snapshots or heartbeats', async () => {
     let stinger = initialStingerState;
     const relay = await createViewerChannelRelay(
