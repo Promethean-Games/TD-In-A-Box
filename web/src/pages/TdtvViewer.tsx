@@ -584,7 +584,7 @@ export default function TdtvViewer() {
   };
 
   return (
-    <div className="tdtv-viewer-page" tabIndex={0} onKeyDown={handleRemoteKeys}>
+    <div className="tdtv-viewer-page" tabIndex={0} onKeyDown={handleRemoteKeys} onKeyDownCapture={controls.show}>
       <header className="viewer-header">
         <div className="viewer-brand-lockup">
           <img className="viewer-header-logo viewer-header-logo--tdtv" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
@@ -597,7 +597,7 @@ export default function TdtvViewer() {
       <div className="viewer-layout">
         <main className="viewer-main">
           <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''} ${activeIntro ? 'viewer-player--intro' : ''} ${(isStandalonePresentation || activeIntro) && !isLobbyChannel ? 'viewer-player--standalone' : ''}`} ref={playerRef}
-            onPointerMove={controls.show} onPointerDown={controls.start} onKeyDownCapture={controls.show}
+            onPointerMove={controls.show} onPointerDown={controls.start}
             onFocusCapture={controls.focus} onBlurCapture={controls.blur}>
             {!isCompletedChannel && <ReplayStinger state={stingerState} onFinish={finishStinger} />}
             {isCompletedChannel && <ViewerEndedScreen />}
