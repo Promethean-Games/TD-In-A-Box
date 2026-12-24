@@ -13,11 +13,11 @@ implemented, and real end-to-end media transmission has not been verified.
 Introduction graphics and historical replay scoreboards are also outstanding.
 The feature is not ready for production or Phase 5 acceptance.
 
-The tournament page now loads standalone snapshots and opens its existing
-camera preparation controls, but standalone scoring and standalone go-live
-behavior have not yet been integrated into that page. The scoring controls
-have been extracted into `StandaloneMatchScoreboard` for reuse there; the
-current match management page still uses its separate broadcast panel.
+The tournament page now loads standalone snapshots, opens its existing camera
+preparation controls, and embeds `StandaloneMatchScoreboard` with the
+versioned standalone scoring API. Its Go Live action uses the existing
+standalone publication path through the tournament broadcast controller.
+The older match management page still uses its separate broadcast panel.
 The tournament engine now permits
 initial generation of a standalone bracket only for a new two-player,
 single-elimination event with one table, and assigns the resulting match to
@@ -32,7 +32,8 @@ New matches created on the setup page use that adapter and cache the
 authoritative snapshot. When reopening, the tournament route retrieves the
 owner-scoped snapshot; older standalone records without one are attached
 through the adapter and the server projects their existing score. Do not remove
-the standalone broadcast panel until scoring and broadcast integration work.
+the standalone broadcast panel until its microphone selection and mute
+functionality are available in the tournament Broadcast Hub.
 
 The public player fetches the match projection by broadcast ID, subscribes to
 its allowlisted Realtime row, refetches on subscription and reconnection, and

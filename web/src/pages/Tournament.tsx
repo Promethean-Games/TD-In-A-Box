@@ -70,6 +70,8 @@ import {
 } from '@/lib/tournament';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { loadStandaloneTournament } from '@/lib/loadStandaloneTournament';
+import { getStandaloneMatch } from '@/lib/standaloneMatchApi';
+import StandaloneMatchScoring from '@/components/StandaloneMatchScoring';
 import {
   createPairSignalClient,
   generatePairCode,
@@ -97,6 +99,7 @@ import {
 } from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastPreviewStage from '@/components/broadcast/BroadcastPreviewStage';
+import BroadcastMicrophoneControls from '@/components/BroadcastMicrophoneControls';
 import { requestLocalBroadcastMedia } from '@/lib/broadcastMedia';
 import { useBroadcastController } from '@/lib/useBroadcastController';
 import { useBroadcastViewerCount } from '@/lib/viewerPresence';
@@ -233,7 +236,6 @@ export default function Tournament() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const standaloneRoute = searchParams.get('standalone') === '1';
-  const prepareBroadcast = searchParams.get('prepare') === '1';
   const [standaloneLoading, setStandaloneLoading] = useState(standaloneRoute);
   const [standaloneLoadError, setStandaloneLoadError] = useState('');
   const broadcastController = useBroadcastController();
@@ -253,6 +255,7 @@ export default function Tournament() {
     clearError
   } = useTournamentStore();
   const currentTournament = currentTournamentStore ?? EMPTY_TOURNAMENT;
+  const isStandalone = currentTournament.eventType === 'STANDALONE_MATCH';
 
   useEffect(() => subscribeToTdtvBroadcastDirectory(() => {
     setDirectoryVersion((version) => version + 1);
@@ -496,17 +499,16 @@ export default function Tournament() {
   }, [payoutPositionsInput]);
 
   useEffect(() => {
-    if (currentTournament?.status === 'ACTIVE' && !(standaloneRoute && prepareBroadcast)) {
+    if (currentTournament?.status === 'ACTIVE' && !isStandalone) {
       setWorkflowTab('BRACKET');
     }
-  }, [currentTournament?.status, standaloneRoute, prepareBroadcast]);
+  }, [currentTournament?.status, isStandalone]);
 
   useEffect(() => {
-    if (standaloneRoute && prepareBroadcast && currentTournament.id === id &&
-      currentTournament.eventType === 'STANDALONE_MATCH') {
+    if (currentTournament.id === id && isStandalone) {
       setWorkflowTab('BROADCAST');
     }
-  }, [currentTournament.id, currentTournament.eventType, id, prepareBroadcast, standaloneRoute]);
+  }, [currentTournament.id, id, isStandalone]);
 
   useEffect(() => {
     if (!isBracketExpanded) return;
@@ -3281,7 +3283,7 @@ export default function Tournament() {
     if (!publication || !currentTournament?.id) return;
     setIsBroadcastSaving(true);
     try {
-      const { publication: livePublication } = await broadcastController.prepareLive({ eventType: 'STANDARD', input: {
+      const standardInput = {
         tournamentId: publication.tournamentId,
         channelId: publication.channelId,
         channelNumber: publication.channelNumber,
@@ -3292,7 +3294,14 @@ export default function Tournament() {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         status: 'LIVE',
         publicInfo: { now: publication.now, next: publication.next, round: publication.round, location: publication.location }
-      } });
+      } as const;
+      const start = isStandalone
+        ? { eventType: 'STANDALONE_MATCH' as const, match: await getStandaloneMatch(currentTournament.id), target: {
+            channelId: publication.channelId, channelNumber: publication.channelNumber,
+            timeZone: standardInput.timeZone, expectedUpdatedAt: currentTdtvPublication?.updatedAt
+          } }
+        : { eventType: 'STANDARD' as const, input: standardInput };
+      const { publication: livePublication } = await broadcastController.prepareLive(start);
       const oldRelay = broadcastHostSession.relay;
       let cleanupWarning = '';
       if (oldRelay && oldRelay.relaySessionId !== livePublication.relaySessionId) {
@@ -3368,6 +3377,7 @@ export default function Tournament() {
   };
 
   const handleEndOrCancelBroadcast = async () => {
+    if (isStandalone && !window.confirm('End this broadcast? Viewers will no longer receive the live stream.')) return;
     if (replayClip && !replayClipSavedId && !window.confirm('This captured replay has not been saved. End the broadcast and discard it?')) {
       return;
     }
@@ -3402,12 +3412,12 @@ export default function Tournament() {
   const canCreateBracket = !currentTournament.bracketGenerated;
   const isTournamentReadOnly = currentTournament.status === 'COMPLETED';
   const availableLateByes = TournamentEngine.eligibleLateEntryByes(currentTournament);
-  const showStartAction = !isTournamentReadOnly && currentTournament.bracketGenerated && currentTournament.status === 'READY';
+  const showStartAction = !isStandalone && !isTournamentReadOnly && currentTournament.bracketGenerated && currentTournament.status === 'READY';
   const handleStartTournament = () => {
     startTournament(currentTournament.id);
     setWorkflowTab('BRACKET');
   };
-  const workflowHint = showStartAction
+  const workflowHint = isStandalone ? null : showStartAction
     ? 'Next step: start the tournament when players are ready.'
     : isTournamentReadOnly
       ? 'Tournament complete. Setup, bracket, and broadcasting remain available in read-only mode.'
@@ -3561,14 +3571,14 @@ export default function Tournament() {
           </div>
           <div className="tournament-brand-status">
             <img className="tournament-promethean-logo" src={getPublicAssetPath('images/promethean-header-logo.png')} alt="Promethean Games" />
-            <span className={`tournament-live-chip tournament-live-chip--${currentTournament.status.toLowerCase()}`}>
+            {!isStandalone && <span className={`tournament-live-chip tournament-live-chip--${currentTournament.status.toLowerCase()}`}>
               <Play size={14} strokeWidth={2.4} />
               {tournamentStatusLabel}
-            </span>
+            </span>}
           </div>
         </div>
 
-        <div className="tournament-progress-shell" aria-label="Tournament progress">
+        {!isStandalone && <div className="tournament-progress-shell" aria-label="Tournament progress">
           <div className="tournament-progress-copy">
             <span className="tournament-progress-kicker">Tournament Progress</span>
             <div className="tournament-progress-inline">
@@ -3585,7 +3595,7 @@ export default function Tournament() {
               <strong>{bracketProgressPercent}%</strong>
             </div>
           </div>
-        </div>
+        </div>}
 
         <div className="tournament-header">
           <div className="tournament-title-block">
@@ -3593,20 +3603,20 @@ export default function Tournament() {
               <div>
                 <span className="tournament-kicker">{activeWorkflowTab.label}</span>
                 <h1 className="tournament-title">{currentTournament.name}</h1>
-                <p className="tournament-subtitle">{tournamentMetaLine}</p>
+                {!isStandalone && <p className="tournament-subtitle">{tournamentMetaLine}</p>}
               </div>
-              <div className="tournament-prize-panel">
+              {!isStandalone && <div className="tournament-prize-panel">
                 <span className="tournament-prize-label">Prize Pool</span>
                 <strong>{currencyFormatter.format(projectedPrizePool)}</strong>
                 <small>Based on entry less green fee</small>
-              </div>
+              </div>}
             </div>
-            <div className="tournament-summary-meta">
+            {!isStandalone && <div className="tournament-summary-meta">
               <span>{formatLabel(currentTournament.format)}</span>
               <span>{players.length} players</span>
               <span>{tableLimit} tables</span>
               {currentTournament.isTemplate ? <span>Template</span> : null}
-            </div>
+            </div>}
           </div>
         </div>
       </section>
@@ -3618,10 +3628,10 @@ export default function Tournament() {
         </div>
       )}
 
-      {currentTournament.status === 'COMPLETED' && !payoutGroupsMatchResults && (
+      {!isStandalone && currentTournament.status === 'COMPLETED' && !payoutGroupsMatchResults && (
         <p role="alert">Individual payout standings are unavailable because the placement groups could not be verified against the completed bracket. Review the payout preview before distributing funds.</p>
       )}
-      {currentTournament.status === 'COMPLETED' && payoutLeaderboard.length > 0 && (
+      {!isStandalone && currentTournament.status === 'COMPLETED' && payoutLeaderboard.length > 0 && (
         <section className="tournament-complete-card" aria-live="polite">
           <div className="complete-header">
             <div>
@@ -3674,7 +3684,7 @@ export default function Tournament() {
         </div>
         {workflowHint && <p className="workflow-hint">{workflowHint}</p>}
 
-        <div className="workflow-tabs" role="tablist" aria-label="Tournament workflow">
+        {!isStandalone && <div className="workflow-tabs" role="tablist" aria-label="Tournament workflow">
           {WORKFLOW_TABS.map((tab) => {
             const Icon = tab.icon;
             const isDisabled = tab.value === 'BRACKET' ? !canAccessBracketTab : false;
@@ -3696,7 +3706,7 @@ export default function Tournament() {
               </button>
             );
           })}
-        </div>
+        </div>}
 
           {workflowTab === 'ROSTER' && (
             <div className="roster-builder">
@@ -4012,6 +4022,8 @@ export default function Tournament() {
 
           {(workflowTab === 'BROADCAST' || isReplayAiring) && (
             <div className="broadcast-tab" hidden={workflowTab !== 'BROADCAST'}>
+              {isStandalone && currentTournament.id === id && <StandaloneMatchScoring key={id} id={id}
+                canEdit={!currentTdtvPublication || currentTdtvPublication.status === 'SCHEDULED'} />}
               {currentTournament.eventType === 'STANDALONE_MATCH' && currentTournament.matches.length === 1 && (
                 <p>Table 1: {currentTournament.matches[0].entrants.map(getPlayerName).join(' vs. ')}</p>
               )}
@@ -4189,6 +4201,7 @@ export default function Tournament() {
                       ) : null}
 
                       <div className="camera-control-deck">
+                        <BroadcastMicrophoneControls />
                         <div className="camera-mode-grid" role="group" aria-label="Camera source type">
                           <button
                             type="button"
@@ -4265,7 +4278,7 @@ export default function Tournament() {
                                           <span>Battery: {session.deviceStatus?.batteryPercent != null ? `${session.deviceStatus.batteryPercent}%` : 'Unavailable'}</span>
                                           <span>Wi-Fi signal: {session.deviceStatus?.wifiSignalLevel != null ? `${session.deviceStatus.wifiSignalLevel}/4` : 'Unavailable'}</span>
                                         </div>
-                                        <label className="control-group camera-inline-table-map">
+                                        {!isStandalone && <label className="control-group camera-inline-table-map">
                                           <span>Table coverage</span>
                                           <select
                                             value={broadcastConfig.cameraTableMap?.[session.cameraId] ?? 1}
@@ -4277,7 +4290,7 @@ export default function Tournament() {
                                               </option>
                                             ))}
                                           </select>
-                                        </label>
+                                        </label>}
                                         <strong>{session.pairCode}</strong>
                                         <div className="camera-pairing-row">
                                           <button
@@ -4377,7 +4390,7 @@ export default function Tournament() {
                           </>
                         )}
 
-                        {cameraInputMode !== 'QR' ? (
+                        {cameraInputMode !== 'QR' && !isStandalone ? (
                           <label className="control-group">
                             <span>Table coverage</span>
                             <select
@@ -4766,7 +4779,7 @@ export default function Tournament() {
                             type="button"
                             className="secondary-action danger-action"
                             onClick={() => void handleEndOrCancelBroadcast()}
-                            disabled={isTournamentReadOnly || isBroadcastSaving}
+                            disabled={(!isStandalone && isTournamentReadOnly) || isBroadcastSaving}
                           >
                             {currentTdtvPublication.status === 'SCHEDULED' || currentTdtvPublication.status === 'STANDBY'
                               ? 'Cancel listing'

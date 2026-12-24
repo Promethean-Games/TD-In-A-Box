@@ -1,0 +1,43 @@
+.broadcast-microphone-setup {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.broadcast-microphone-setup p {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 0.85rem;
+}
+
+.broadcast-microphone-setup select,
+.microphone-mute {
+  min-height: 44px;
+}
+
+.microphone-mute {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.microphone-mute.is-muted {
+  color: #ff9a9a;
+  border-color: #ff7777;
+}
+
+.microphone-level {
+  display: grid;
+  gap: 4px;
+  color: #e2e8f0;
+  font-size: 0.85rem;
+}
+
+.microphone-level meter {
+  width: 100%;
+  height: 16px;
+}

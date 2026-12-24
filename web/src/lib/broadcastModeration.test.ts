@@ -67,6 +67,7 @@ describe('broadcast moderation authorization', () => {
       localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
       close = vi.fn();
       addTrack = vi.fn();
+      addTransceiver = vi.fn();
       createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
       setLocalDescription = vi.fn().mockResolvedValue(undefined);
       constructor() { peers.push(this); }
@@ -138,6 +139,7 @@ describe('broadcast moderation authorization', () => {
       localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
       close = vi.fn();
       addTrack = vi.fn();
+      addTransceiver = vi.fn();
       createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
       setLocalDescription = vi.fn().mockResolvedValue(undefined);
     });
@@ -171,6 +173,7 @@ describe('broadcast moderation authorization', () => {
       localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
       close = vi.fn();
       addTrack = vi.fn();
+      addTransceiver = vi.fn();
       createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
       setLocalDescription = vi.fn().mockResolvedValue(undefined);
       getTransceivers = () => [{ sender: { track: { kind: 'video' }, replaceTrack }, receiver: { track: { kind: 'video' } } }];
@@ -225,6 +228,7 @@ describe('broadcast moderation authorization', () => {
       localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
       close = close;
       addTrack = vi.fn();
+      addTransceiver = vi.fn();
       createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
       setLocalDescription = vi.fn().mockResolvedValue(undefined);
       getTransceivers = () => [{ sender: { track: { kind: 'video' }, replaceTrack }, receiver: { track: { kind: 'video' } } }];
@@ -243,6 +247,95 @@ describe('broadcast moderation authorization', () => {
     expect(replaceTrack).toHaveBeenCalledWith(recoveredTrack);
     expect(close).not.toHaveBeenCalled();
     expect(channel.send.mock.calls.some(([message]) => message.payload.type === 'host-stop')).toBe(false);
+    await relay.stop();
+  });
+
+  it('reserves an audio sender for video-only viewers and replaces audio without a video transition', async () => {
+    let receiver: ((message: { payload: unknown }) => void) | undefined;
+    const channel = {
+      subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
+      on: (_type: string, _filter: unknown, callback: typeof receiver) => { receiver = callback; return channel; },
+      send: vi.fn().mockResolvedValue('ok'),
+      unsubscribe: vi.fn().mockResolvedValue('ok')
+    };
+    mocks.channel.mockReturnValue(channel);
+    const replaceAudio = vi.fn().mockResolvedValue(undefined);
+    const replaceVideo = vi.fn().mockResolvedValue(undefined);
+    const addTransceiver = vi.fn();
+    vi.stubGlobal('RTCPeerConnection', class {
+      connectionState = 'new';
+      localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
+      close = vi.fn();
+      addTrack = vi.fn();
+      addTransceiver = addTransceiver;
+      createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
+      setLocalDescription = vi.fn().mockResolvedValue(undefined);
+      getTransceivers = () => [
+        { sender: { track: null, replaceTrack: replaceAudio }, receiver: { track: { kind: 'audio' } } },
+        { sender: { track: { kind: 'video' }, replaceTrack: replaceVideo }, receiver: { track: { kind: 'video' } } }
+      ];
+    });
+    const video = { kind: 'video' };
+    const audio = { kind: 'audio' };
+    const stream = (track?: object) => ({
+      getVideoTracks: () => [video], getAudioTracks: () => track ? [track] : []
+    } as unknown as MediaStream);
+    const initial = stream();
+    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', initial);
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'viewer-1' } });
+    await vi.waitFor(() => expect(addTransceiver).toHaveBeenCalledWith('audio', { direction: 'sendonly', streams: [initial] }));
+    await relay.updateStream(stream(audio));
+    expect(replaceAudio).toHaveBeenCalledWith(audio);
+    expect(replaceVideo).not.toHaveBeenCalled();
+    expect(channel.send.mock.calls.some(([message]) => message.payload.type === 'host-camera-transition')).toBe(false);
+    await relay.updateStream(stream());
+    expect(replaceAudio).toHaveBeenLastCalledWith(null);
+    await relay.stop();
+  });
+
+  it('finishes a pending camera transition before a subsequent audio change', async () => {
+    let receiver: ((message: { payload: unknown }) => void) | undefined;
+    const channel = {
+      subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
+      on: (_type: string, _filter: unknown, callback: typeof receiver) => { receiver = callback; return channel; },
+      send: vi.fn().mockResolvedValue('ok'),
+      unsubscribe: vi.fn().mockResolvedValue('ok')
+    };
+    mocks.channel.mockReturnValue(channel);
+    const replaceVideo = vi.fn().mockResolvedValue(undefined);
+    const replaceAudio = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('RTCPeerConnection', class {
+      connectionState = 'new';
+      localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
+      close = vi.fn();
+      addTrack = vi.fn();
+      addTransceiver = vi.fn();
+      createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
+      setLocalDescription = vi.fn().mockResolvedValue(undefined);
+      getTransceivers = () => [
+        { sender: { track: { kind: 'video' }, replaceTrack: replaceVideo }, receiver: { track: { kind: 'video' } } },
+        { sender: { track: null, replaceTrack: replaceAudio }, receiver: { track: { kind: 'audio' } } }
+      ];
+    });
+    vi.useFakeTimers();
+    const oldVideo = { kind: 'video' };
+    const newVideo = { kind: 'video' };
+    const microphone = { kind: 'audio' };
+    const replacementMicrophone = { kind: 'audio' };
+    const stream = (video: object, audio?: object) => ({
+      getVideoTracks: () => [video], getAudioTracks: () => audio ? [audio] : []
+    } as unknown as MediaStream);
+    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', stream(oldVideo));
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'viewer-1' } });
+    await vi.advanceTimersByTimeAsync(0);
+    const switchCamera = relay.updateStream(stream(newVideo));
+    const switchAudio = relay.updateStream(stream(newVideo, microphone));
+    const switchAudioAgain = relay.updateStream(stream(newVideo, replacementMicrophone));
+    await vi.advanceTimersByTimeAsync(220);
+    await Promise.all([switchCamera, switchAudio, switchAudioAgain]);
+    expect(replaceVideo).toHaveBeenCalledTimes(1);
+    expect(replaceVideo).toHaveBeenCalledWith(newVideo);
+    expect(replaceAudio).toHaveBeenLastCalledWith(replacementMicrophone);
     await relay.stop();
   });
 });

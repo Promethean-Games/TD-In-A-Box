@@ -221,6 +221,8 @@ export async function createHostChannelRelay(
     const audioTrack = stream.getAudioTracks()[0];
     if (audioTrack) {
       peer.addTrack(audioTrack, stream);
+    } else {
+      peer.addTransceiver('audio', { direction: 'sendonly', streams: [stream] });
     }
   };
 
@@ -370,8 +372,8 @@ export async function createHostChannelRelay(
     relaySessionId,
     updateStream: async (stream: MediaStream) => {
       await reauthorize();
+      while (pendingStreamSwitch) await pendingStreamSwitch.promise;
       if (currentStream === stream) {
-        if (pendingStreamSwitch?.stream === stream) await pendingStreamSwitch.promise;
         return;
       }
       const previousStream = currentStream;
@@ -379,18 +381,22 @@ export async function createHostChannelRelay(
       currentStream = stream;
       const nextPresentationMode = currentPresentation.mode;
       const isReplayTransition = streamPresentationMode !== nextPresentationMode;
+      const audioOnly = !isReplayTransition &&
+        previousStream.getVideoTracks()[0] === stream.getVideoTracks()[0];
       streamPresentationMode = nextPresentationMode;
       const switching = (async () => {
-        try {
-          await sendRelayMessage(relayChannel, {
-            type: isReplayTransition ? 'host-replay-transition' : 'host-camera-transition',
-            ts: Date.now()
-          });
-        } catch (error) {
-          onError?.(relayErrorMessage(error, 'Failed to notify viewers about the camera transition.'));
-        }
+        if (!audioOnly) {
+          try {
+            await sendRelayMessage(relayChannel, {
+              type: isReplayTransition ? 'host-replay-transition' : 'host-camera-transition',
+              ts: Date.now()
+            });
+          } catch (error) {
+            onError?.(relayErrorMessage(error, 'Failed to notify viewers about the camera transition.'));
+          }
 
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 220));
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 220));
+        }
         if (isClosed || currentStream !== stream) return;
         const nextVideoTrack = stream.getVideoTracks()[0] ?? null;
         const nextAudioTrack = stream.getAudioTracks()[0] ?? null;
@@ -398,6 +404,7 @@ export async function createHostChannelRelay(
         peersByViewerId.forEach((peer) => {
           peer.getTransceivers().forEach((transceiver) => {
             const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track.kind;
+            if (audioOnly && kind !== 'audio') return;
             const track = kind === 'video' ? nextVideoTrack : kind === 'audio' ? nextAudioTrack : undefined;
             if (track === undefined) return;
             replacements.push(transceiver.sender.replaceTrack(track).catch((error) => {
