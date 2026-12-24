@@ -70,6 +70,35 @@
   gap: 12px;
 }
 
+.scheduled-event-details {
+  min-height: 320px;
+  padding: clamp(20px, 5vw, 48px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: #101923;
+  overflow-wrap: anywhere;
+}
+
+.scheduled-event-details h1 {
+  margin: 18px 0;
+  font-size: clamp(1.5rem, 3vw, 2.4rem);
+}
+
+.scheduled-event-details p {
+  color: #d3dee6;
+  line-height: 1.5;
+}
+
+.scheduled-event-details button {
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 8px;
+  background: #e83d50;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .viewer-player {
   min-height: 420px;
   border-radius: 14px;
@@ -915,6 +944,28 @@
   background: #ff3346;
   font-size: 0.72rem;
   font-weight: 900;
+}
+
+.schedule-item--event {
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.schedule-item--event .schedule-item-copy strong,
+.schedule-item--event .schedule-item-copy > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.schedule-event-badge {
+  max-width: 82px;
+  padding: 6px;
+  border: 1px solid rgba(204, 225, 214, 0.35);
+  border-radius: 7px;
+  color: #d3eee0;
+  font-size: 0.64rem;
+  font-weight: 800;
+  text-align: center;
 }
 
 .schedule-empty {

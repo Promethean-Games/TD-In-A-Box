@@ -150,7 +150,7 @@ export async function refreshTdtvBroadcastDirectory(): Promise<void> {
   };
   let response;
   try {
-    response = await supabase.rpc('get_tdtv_broadcast_directory');
+    response = await supabase.rpc('get_tdtv_directory_with_event_ids');
   } catch (error) {
     clearCameraAvailability();
     throw error;

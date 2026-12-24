@@ -7,6 +7,7 @@ import { trackConversion } from '@/lib/conversionAnalytics';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { getOpenStandaloneMatches, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
 import { standaloneMatchTitle } from '@/lib/standaloneMatch';
+import ShareEvent from '@/components/ShareEvent';
 import './Dashboard.css';
 
 export default function Dashboard() {
@@ -162,7 +163,7 @@ export default function Dashboard() {
               ) : (
                 <div className="tournament-list">
                   {featuredTournaments.map((tournament) => (
-                    <Link key={tournament.id} className="tournament-item" to={tournament.href}>
+                    <div key={tournament.id}><Link className="tournament-item" to={tournament.href}>
                       <div className="thumb" aria-hidden="true" />
                       <div className="item-copy">
                         <div className="meta">
@@ -175,10 +176,10 @@ export default function Dashboard() {
                         </div>
                       </div>
                       <div className="badge-arrow" aria-hidden="true">›</div>
-                    </Link>
+                    </Link><ShareEvent eventId={tournament.id} /></div>
                   ))}
                   {matches.map((match) => (
-                    <Link key={match.tournamentId} className="tournament-item" to={`/tournament/${match.tournamentId}?standalone=1&prepare=1`}>
+                    <div key={match.tournamentId}><Link className="tournament-item" to={`/tournament/${match.tournamentId}?standalone=1&prepare=1`}>
                       <div className="thumb" aria-hidden="true" />
                       <div className="item-copy">
                         <div className="meta"><span className="status-pill">Match</span><span>{match.status === 'COMPLETED' ? 'Final · Broadcast active' : match.status === 'IN_PROGRESS' ? 'In progress' : 'Scheduled'}</span></div>
@@ -186,7 +187,7 @@ export default function Dashboard() {
                         <div className="item-stats"><span>{match.details.gameType} · {new Date(match.details.scheduledStart).toLocaleString()}</span></div>
                       </div>
                       <div className="badge-arrow" aria-hidden="true">›</div>
-                    </Link>
+                    </Link><ShareEvent eventId={match.tournamentId} /></div>
                   ))}
                 </div>
               )}

@@ -2,6 +2,34 @@
 
 ## Architecture and current state
 
+### Permanent public event links: deployment dependency
+
+The local implementation adds `/event/<event-id>` and the Pages Function
+`web/functions/event/[eventId].js`. It requires an edge-capable host for
+initial Open Graph HTML and clean-path refreshes. The currently documented
+GitHub Pages deployment is static and cannot execute this function; deploying
+the normal GitHub Pages build alone will not enable permanent event URLs.
+Moving the apex site to Cloudflare Pages, or routing event paths through an
+equivalent edge service, requires a separately approved hosting/DNS decision.
+
+For a Cloudflare Pages deployment, use `web` as the project root, run
+`npm run build:tdtv`, and publish `dist-tdtv`. Pages discovers the function
+under the root's `functions` directory; its `ASSETS` binding serves the SPA.
+Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` as function environment
+variables, in addition to the existing `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY` build variables. Use only a public anon/publishable
+key, never a service-role key. Ensure `/event/*` reaches the function and
+non-event routes retain the TDTV SPA fallback.
+
+Apply the local `20261224010000_tdtv_event_schedule.sql` and
+`20261224020000_public_event_links.sql` migrations in order to an approved
+Supabase environment before deploying clients or the function. Test anonymous
+scheduled, live, ended, private, cancelled, and moderated event responses,
+direct URL refresh, social crawler metadata, and real video on that host.
+No migration, hosting configuration, or DNS change is performed by this code.
+The anonymous projection does not currently expose STANDARD tournament
+standings: no existing explicitly public results projection was found.
+
 The live Pages configuration was re-checked on 2026-12-17 after
 `watchtdtv.com` reported a blank page. GitHub's Pages API reports
 `watchtdtv.com` as the custom domain on this repository, with the legacy

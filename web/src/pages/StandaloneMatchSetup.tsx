@@ -3,11 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { v4 as uuid } from 'uuid';
 import { validateStandaloneMatch, type MatchPlayer, type StandaloneMatchDetails } from '@/lib/standaloneMatch';
 import { getStandaloneMatch, mutateStandaloneMatch, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
-import { getCurrentUser } from '@/lib/auth';
+import { canAccessEntitlement, getCurrentUser } from '@/lib/auth';
+import { getMyEventSchedule, setEventSchedule } from '@/lib/tdtvEventSchedule';
 import { db, type Tournament } from '@/lib/tournament';
 import { saveStandaloneTournamentSnapshot } from '@/lib/tournamentSync';
 import { prepareStandaloneTournament } from '@/lib/standaloneTournament';
 import { toLocalDateTimeInput } from '@/lib/tournamentDate';
+import ShareEvent from '@/components/ShareEvent';
 import './StandaloneMatch.css';
 
 const formats: { value: StandaloneMatchDetails['breakFormat']; label: string }[] = [
@@ -26,7 +28,7 @@ function initialDetails(): StandaloneMatchDetails {
   };
 }
 
-type Pending = { tournamentId: string; requestId: string; details: StandaloneMatchDetails; version: number | null; prepare: boolean; snapshot: Tournament | null };
+type Pending = { tournamentId: string; requestId: string; details: StandaloneMatchDetails; version: number | null; prepare: boolean; snapshot: Tournament | null; publish: boolean; updateListing: boolean };
 
 export default function StandaloneMatchSetup() {
   const { id } = useParams<{ id: string }>();
@@ -38,19 +40,25 @@ export default function StandaloneMatchSetup() {
   const [error, setError] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const lock = useRef(false);
+  const savedRequest = useRef('');
+  const [publicListing, setPublicListing] = useState(false);
+  const [hadListing, setHadListing] = useState(false);
+  const canPublish = canAccessEntitlement(getCurrentUser(), 'broadcast.tdtv');
 
   useEffect(() => {
     if (!id) return;
     let active = true;
-    void getStandaloneMatch(id).then((match) => {
+    void Promise.all([getStandaloneMatch(id), canPublish ? getMyEventSchedule(id) : Promise.resolve(null)]).then(([match, listing]) => {
       if (!active) return;
       setStored(match);
       setDetails({ ...match.details, scheduledStart: toLocalDateTimeInput(match.details.scheduledStart) });
+      setPublicListing(listing?.public ?? false);
+      setHadListing(listing?.public ?? false);
     }).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : 'Unable to load the match.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [id]);
+  }, [id, canPublish]);
 
   const changePlayer = (player: MatchPlayer, patch: Partial<StandaloneMatchDetails['players'][number]>) => {
     setDetails((current) => {
@@ -67,7 +75,7 @@ export default function StandaloneMatchSetup() {
     setPending(request);
     setError('');
     try {
-      if (request.version === null) {
+      if (savedRequest.current !== request.requestId && request.version === null) {
         if (!request.snapshot) throw new Error('The prepared tournament is missing.');
         const ownerId = getCurrentUser().id;
         const result = await saveStandaloneTournamentSnapshot(request.snapshot, 0, request.details);
@@ -83,9 +91,11 @@ export default function StandaloneMatchSetup() {
         db.setSyncRecord(ownerId, {
           ...saved, sync: { ownerId, revision: result.revision, generation: 0, dirty: false, deleted: false }
         }, saved.id);
-      } else {
+      } else if (savedRequest.current !== request.requestId && request.version !== null) {
         await mutateStandaloneMatch(request.tournamentId, request.requestId, request.version, { action: 'EDIT', details: request.details });
       }
+      savedRequest.current = request.requestId;
+      if (request.updateListing) await setEventSchedule(request.tournamentId, request.details.scheduledStart, request.publish);
       setPending(null);
       navigate(request.prepare ? `/tournament/${request.tournamentId}?standalone=1&prepare=1` : '/', { replace: true });
     } catch (reason) {
@@ -113,7 +123,8 @@ export default function StandaloneMatchSetup() {
       const tournamentId = id ?? uuid();
       void submit({ tournamentId, requestId: uuid(), details: preparedDetails, version: stored?.version ?? null,
         snapshot: id ? null : prepareStandaloneTournament(tournamentId, preparedDetails),
-        prepare: submitter instanceof HTMLButtonElement && submitter.value === 'prepare' });
+        prepare: submitter instanceof HTMLButtonElement && submitter.value === 'prepare',
+        publish: publicListing, updateListing: publicListing || hadListing });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to prepare the match.');
     }
@@ -125,6 +136,7 @@ export default function StandaloneMatchSetup() {
   return (
     <main className="match-page">
       <h1>{id ? 'Edit Match' : 'Broadcast a Match'}</h1>
+      {id && <ShareEvent eventId={id} />}
       <p>Enter two players manually. No player accounts or registration are required.</p>
       {error && <p className="match-error" role="alert">{error}</p>}
       {pending && !busy && <button type="button" onClick={() => void submit(pending)}>Retry Save</button>}
@@ -146,6 +158,12 @@ export default function StandaloneMatchSetup() {
                 }
               }} /><small>Payout is private and will not appear on the public broadcast.</small></label>
             </div>
+            {canPublish && <label className="match-public-choice"><input type="checkbox" checked={publicListing}
+              onChange={(event) => {
+                if (!event.target.checked && hadListing && !window.confirm('Remove this match from the public TDTV Guide?')) return;
+                setPublicListing(event.target.checked);
+              }} /> Publish this schedule on the TDTV Guide</label>}
+            {canPublish && <p>Public scheduling does not reserve a broadcast channel. Payout remains private.</p>}
           </section>
           <section className="match-section">
             <h2>Players</h2>

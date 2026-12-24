@@ -24,6 +24,7 @@ import {
 import QRCode from 'qrcode';
 import { Link, useParams, useSearchParams, UNSAFE_DataRouterContext } from 'react-router-dom';
 import BroadcastNavigationGuard from '@/components/BroadcastNavigationGuard';
+import ShareEvent from '@/components/ShareEvent';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
@@ -40,7 +41,6 @@ import {
 import {
   getOwnedTdtvBroadcastByTournamentId,
   getTdtvBroadcastByChannelId,
-  publishTdtvBroadcast,
   refreshTdtvBroadcastDirectory,
   subscribeToTdtvBroadcastDirectory
 } from '@/lib/broadcastDirectory';
@@ -72,6 +72,8 @@ import {
 import { useTournamentStore } from '@/store/tournamentStore';
 import { loadStandaloneTournament } from '@/lib/loadStandaloneTournament';
 import { getStandaloneMatch, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
+import { getMyEventSchedule, setEventSchedule } from '@/lib/tdtvEventSchedule';
+import { toLocalDateTimeInput } from '@/lib/tournamentDate';
 import { projectPublicStandaloneMatch } from '@/lib/standaloneMatch';
 import StandaloneMatchScoring from '@/components/StandaloneMatchScoring';
 import {
@@ -338,6 +340,7 @@ export default function Tournament() {
     return now.toISOString().slice(0, 16);
   });
   const [isBroadcastSaving, setIsBroadcastSaving] = useState(false);
+  const [hasPublicSchedule, setHasPublicSchedule] = useState(false);
   const [, setDirectoryVersion] = useState(0);
   const [hostRelaySessionId, setHostRelaySessionId] = useState(() => broadcastHostSession.relay?.relaySessionId ?? '');
   const [tosConfirmChecked, setTosConfirmChecked] = useState(false);
@@ -620,6 +623,19 @@ export default function Tournament() {
   );
   const isPayingMember = canAccessEntitlement(currentUser, 'broadcast.local');
   const canUseTdChannelHub = canAccessEntitlement(currentUser, 'broadcast.tdtv');
+  useEffect(() => {
+    if (!isSupabaseConfigured || !canUseTdChannelHub || !currentTournament.id) return;
+    let active = true;
+    void getMyEventSchedule(currentTournament.id).then((listing) => {
+      if (!active) return;
+      setHasPublicSchedule(listing?.public ?? false);
+      if (listing) setBroadcastScheduleInput(toLocalDateTimeInput(listing.scheduledStart));
+      else if (currentTournament.date) setBroadcastScheduleInput(toLocalDateTimeInput(currentTournament.date));
+    }).catch((error: unknown) => {
+      if (active) setCameraError(error instanceof Error ? error.message : 'Unable to load the public schedule.');
+    });
+    return () => { active = false; };
+  }, [canUseTdChannelHub, currentTournament.id, currentTournament.date]);
   const canUseQrCamera = isPayingMember;
   const canUseUsbCamera = isPayingMember;
   const canUseNetworkCamera = canAccessEntitlement(currentUser, 'broadcast.tdtv');
@@ -3351,13 +3367,8 @@ export default function Tournament() {
   };
 
   const handleScheduleBroadcast = async () => {
-    if (!canUseTdChannelHub || !currentTournament.id || !selectedBroadcastChannel) {
-      setCameraError('An eligible TDTV subscription and broadcast channel are required to publish.');
-      return;
-    }
-    const publication = buildBroadcastPublication('UP_NEXT');
-    if (!publication) {
-      setCameraError('Select a valid TDTV broadcast channel before scheduling.');
+    if (!canUseTdChannelHub || !currentTournament.id) {
+      setCameraError('An eligible TDTV subscription is required to publish a schedule.');
       return;
     }
     setIsBroadcastSaving(true);
@@ -3367,28 +3378,29 @@ export default function Tournament() {
       }
       const schedule = new Date(broadcastScheduleInput);
       if (Number.isNaN(schedule.getTime())) throw new Error('Enter a valid broadcast start time.');
-      await publishTdtvBroadcast({
-        tournamentId: publication.tournamentId,
-        channelId: publication.channelId,
-        channelNumber: publication.channelNumber,
-        tournamentName: publication.tournamentName,
-        venueName: publication.venue,
-        format: publication.format,
-        scheduledStart: schedule.toISOString(),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-        status: 'SCHEDULED',
-        expectedUpdatedAt: currentTdtvPublication?.updatedAt,
-        publicInfo: {
-          now: publication.now,
-          next: publication.next,
-          round: publication.round,
-          location: publication.location
-        }
-      });
+      await setEventSchedule(currentTournament.id, schedule.toISOString(), true);
+      setHasPublicSchedule(true);
       setCameraError(null);
-      setCameraStatusNote('Tournament scheduled. It will appear on TDTV when live with a connected camera.');
+      setCameraStatusNote('Event scheduled on the TDTV Guide. No channel has been reserved.');
     } catch (error) {
       setCameraError(error instanceof Error ? error.message : 'Unable to schedule the TDTV broadcast.');
+    } finally {
+      setIsBroadcastSaving(false);
+    }
+  };
+
+  const handleCancelSchedule = async () => {
+    if (!window.confirm('Remove this event from the public TDTV Guide?')) return;
+    setIsBroadcastSaving(true);
+    try {
+      const schedule = new Date(broadcastScheduleInput);
+      if (Number.isNaN(schedule.getTime())) throw new Error('Enter a valid broadcast start time.');
+      await setEventSchedule(currentTournament.id, schedule.toISOString(), false);
+      setHasPublicSchedule(false);
+      setCameraError(null);
+      setCameraStatusNote('The public schedule was cancelled.');
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'Unable to cancel the public schedule.');
     } finally {
       setIsBroadcastSaving(false);
     }
@@ -3752,6 +3764,7 @@ export default function Tournament() {
               <div>
                 <span className="tournament-kicker">{activeWorkflowTab.label}</span>
                 <h1 className="tournament-title">{currentTournament.name}</h1>
+                <ShareEvent eventId={currentTournament.id} />
                 {!isStandalone && <p className="tournament-subtitle">{tournamentMetaLine}</p>}
               </div>
               {!isStandalone && <div className="tournament-prize-panel">
@@ -4906,11 +4919,11 @@ export default function Tournament() {
                         <span>
                           {currentTdtvPublication
                             ? `${currentTdtvPublication.status} · ${currentTdtvPublication.channelNumber}`
-                            : 'Not published'}
+                            : hasPublicSchedule ? 'Scheduled' : 'Not published'}
                         </span>
                       </div>
                       <p className="broadcast-copy">
-                        Publishing prepares the tournament for TDTV. It appears in the public guide when live with a connected camera. Private tournament and player details are not published.
+                        Schedule this event on the TDTV Guide without reserving a channel. Broadcasting still requires an eligible channel.
                       </p>
                       <label className="control-group">
                         <span>Scheduled start</span>
@@ -4918,8 +4931,9 @@ export default function Tournament() {
                           type="datetime-local"
                           value={broadcastScheduleInput}
                           onChange={(event) => setBroadcastScheduleInput(event.target.value)}
-                          disabled={!canUseTdChannelHub || isTournamentReadOnly || isBroadcastSaving}
+                          disabled={!canUseTdChannelHub || isTournamentReadOnly || isBroadcastSaving || isStandalone}
                         />
+                        {isStandalone && <small>Edit the match to change its scheduled start.</small>}
                       </label>
                       {!canUseTdChannelHub && (
                         <div>
@@ -4929,14 +4943,17 @@ export default function Tournament() {
                         </div>
                       )}
                       <div className="camera-route-row">
+                        <ShareEvent eventId={currentTournament.id} />
                         <button
                           type="button"
                           className="secondary-action"
                           onClick={() => void handleScheduleBroadcast()}
                           disabled={!canUseTdChannelHub || isTournamentReadOnly || isBroadcastSaving}
                         >
-                          {isBroadcastSaving ? 'Saving…' : currentTdtvPublication ? 'Update schedule' : 'Schedule on TDTV'}
+                          {isBroadcastSaving ? 'Saving…' : hasPublicSchedule ? 'Update schedule' : 'Schedule on TDTV'}
                         </button>
+                        {hasPublicSchedule && <button type="button" className="secondary-action danger-action"
+                          disabled={isBroadcastSaving} onClick={() => void handleCancelSchedule()}>Cancel schedule</button>}
                         {currentTdtvPublication &&
                           currentTdtvPublication.status !== 'ENDED' &&
                           currentTdtvPublication.status !== 'CANCELLED' && (

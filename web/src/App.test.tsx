@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AppLayout } from './App';
+import { AppLayout, selectsBrowserRouter } from './App';
 
 const state = vi.hoisted(() => ({
-  portal: 'directors' as 'directors' | 'app' | 'players',
+  portal: 'directors' as 'directors' | 'app' | 'players' | 'tdtv',
   requiresPasswordReset: false
 }));
 
@@ -42,6 +42,7 @@ vi.mock('@/pages/Toc', () => ({ default: () => <div>ToC seasons</div> }));
 vi.mock('@/pages/Workspace', () => ({ default: () => null }));
 vi.mock('@/pages/BroadcastView', () => ({ default: () => null }));
 vi.mock('@/pages/TdtvViewer', () => ({ default: () => null }));
+vi.mock('@/pages/PublicEventPage', () => ({ default: () => <div>Public event page</div> }));
 vi.mock('@/pages/PlayerAccountPage', () => ({ default: () => <div>Player dashboard</div> }));
 vi.mock('@/pages/Login', () => ({ default: () => null }));
 vi.mock('@/pages/PrivacyPolicy', () => ({ default: () => null }));
@@ -123,5 +124,15 @@ describe('camera link routing', () => {
     state.requiresPasswordReset = false;
     expect(renderPath('/')).toContain('Player dashboard');
     expect(renderPath('/account')).toContain('Player dashboard');
+  });
+
+  it('routes clean event links on initial navigation and refresh without breaking hash routes', () => {
+    vi.stubGlobal('window', { location: { hostname: 'watchtdtv.com' } });
+    state.portal = 'tdtv';
+    state.requiresPasswordReset = false;
+    expect(selectsBrowserRouter('tdtv', '/event/event-1')).toBe(true);
+    expect(renderPath('/event/event-1')).toContain('Public event page');
+    expect(selectsBrowserRouter('tdtv', '/')).toBe(false);
+    expect(selectsBrowserRouter('tdtv', '/tdtv/channel/channel-1')).toBe(true);
   });
 });

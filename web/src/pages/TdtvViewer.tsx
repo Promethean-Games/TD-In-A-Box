@@ -37,6 +37,8 @@ import { useReportViewerPresence } from '@/lib/viewerPresence';
 import { isCompletedTdtvChannel, loadLobbyConfiguration } from '@/lib/tdtvLobby';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getTdtvBroadcastByChannelId } from '@/lib/broadcastDirectory';
+import { formatScheduledTime, getScheduledEvents, scheduleStatus, type ScheduledEvent } from '@/lib/tdtvEventSchedule';
+import ShareEvent from '@/components/ShareEvent';
 import type { TdtvLoopSlide } from '@/lib/broadcast';
 import type { BroadcastChannel } from '@/lib/broadcast';
 import './TdtvViewer.css';
@@ -93,8 +95,51 @@ function ViewerScheduleItem({ channel, status, dateLabel, broadcastId, active, o
   </button>;
 }
 
-export default function TdtvViewer() {
-  const { channelId } = useParams<{ channelId?: string }>();
+export function ScheduledEventDetails({ event, now, watchable, onWatch }: {
+  event: ScheduledEvent; now: number; watchable: boolean; onWatch: () => void;
+}) {
+  const status = scheduleStatus(event, now);
+  return <section className="scheduled-event-details">
+    <span className="schedule-live-badge">{status}</span>
+    <p>{event.eventType === 'STANDALONE_MATCH' ? 'MATCH' : 'TOURNAMENT'}{event.gameType ? ` · ${event.gameType}` : ''}</p>
+    <h1>{event.title}</h1>
+    {event.players && <p>{event.players[0].name} vs. {event.players[1].name}<br />
+      Race to {event.players[0].raceTo} / Race to {event.players[1].raceTo}</p>}
+    <p>{formatScheduledTime(event.scheduledStart)}</p>
+    <p>{[event.venue, event.location].filter(Boolean).join(' · ')}</p>
+    <ShareEvent eventId={event.tournamentId} />
+    {watchable ? <button type="button" onClick={onWatch}>Watch Live</button> :
+      <p>{status === 'LIVE' ? 'The broadcast is connecting.' : 'This event has not started broadcasting.'}</p>}
+  </section>;
+}
+
+export function ScheduledEventCard({ event, now, active, channelNumber, onSelect }: {
+  event: ScheduledEvent; now: number; active: boolean; channelNumber?: string; onSelect: () => void;
+}) {
+  const { record } = usePublicStandaloneMatch(event.broadcastId ?? undefined);
+  const status = scheduleStatus(event, now);
+  return <button type="button" className={`schedule-item schedule-item--event ${active ? 'active' : ''}`}
+    aria-pressed={active} onClick={onSelect}>
+    <span className={`schedule-item-icon ${status === 'LIVE' ? 'is-live' : ''}`}>
+      {status === 'LIVE' ? <Radio size={22} /> : <CalendarDays size={22} />}
+    </span>
+    <span className="schedule-item-copy">
+      <strong>{event.title}</strong>
+      <span>{event.eventType === 'STANDALONE_MATCH' ? 'MATCH' : 'TOURNAMENT'}{event.gameType ? ` · ${event.gameType}` : ''}</span>
+      {event.players && <span>{event.players[0].name} vs. {event.players[1].name} · Race to {event.players[0].raceTo} / {event.players[1].raceTo}</span>}
+      {record && status === 'LIVE' && <span>{record.data.status === 'COMPLETED' ? 'FINAL · ' : ''}
+        {record.data.players[0].score} – {record.data.players[1].score}</span>}
+      <span>{formatScheduledTime(event.scheduledStart)}</span>
+      <span>{[event.venue, event.location].filter(Boolean).join(' · ')}</span>
+      {channelNumber && <span>Channel {channelNumber} · Watch Live</span>}
+    </span>
+    <span className={status === 'LIVE' ? 'schedule-live-badge' : 'schedule-event-badge'}>{status}</span>
+  </button>;
+}
+
+export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string } = {}) {
+  const { channelId: routeChannelId } = useParams<{ channelId?: string }>();
+  const channelId = eventChannelId ?? routeChannelId;
   const navigate = useNavigate();
   const { tournaments } = useTournamentStore();
   const [, setPublicationVersion] = useState(0);
@@ -135,6 +180,10 @@ export default function TdtvViewer() {
   const [relayNotice, setRelayNotice] = useState<string | null>(null);
   const [relayOverlay, setRelayOverlay] = useState<{ channelId: string; sessionId: string | undefined; frame: BroadcastOverlayFrame | null } | null>(null);
   const [relayIntro, setRelayIntro] = useState<{ channelId: string; sessionId: string | undefined; intro: Introduction | null } | null>(null);
+  const [scheduledEvents, setScheduledEvents] = useState<ScheduledEvent[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState('');
+  const [scheduleClock, setScheduleClock] = useState(Date.now);
 
   const schedule = useMemo(() => channels
     .filter((channel) => channel.id !== TDTV_LOOP_CHANNEL_ID && isWatchableTdtvChannel(channel))
@@ -147,6 +196,7 @@ export default function TdtvViewer() {
         channel,
         status: publication?.status ?? channel.status,
         broadcastId: publication?.broadcastId,
+        tournamentId: publication?.tournamentId,
         date: publication?.scheduledStart ?? tournament?.date ?? null
       };
     })
@@ -155,6 +205,25 @@ export default function TdtvViewer() {
       const rightDate = right.date ? new Date(right.date).getTime() : Number.MAX_SAFE_INTEGER;
       return leftDate - rightDate;
     }), [channels, tournaments, isPublicTdtvSite]);
+  const guideItems = useMemo(() => {
+    const associatedEvents = new Set(scheduledEvents.map((event) => event.tournamentId));
+    const associatedBroadcasts = new Set(scheduledEvents.map((event) => event.broadcastId).filter(Boolean));
+    return [
+      ...scheduledEvents.map((event) => {
+        const live = schedule.find((entry) => entry.tournamentId === event.tournamentId);
+        const resolved = live ? { ...event, status: 'LIVE' as const, channelId: live.channel.id,
+          broadcastId: live.broadcastId ?? null } : event;
+        return { kind: 'event' as const, date: event.scheduledStart, event: resolved };
+      }),
+      ...schedule.filter((entry) => (!entry.tournamentId || !associatedEvents.has(entry.tournamentId)) &&
+        (!entry.broadcastId || !associatedBroadcasts.has(entry.broadcastId)))
+        .map((entry) => ({ kind: 'channel' as const, date: entry.date, entry }))
+    ].sort((a, b) => (a.date ? Date.parse(a.date) : Number.MAX_SAFE_INTEGER) -
+      (b.date ? Date.parse(b.date) : Number.MAX_SAFE_INTEGER));
+  }, [scheduledEvents, schedule]);
+  const selectedItem = guideItems.find((item) => item.kind === 'event' && item.event.tournamentId === selectedEventId);
+  const selectedEvent = selectedItem?.kind === 'event' ? selectedItem.event : null;
+  const isViewingScheduledEvent = Boolean(selectedEvent);
 
   const activeChannel = useMemo(() => {
     const fallback = channelId
@@ -186,14 +255,14 @@ export default function TdtvViewer() {
   const completionKey = `${activeChannel.id}:${directoryEntry?.broadcastId ?? ''}:${directoryEntry?.status ?? ''}:${directoryEntry?.updatedAt ?? ''}`;
   const isCompletedChannel = !isLobbyChannel && completionResult?.key === completionKey && completionResult.completed;
   useEffect(() => {
-    if (!channelId && activePublication?.status === 'LIVE') {
+    if (!selectedEventId && !channelId && activePublication?.status === 'LIVE') {
       navigate(`/tdtv/channel/${activeChannel.id}`, { replace: true });
     }
-  }, [activeChannel.id, activePublication?.status, channelId, navigate]);
+  }, [activeChannel.id, activePublication?.status, channelId, navigate, selectedEventId]);
   useReportViewerPresence(
     activePublication?.broadcastId,
     activePublication?.relaySessionId,
-    !isLobbyChannel && activePublication?.status === 'LIVE' && isVideoReady && !isVideoPaused
+    !isViewingScheduledEvent && !isLobbyChannel && activePublication?.status === 'LIVE' && isVideoReady && !isVideoPaused
   );
   const playEndSound = useCallback((session: string) => {
     if (!session || endedSoundSessionRef.current === session) return;
@@ -274,6 +343,25 @@ export default function TdtvViewer() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void getScheduledEvents().then((events) => {
+        if (active) { setScheduledEvents(events); setScheduleError(''); setScheduleClock(Date.now()); }
+      }).catch((error: unknown) => {
+        if (active) {
+          setScheduledEvents([]);
+          setScheduleError(error instanceof Error ? error.message : 'Unable to load the TDTV schedule.');
+        }
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+
+  useEffect(() => { setSelectedEventId(null); }, [channelId]);
+
+  useEffect(() => {
     if (isLobbyChannel || directoryEntry?.status !== 'ENDED') {
       setCompletionResult(null);
       setCompletionError('');
@@ -326,7 +414,7 @@ export default function TdtvViewer() {
     };
     resetStinger();
     updatePresentation({ mode: 'LIVE', speed: 1, metadata: null });
-    if (!channelKey || isLobbyChannel || isCompletedChannel || directoryEntry?.status === 'ENDED') {
+    if (!channelKey || isViewingScheduledEvent || isLobbyChannel || isCompletedChannel || directoryEntry?.status === 'ENDED') {
       if (relayRef.current) {
         void relayRef.current.stop();
         relayRef.current = null;
@@ -414,7 +502,7 @@ export default function TdtvViewer() {
         void relay.stop();
       }
     };
-  }, [activeChannel.id, activePublication?.relaySessionId, directoryEntry?.status, isLobbyChannel, isCompletedChannel, resetStinger, startStinger, playBroadcastSound, playEndSound]);
+  }, [activeChannel.id, activePublication?.relaySessionId, directoryEntry?.status, isLobbyChannel, isCompletedChannel, isViewingScheduledEvent, resetStinger, startStinger, playBroadcastSound, playEndSound]);
 
   useEffect(() => {
     if (!isReplay) return;
@@ -438,10 +526,12 @@ export default function TdtvViewer() {
   }, []);
 
   useEffect(() => {
-    const index = schedule.findIndex((entry) => entry.channel.id === activeChannel.id);
-    if (isLobbyChannel) setSelectedIndex(0);
+    const index = guideItems.findIndex((item) => item.kind === 'event'
+      ? item.event.tournamentId === selectedEventId || (!selectedEventId && item.event.channelId === activeChannel.id)
+      : !selectedEventId && item.entry.channel.id === activeChannel.id);
+    if (isLobbyChannel && !selectedEventId) setSelectedIndex(0);
     else if (index >= 0) setSelectedIndex(index + 1);
-  }, [activeChannel.id, isLobbyChannel, schedule]);
+  }, [activeChannel.id, isLobbyChannel, guideItems, selectedEventId]);
 
   useEffect(() => {
     if (!isLobbyChannel || lobbySlides.length === 0) return;
@@ -565,21 +655,38 @@ export default function TdtvViewer() {
 
   const handleRemoteKeys: React.KeyboardEventHandler<HTMLDivElement> = (event) => {
     if (event.key === 'Enter' && event.target !== event.currentTarget) return;
-    const channelIds = [TDTV_LOOP_CHANNEL_ID, ...schedule.map((entry) => entry.channel.id)];
+    const selectIndex = (index: number) => {
+      if (index === 0) {
+        setSelectedEventId(null);
+        navigate(`/tdtv/channel/${TDTV_LOOP_CHANNEL_ID}`);
+        return;
+      }
+      const item = guideItems[index - 1];
+      if (!item) return;
+      if (item.kind === 'event') {
+        const event = item.event;
+        const watchable = event.channelId && schedule.some((entry) => entry.broadcastId === event.broadcastId);
+        if (!watchable) { setSelectedEventId(event.tournamentId); return; }
+        setSelectedEventId(null);
+        navigate(`/tdtv/channel/${event.channelId}`);
+      } else {
+        setSelectedEventId(null);
+        navigate(`/tdtv/channel/${item.entry.channel.id}`);
+      }
+    };
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      const next = Math.min(selectedIndex + 1, channelIds.length - 1);
+      const next = Math.min(selectedIndex + 1, guideItems.length);
       setSelectedIndex(next);
-      navigate(`/tdtv/channel/${channelIds[next]}`);
+      selectIndex(next);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       const next = Math.max(selectedIndex - 1, 0);
       setSelectedIndex(next);
-      navigate(`/tdtv/channel/${channelIds[next]}`);
+      selectIndex(next);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const target = channelIds[selectedIndex];
-      if (target) navigate(`/tdtv/channel/${target}`);
+      selectIndex(selectedIndex);
     }
   };
 
@@ -596,6 +703,14 @@ export default function TdtvViewer() {
 
       <div className="viewer-layout">
         <main className="viewer-main">
+          {selectedEvent ? <ScheduledEventDetails event={selectedEvent} now={scheduleClock}
+            watchable={Boolean(selectedEvent.channelId && schedule.some((entry) => entry.broadcastId === selectedEvent.broadcastId))}
+            onWatch={() => {
+              const target = selectedEvent.channelId;
+              if (!target) return;
+              setSelectedEventId(null);
+              navigate(`/tdtv/channel/${target}`);
+            }} /> : <>
           <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''} ${activeIntro ? 'viewer-player--intro' : ''} ${(isStandalonePresentation || activeIntro) && !isLobbyChannel ? 'viewer-player--standalone' : ''}`} ref={playerRef}
             onPointerMove={controls.show} onPointerDown={controls.start}
             onFocusCapture={controls.focus} onBlurCapture={controls.blur}>
@@ -691,12 +806,12 @@ export default function TdtvViewer() {
             </div>}
           </section>
           <TdtvChat
-            key={activePublication?.broadcastId ?? 'inactive'}
+            key={`chat-${activePublication?.broadcastId ?? 'inactive'}`}
             tournamentId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
             isLive={isChatLive}
           />
           {!standalone.record && <TdtvBracket
-            key={activePublication?.broadcastId ?? 'inactive'}
+            key={`bracket-${activePublication?.broadcastId ?? 'inactive'}`}
             broadcastId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
           />}
           {standalone.record && standalone.error && <p role="status">Match score updates unavailable: {standalone.error}</p>}
@@ -707,6 +822,7 @@ export default function TdtvViewer() {
             </div>
             {!standalone.record && <span className="viewer-info-next">{activeChannel.next}</span>}
           </section>
+          </>}
         </main>
 
         <aside className="viewer-rail" aria-label="Tournament schedule">
@@ -719,23 +835,38 @@ export default function TdtvViewer() {
               type="button"
               className={`schedule-item schedule-item--live ${isLobbyChannel ? 'active' : ''}`}
               aria-pressed={isLobbyChannel}
-              onClick={() => navigate(`/tdtv/channel/${TDTV_LOOP_CHANNEL_ID}`)}
+              onClick={() => { setSelectedEventId(null); navigate(`/tdtv/channel/${TDTV_LOOP_CHANNEL_ID}`); }}
             >
               <span className="schedule-item-icon is-live"><Radio size={22} /></span>
               <span className="schedule-item-copy"><strong>Channel 00 - TDTV Lobby</strong><span>Always-on lobby</span></span>
               <span className="schedule-live-badge">LIVE</span>
             </button>
-            {schedule.map((entry, index) => {
+            {guideItems.map((item, index) => {
+              if (item.kind === 'event') {
+                const event = item.event;
+                const liveEntry = event.channelId ? schedule.find((entry) => entry.broadcastId === event.broadcastId) : undefined;
+                return <ScheduledEventCard key={event.tournamentId} event={event} now={scheduleClock}
+                  active={selectedEventId === event.tournamentId} channelNumber={liveEntry?.channel.number}
+                  onSelect={() => {
+                    if (liveEntry && event.channelId) {
+                      setSelectedEventId(null);
+                      navigate(`/tdtv/channel/${event.channelId}`);
+                    } else setSelectedEventId(event.tournamentId);
+                  }} />;
+              }
+              const entry = item.entry;
               return <ViewerScheduleItem
                   key={entry.channel.id} channel={entry.channel} status={entry.status}
-                  broadcastId={entry.broadcastId} active={entry.channel.id === activeChannel.id}
+                  broadcastId={entry.broadcastId} active={!selectedEvent && entry.channel.id === activeChannel.id}
                   dateLabel={formatScheduleDate(entry.date, entry.channel.next)}
                   onSelect={() => {
+                    setSelectedEventId(null);
                     setSelectedIndex(index + 1);
                     navigate(`/tdtv/channel/${entry.channel.id}`);
                   }} />;
             })}
-            {schedule.length === 0 ? (
+            {scheduleError && <p role="status">{scheduleError}</p>}
+            {guideItems.length === 0 ? (
               <div className="schedule-empty">
                 <Trophy size={30} />
                 <strong>No live tournaments available</strong>

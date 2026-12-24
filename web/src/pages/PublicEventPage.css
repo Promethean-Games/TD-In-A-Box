@@ -1,0 +1,17 @@
+.public-event, .public-event-live { max-width: 1200px; margin: auto; padding: 18px; color: #fff; }
+.public-event-header { display: flex; align-items: center; gap: 20px; padding: 18px; background: #04150d; border-bottom: 1px solid #2ed47b; }
+.public-event-header img { width: min(210px, 48%); height: auto; }
+.public-event-header span { color: #d3eee0; }
+.public-event-card { margin: 20px auto; padding: clamp(20px, 5vw, 48px); border: 1px solid #35584a; border-radius: 16px; background: #101923; overflow-wrap: anywhere; }
+.public-event-card h1 { font-size: clamp(1.7rem, 4vw, 3rem); margin: 12px 0; }
+.public-event-badge, .public-event-status { color: #a7efc5; font-weight: 800; }
+.public-event-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.public-event-players article { display: grid; gap: 6px; padding: 16px; border-left: 3px solid #318ad2; background: #0a141d; }
+.public-event-players article + article { border-color: #e84856; }
+.public-event-live-header { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.public-event a { color: #b7f4d0; }
+@media (max-width: 560px) {
+  .public-event, .public-event-live { padding: 12px; }
+  .public-event-header { flex-wrap: wrap; }
+  .public-event-players { grid-template-columns: 1fr; }
+}

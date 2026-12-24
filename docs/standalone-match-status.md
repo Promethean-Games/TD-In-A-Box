@@ -1,23 +1,14 @@
 # Standalone match status
 
-The director setup and scoring pages use Phase 2 persistence. The TDTV player
-can display a published standalone match's public rack scoreboard and its
-existing live schedule card can show match details. Start Broadcast and the
-dashboard now open the existing tournament Broadcast Hub. The older match
-management page remains available separately with its own preparation panel.
-On that page Go Live uses
-the existing TDTV publication, session, heartbeat and WebRTC relay services
-with the persisted standalone tournament ID. The director can score on the
-same page and explicitly end the session. Scheduled Guide listings are not
-implemented, and real end-to-end media transmission has not been verified.
-Introduction graphics and historical replay scoreboards are also outstanding.
-The feature is not ready for production or Phase 5 acceptance.
+The director setup and scoring pages use the existing tournament Broadcast Hub.
+The TDTV player displays standalone scoreboards, player introductions and
+historical replay snapshots. Real end-to-end media transmission remains
+unverified.
 
 The tournament page now loads standalone snapshots, opens its existing camera
 preparation controls, and embeds `StandaloneMatchScoreboard` with the
 versioned standalone scoring API. Its Go Live action uses the existing
 standalone publication path through the tournament broadcast controller.
-The older match management page still uses its separate broadcast panel.
 The tournament engine now permits
 initial generation of a standalone bracket only for a new two-player,
 single-elimination event with one table, and assigns the resulting match to
@@ -32,23 +23,43 @@ New matches created on the setup page use that adapter and cache the
 authoritative snapshot. When reopening, the tournament route retrieves the
 owner-scoped snapshot; older standalone records without one are attached
 through the adapter and the server projects their existing score. Do not remove
-the standalone broadcast panel until its microphone selection and mute
-functionality are available in the tournament Broadcast Hub.
+the shared Broadcast Hub and the existing publication workflow.
 
 The public player fetches the match projection by broadcast ID, subscribes to
 its allowlisted Realtime row, refetches on subscription and reconnection, and
 periodically reconciles. Versions prevent older updates from replacing newer
 scores, and changing channels clears the previous match. During replay the
-player explicitly hides live scores because historical match scores are not yet
-available. Scheduled matches remain excluded by the current Guide's
-live-camera-only filtering.
+player uses historical snapshots and hides scores when metadata is missing.
+
+## Public scheduling
+
+The `20261224010000_tdtv_event_schedule.sql` migration adds an explicit
+owner-controlled Guide listing without publishing a broadcast, issuing a relay
+session or reserving a channel. Existing events remain private until their
+director opts in. Standalone setup offers this choice, and the Broadcast Hub
+can schedule either event type. Scheduled match edits update the projection
+from the authoritative match record; removing a listing requires confirmation.
+Scheduling requires the existing TDTV entitlement, ownership and moderation
+checks. The public RPC returns only approved event and player fields; payout,
+comments and internal configuration are excluded.
+
+The Guide polls the schedule every 15 seconds. A read-only directory wrapper
+associates active broadcasts with explicitly public schedules by authoritative
+tournament ID; broadcasts without a public schedule retain their existing
+directory fields. It displays the viewer's local time zone and
+offers event details without opening a player before a broadcast is available.
+Unstarted listings expire 24 hours after their scheduled start; this fallback
+is defined in the migration and can be changed there. Active broadcasts do not
+expire under that rule. A cancelled listing disappears without deleting the
+director's event. Broadcast termination and channel release remain governed by
+the existing broadcast lifecycle.
 
 ## Director workflow
 
 The dashboard links to `/match/new` and lists scheduled or in-progress matches.
 Completed matches remain on the dashboard while their broadcast is active.
-`/match/:id/edit` edits scheduled details and `/match/:id` still provides scoring,
-breaker override, undo, winner confirmation, and explicit broadcast ending.
+`/match/:id/edit` edits scheduled details; legacy management links redirect to
+the tournament page for scoring and broadcast management.
 Preparation requests browser camera and microphone access, allows device and
 channel selection, previews video, and can mute the microphone. The relay is
 not recreated by score changes or winner confirmation. An existing live
@@ -58,16 +69,9 @@ serializes standalone go-live retries and returns an existing live session;
 the browser must reconnect its camera. A failed new relay is returned to
 standby when possible. Two simultaneous browser tabs or devices are not
 mutually excluded by this client and require further concurrency verification.
-Both event types now share the preview stage, platform-logo overlay, local
-camera capture helper and TD logo manager. The standalone preparation panel
-does not yet expose the standard tournament page's remote phone camera, network
-camera, orientation, quality or replay controls. Both pages use
-`useBroadcastController` for publication preparation, heartbeat activation,
-standby, termination and relay creation/closure, but retain separate media and
-relay orchestration and have no server-enforced host lease; see
-`docs/shared-broadcasting-architecture.md`. Camera-only broadcasts cannot add
-a microphone for existing viewers after going live; select a microphone before
-starting instead.
+Both event types share the preview stage, platform-logo overlay, camera,
+microphone and replay controls. See `docs/shared-broadcasting-architecture.md`
+for broadcast lifecycle and operational limitations.
 All scoring writes use the owner-scoped versioned RPC, and a stale version
 reloads the authoritative record. Failed requests can be retried with the same
 request ID while the page remains open. Request IDs for an uncertain operation
@@ -189,8 +193,7 @@ required.
 Camera availability now remains visible for a completed standalone match while
 its broadcast is live. The future viewer must likewise avoid the existing
 standard-tournament completion and chat-close paths. The current
-replay metadata uses tournament win counts and does not yet include standalone
-scoreboard history. The `displayPayout` property in the earlier in-memory
+replay metadata includes standalone scoreboard history. The `displayPayout` property in the earlier in-memory
 rules model is ignored by the backend and must never be shown publicly.
 
 ## Deployment
@@ -205,3 +208,17 @@ then run database, RLS, Realtime and separate-device checks. Verify the director
 handoff and viewer integration with actual media, resolve concurrent host and
 uncertain-request recovery, and perform staging QA before requesting production authorization.
 No remote migration, production secret, or deployment was changed in this phase.
+# Permanent public event links
+
+Opted-in events have a stable `/event/<tournament-id>` URL independent of
+channel reservations. The allowlisted public-event RPC keeps concluded events
+available after their Guide listing expires and suppresses private, cancelled,
+deleted, ineligible, and moderated events. Standalone results include public
+names, comments, race targets, scores, and the confirmed winner, never payout.
+STANDARD tournament standings are not exposed because there is no existing
+explicitly public standings projection.
+
+The event page polls for publication/channel changes and embeds the existing
+TDTV viewer for live events. The Cloudflare Pages Function emits initial
+event-specific metadata; see `TDTV_DOMAIN_SETUP.md` for hosting, migration,
+and environment dependencies. These changes have not been deployed.

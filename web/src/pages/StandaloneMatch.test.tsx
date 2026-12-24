@@ -7,14 +7,16 @@ import { changeStandaloneScore, confirmStandaloneWinner, overrideStandaloneBreak
 import type { StandaloneMatchCommand, StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
 import StandaloneMatchSetup from './StandaloneMatchSetup';
 import StandaloneMatchScoring from '@/components/StandaloneMatchScoring';
+import * as auth from '@/lib/auth';
 
 const mocks = vi.hoisted(() => ({
-  create: vi.fn(), get: vi.fn(), mutate: vi.fn()
+  create: vi.fn(), get: vi.fn(), mutate: vi.fn(), schedule: vi.fn(), getSchedule: vi.fn()
 }));
 vi.mock('@/lib/standaloneMatchApi', () => ({
   createStandaloneMatch: mocks.create, getStandaloneMatch: mocks.get, mutateStandaloneMatch: mocks.mutate
 }));
 vi.mock('@/lib/tournamentSync', () => ({ saveStandaloneTournamentSnapshot: mocks.create }));
+vi.mock('@/lib/tdtvEventSchedule', () => ({ setEventSchedule: mocks.schedule, getMyEventSchedule: mocks.getSchedule }));
 
 const details: StandaloneMatchDetails = {
   title: '', venue: 'Hall', city: 'Austin', state: 'TX', scheduledStart: '2027-01-01T18:00:00Z',
@@ -45,6 +47,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   server = fixture();
   mocks.get.mockImplementation(async () => structuredClone(server));
+  mocks.getSchedule.mockResolvedValue(null);
+  mocks.schedule.mockResolvedValue(undefined);
   mocks.create.mockImplementation(async (snapshot: import('@/lib/tournament').Tournament) =>
     ({ status: 'saved', revision: 1, snapshot, deleted: false }));
   mocks.mutate.mockImplementation(async (_id: string, _request: string, version: number, command: StandaloneMatchCommand) => {
@@ -105,6 +109,43 @@ describe('standalone match director workflow', () => {
     await screen.findByText('Dashboard');
     expect(mocks.mutate).toHaveBeenCalledWith('match-1', expect.any(String), 1,
       expect.objectContaining({ action: 'EDIT', details: expect.objectContaining({ venue: 'New Hall' }) }));
+  });
+
+  it('publishes only with explicit consent and retries a failed listing without recreating the match', async () => {
+    vi.spyOn(auth, 'canAccessEntitlement').mockReturnValue(true);
+    mocks.schedule.mockRejectedValueOnce(new Error('Schedule unavailable'));
+    const user = userEvent.setup();
+    open('/match/new');
+    await user.type(screen.getByLabelText('Venue'), 'Hall');
+    const names = screen.getAllByLabelText('Name');
+    await user.type(names[0], 'Alice');
+    await user.type(names[1], 'Bob');
+    await user.click(screen.getByLabelText('Publish this schedule on the TDTV Guide'));
+    await user.click(screen.getByRole('button', { name: 'Save Match' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Schedule unavailable');
+    await user.click(screen.getByRole('button', { name: 'Retry Save' }));
+    await screen.findByText('Dashboard');
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(mocks.schedule).toHaveBeenCalledTimes(2);
+    expect(mocks.schedule.mock.calls[0][2]).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it('requires confirmation before removing an existing public listing', async () => {
+    vi.spyOn(auth, 'canAccessEntitlement').mockReturnValue(true);
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    mocks.getSchedule.mockResolvedValue({ scheduledStart: details.scheduledStart, public: true });
+    const user = userEvent.setup();
+    open('/match/match-1/edit');
+    const checkbox = await screen.findByLabelText('Publish this schedule on the TDTV Guide') as HTMLInputElement;
+    await user.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    await user.click(checkbox);
+    expect(checkbox.checked).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Save Match' }));
+    await screen.findByText('Dashboard');
+    expect(mocks.schedule).toHaveBeenCalledWith('match-1', expect.any(String), false);
+    vi.restoreAllMocks();
   });
 
   it('prevents duplicate submissions and retains the request identity for network retry', async () => {

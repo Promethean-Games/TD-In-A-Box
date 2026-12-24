@@ -1,0 +1,14 @@
+{
+  "note": "Synthetic identifiers and labels only. No credentials or real accounts.",
+  "director": { "email": "director@staging.example.invalid", "role": "TD", "tier": "PRO_PLUS" },
+  "platformAdministrator": { "email": "admin@staging.example.invalid", "role": "PLATFORM_ADMIN", "status": "blocked_by_hardcoded_production_identity" },
+  "hostSessions": ["independent-browser-profile-a", "independent-browser-profile-b"],
+  "anonymousViewer": { "authenticated": false },
+  "authenticatedViewer": { "email": "viewer@staging.example.invalid", "role": "USER" },
+  "remoteCamera": { "device": "synthetic-paired-camera" },
+  "standardTournament": { "name": "Staging Open", "format": "SINGLE_ELIMINATION", "players": ["Alex Example", "Bailey Example"] },
+  "standaloneMatch": { "title": "Alex Example vs. Bailey Example", "gameType": "9-Ball", "players": [
+    { "name": "Alex Example", "comment": "Practice", "raceTo": 7 },
+    { "name": "Bailey Example", "comment": "", "raceTo": 9 }
+  ] }
+}

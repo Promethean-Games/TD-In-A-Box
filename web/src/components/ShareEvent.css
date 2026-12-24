@@ -1,0 +1,4 @@
+.share-event { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.share-event button { border: 1px solid #9db3aa; border-radius: 8px; padding: 10px 14px; min-height: 44px; background: #193329; color: #fff; cursor: pointer; font: inherit; }
+.share-event button:focus-visible { outline: 3px solid #ffdb70; outline-offset: 3px; }
+.share-event-actions { display: flex; flex-wrap: wrap; gap: 8px; }

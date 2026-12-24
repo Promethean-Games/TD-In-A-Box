@@ -23,6 +23,7 @@ import Workspace from '@/pages/Workspace';
 import BroadcastView from '@/pages/BroadcastView';
 import CameraSender from '@/pages/CameraSender';
 import TdtvViewer from '@/pages/TdtvViewer';
+import PublicEventPage from '@/pages/PublicEventPage';
 import Login from '@/pages/Login';
 import ViewerLogin from '@/pages/ViewerLogin';
 import PlayerAccountPage from '@/pages/PlayerAccountPage';
@@ -41,6 +42,11 @@ import './App.css';
 
 let appRouter: ReturnType<typeof createBrowserRouter> | null = null;
 
+export function selectsBrowserRouter(portal: ReturnType<typeof resolvePortalTarget>, pathname: string): boolean {
+  return portal === 'directors' || portal === 'admin' ||
+    (portal === 'tdtv' && /^\/(?:event|tdtv\/channel|tv-guide\/channel|channel)\//.test(pathname));
+}
+
 function App() {
   const { hydrate } = useTournamentStore();
   const [, setAuthVersion] = useState(0);
@@ -53,7 +59,7 @@ function App() {
   const isPublicTdtvSite = portalTarget === 'tdtv';
   if (!appRouter) {
     const routes = [{ path: '*', element: <AppLayout /> }];
-    appRouter = portalTarget === 'directors' || portalTarget === 'admin'
+    appRouter = selectsBrowserRouter(portalTarget, window.location.pathname)
       ? createBrowserRouter(routes) : createHashRouter(routes);
   }
 
@@ -168,6 +174,7 @@ export function AppLayout() {
               <Routes>
                 <Route path="/login" element={<ViewerLogin />} />
                 <Route path="/viewer-login" element={<ViewerLogin />} />
+                <Route path="/event/:eventId" element={<PublicEventPage />} />
                 <Route path="/account" element={<PlayerAccountPage />} />
                 <Route path="/tdtv" element={<TdtvViewer />} />
                 <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
@@ -177,6 +184,7 @@ export function AppLayout() {
             ) : isPublicTdtvSite ? (
               <Routes>
                 <Route path="/viewer-login" element={<ViewerLogin />} />
+                <Route path="/event/:eventId" element={<PublicEventPage />} />
                 <Route path="/" element={<TdtvViewer />} />
                 <Route path="/channel/:channelId" element={<TdtvViewer />} />
                 <Route path="/tv-guide" element={<TdtvViewer />} />

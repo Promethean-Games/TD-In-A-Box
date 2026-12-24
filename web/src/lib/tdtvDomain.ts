@@ -1,4 +1,4 @@
-export const TDTV_PUBLIC_ORIGIN = 'https://watchtdtv.com';
+export const TDTV_PUBLIC_ORIGIN = import.meta.env.VITE_TDTV_PUBLIC_ORIGIN || 'https://watchtdtv.com';
 
 const TDTV_PUBLIC_HOSTNAMES = new Set(['watchtdtv.com', 'www.watchtdtv.com']);
 

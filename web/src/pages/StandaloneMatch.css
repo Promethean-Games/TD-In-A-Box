@@ -4,8 +4,9 @@
 .match-section, .match-score-player { background: #101923; border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin: 16px 0; }
 .match-fields, .match-players, .match-scoreboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .match-page label { display: grid; gap: 6px; font-weight: 700; min-width: 0; }
-.match-page input:not([type=radio]), .match-page select { width: 100%; min-width: 0; min-height: 48px; padding: 10px; border: 1px solid #8794a2; border-radius: 8px; background: #101923; color: #fff; font: inherit; }
-.match-page input[type=radio] { width: 22px; height: 22px; accent-color: #e83a38; }
+.match-page input:not([type=radio]):not([type=checkbox]), .match-page select { width: 100%; min-width: 0; min-height: 48px; padding: 10px; border: 1px solid #8794a2; border-radius: 8px; background: #101923; color: #fff; font: inherit; }
+.match-page input[type=radio], .match-page input[type=checkbox] { width: 22px; height: 22px; accent-color: #e83a38; }
+.match-page .match-public-choice { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-top: 12px; }
 .match-page button, .match-actions a { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 16px; border-radius: 9px; border: 1px solid #aeb9c4; background: #243648; color: white; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
 .match-page button:disabled { opacity: .48; cursor: not-allowed; }
 .match-page :focus-visible { outline: 3px solid #ffdb70; outline-offset: 3px; }

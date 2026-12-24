@@ -4,6 +4,9 @@
 **/dist/
 web/dist-admin/
 web/dist-directors/
+web/dist-staging/
+web/dist-tdtv/
+web/dist-players/
 **/node_modules/
 *.iml
 local.properties
@@ -12,5 +15,6 @@ local.properties
 *.log
 pasted_image_*.png
 web/.env.local
+web/.env.staging.local
 supabase/functions/.env
 supabase/functions/.env.local
