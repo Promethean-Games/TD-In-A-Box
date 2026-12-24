@@ -37,8 +37,10 @@ describe('TDTV viewer branding', () => {
         <Routes><Route path="/channel/:channelId" element={<TdtvViewer />} /></Routes>
       </StaticRouter>
     );
-    expect(markup).toContain('MATCH · FINAL');
-    expect(markup).toContain('Alice · Winner');
+    expect(markup).toContain('>FINAL<');
+    expect(markup).toContain('>Alice<');
+    expect(markup).toContain('aria-label="Alice winner"');
+    expect(markup).not.toContain('MATCH · FINAL');
     expect(markup).toContain('Bob score 6');
     expect(markup).not.toContain('Tournament Bracket');
     expect(markup).not.toContain('viewer-info-next');

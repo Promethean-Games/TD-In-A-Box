@@ -1,7 +1,16 @@
-.standalone-viewer-score { color: #fff; background: rgba(8, 15, 23, .94); border: 1px solid #8794a2; border-radius: 12px; padding: 10px 14px; width: min(100%, 700px); }
-.standalone-viewer-score__heading { display: flex; justify-content: space-between; gap: 12px; font-size: .85rem; }
-.standalone-viewer-score__players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.standalone-viewer-score__player { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; }
-.standalone-viewer-score__player strong, .standalone-viewer-score__player span { grid-column: 1; overflow-wrap: anywhere; }
-.standalone-viewer-score__player span { font-size: .8rem; }
-.standalone-viewer-score__player b { grid-column: 2; grid-row: 1 / span 3; font-size: 2rem; }
+.standalone-viewer-score__identity { display: grid; min-width: 0; gap: .15em; }
+.standalone-viewer-score__identity strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.standalone-viewer-score__name { display: flex; align-items: center; gap: .35em; min-width: 0; }
+.standalone-lower-third__player--2 .standalone-viewer-score__name { justify-content: flex-end; }
+.standalone-lower-third__player strong.standalone-viewer-score__winner { color: #ffd700; }
+.standalone-viewer-score__trophy { flex: 0 0 auto; width: clamp(10px, 1.4cqw, 18px); height: clamp(10px, 1.4cqw, 18px); color: #ffd700; fill: #ffd700; stroke: #7d6300; stroke-width: 1.5; }
+.standalone-viewer-score__cue-ball { flex: 0 0 auto; width: clamp(9px, 1.1cqw, 14px); height: clamp(9px, 1.1cqw, 14px); border-radius: 50%; background: radial-gradient(circle at 32% 28%, #fff 20%, #edf0f3 60%, #8d98a3 100%); box-shadow: 0 1px 3px #000; }
+.standalone-viewer-score__final-placeholder { visibility: hidden; }
+.standalone-viewer-score__number { flex: 0 0 auto; font-size: clamp(14px, 3cqw, 32px); line-height: 1; }
+.standalone-viewer-score .standalone-lower-third__player { flex-direction: row; align-items: center; justify-content: space-between; gap: .5em; }
+.standalone-viewer-score .standalone-lower-third__player--2 { flex-direction: row-reverse; }
+@container (max-width: 600px) {
+  .standalone-viewer-score { grid-template-columns: minmax(0, 1fr) minmax(28px, .34fr) minmax(0, 1fr); gap: 1%; }
+  .standalone-viewer-score .standalone-lower-third__player { padding: 1% 2%; gap: .25em; }
+  .standalone-viewer-score__name { gap: .2em; }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import {
   listPlatformBroadcastOverlays,
@@ -8,10 +8,16 @@ import {
 } from '@/lib/platformBroadcastOverlays';
 import './BroadcastPlatformLogos.css';
 
-export function BroadcastPlatformLogoImages({ overlays }: { overlays: ResolvedPlatformBroadcastOverlay[] }) {
+export function BroadcastPlatformLogoImages({ overlays, status }: { overlays: ResolvedPlatformBroadcastOverlay[]; status?: ReactNode }) {
+  const visible = overlays.filter((overlay) => overlay.enabled && overlay.assetUrl);
+  const leftLogo = visible.find((overlay) => overlay.position === 'top-left');
   return (
-    <div className="broadcast-platform-logos" aria-hidden="true">
-      {overlays.filter((overlay) => overlay.enabled && overlay.assetUrl).map((overlay) => (
+    <div className="broadcast-platform-logos">
+      {status && <div className="broadcast-platform-logo-status">
+        {leftLogo && <img className="broadcast-platform-logo-status__image" src={leftLogo.assetUrl!} alt="" />}
+        {status}
+      </div>}
+      {visible.filter((overlay) => !status || overlay !== leftLogo).map((overlay) => (
         <img
           key={overlay.placement_id}
           className={`broadcast-platform-logo broadcast-platform-logo--${overlay.position}`}
@@ -23,7 +29,7 @@ export function BroadcastPlatformLogoImages({ overlays }: { overlays: ResolvedPl
   );
 }
 
-export default function BroadcastPlatformLogos() {
+export default function BroadcastPlatformLogos({ status }: { status?: ReactNode }) {
   const [overlays, setOverlays] = useState<ResolvedPlatformBroadcastOverlay[]>([]);
   const overlaysRef = useRef<ResolvedPlatformBroadcastOverlay[]>([]);
 
@@ -67,5 +73,5 @@ export default function BroadcastPlatformLogos() {
     };
   }, []);
 
-  return <BroadcastPlatformLogoImages overlays={overlays} />;
+  return <BroadcastPlatformLogoImages overlays={overlays} status={status} />;
 }

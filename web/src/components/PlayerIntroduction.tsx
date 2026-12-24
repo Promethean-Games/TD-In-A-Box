@@ -14,14 +14,14 @@ export default function PlayerIntroduction({ intro, suppressed = false }: { intr
     return () => { window.clearTimeout(fade); window.clearTimeout(end); };
   }, [intro]);
   if (!intro || suppressed || now >= intro.expiresAt) return null;
-  return <section className={`player-introduction ${now >= intro.expiresAt - 400 ? 'player-introduction--leaving' : ''}`}
+  return <section className={`standalone-lower-third player-introduction ${now >= intro.expiresAt - 400 ? 'player-introduction--leaving' : ''}`}
     aria-label="Player introduction">
-    {intro.players.map((player, index) => <div className={`player-introduction__player player-introduction__player--${index + 1}`} key={index}>
+    {intro.players.map((player, index) => <div className={`standalone-lower-third__player standalone-lower-third__player--${index + 1} player-introduction__player player-introduction__player--${index + 1}`} key={index}>
       <strong title={player.name}>{player.name}</strong>
       {player.comment.trim() && <span title={player.comment}>{player.comment}</span>}
       <small>Race to {player.raceTo}</small>
     </div>).reduce<React.ReactNode[]>((nodes, item, index) => {
-      if (index === 1) nodes.push(<div className="player-introduction__center" key="versus"><b>VS</b><span>{intro.gameType}</span></div>);
+      if (index === 1) nodes.push(<div className="standalone-lower-third__center" key="versus"><b>VS</b><span>{intro.gameType}</span></div>);
       nodes.push(item);
       return nodes;
     }, [])}

@@ -3,7 +3,10 @@ import type { BroadcastOverlayFrame } from '@/lib/broadcast';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
 import BroadcastPreviewOverlay from '@/components/BroadcastPreviewOverlay';
 import PlayerIntroduction from '@/components/PlayerIntroduction';
+import StandaloneViewerScore from '@/components/StandaloneViewerScore';
+import type { PublicStandaloneRecord } from '@/lib/standaloneMatchApi';
 import type { PlayerIntroduction as Introduction } from '@/lib/playerIntroduction';
+import type { ReplayStandaloneScore } from '@/lib/instantReplay';
 
 interface Props {
   videoRef: RefObject<HTMLVideoElement>;
@@ -15,11 +18,15 @@ interface Props {
   tdLogos?: TdBroadcastLogos | null;
   onVideoActiveChange?: (active: boolean) => void;
   intro?: Introduction | null;
+  standalone?: PublicStandaloneRecord | null;
+  standaloneMode?: boolean;
+  isReplay?: boolean;
+  replayScore?: ReplayStandaloneScore | null;
 }
 
 export default function BroadcastPreviewStage({
   videoRef, stageRef, videoActive, emptyTitle, emptyDetail, frame, tdLogos,
-  onVideoActiveChange, intro
+  onVideoActiveChange, intro, standalone, standaloneMode, isReplay, replayScore
 }: Props) {
   return (
     <div className={`broadcast-preview-stage ${!videoActive ? 'broadcast-preview-stage--empty' : ''}`} ref={stageRef}>
@@ -39,8 +46,12 @@ export default function BroadcastPreviewStage({
         <strong>{emptyTitle}</strong>
         <span>{emptyDetail}</span>
       </div>}
-      <BroadcastPreviewOverlay frame={videoActive ? frame : null} tdLogos={tdLogos} />
-      <PlayerIntroduction intro={intro ?? null} />
+      <BroadcastPreviewOverlay frame={videoActive && !standaloneMode ? frame : null} tdLogos={tdLogos} />
+      {standaloneMode ? (
+        isReplay ? replayScore ? <StandaloneViewerScore snapshot={replayScore} /> : null
+          : intro && intro.expiresAt > Date.now() ? <PlayerIntroduction intro={intro} />
+            : standalone ? <StandaloneViewerScore record={standalone} /> : null
+      ) : !standaloneMode ? <PlayerIntroduction intro={intro ?? null} /> : null}
     </div>
   );
 }

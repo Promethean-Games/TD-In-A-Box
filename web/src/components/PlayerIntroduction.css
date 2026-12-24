@@ -1,40 +1,33 @@
-.player-introduction {
+.standalone-lower-third {
   position: absolute;
   z-index: 4;
-  left: 10%;
-  bottom: 32%;
-  width: 75%;
+  left: 50%;
+  bottom: 5%;
+  width: 60%;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(42px, .34fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(35px, .34fr) minmax(0, 1fr);
   align-items: center;
   gap: 2%;
-  padding: 1.5% 2%;
+  padding: 1% 1.5%;
   border: 1px solid rgba(201, 211, 221, .65);
   background: rgba(3, 12, 23, .94);
   color: #fff;
   box-shadow: 0 5px 16px rgba(0, 0, 0, .6);
   pointer-events: none;
-  animation: player-introduction-enter 400ms ease-out both;
+  transform: translateX(-50%);
+  animation: standalone-lower-third-enter 350ms ease-out both;
 }
-.player-introduction__player { min-width: 0; display: flex; flex-direction: column; gap: .15em; padding: 1% 4%; border-left: 3px solid #3999e9; }
-.player-introduction__player--2 { text-align: right; border-left: 0; border-right: 3px solid #e14a58; }
-.player-introduction__player strong, .player-introduction__player span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.player-introduction__player strong { font-size: clamp(9px, 1.6vw, 22px); line-height: 1.1; text-transform: uppercase; }
-.player-introduction__player span, .player-introduction__player small { font-size: clamp(8px, 1vw, 14px); color: #c8d3df; }
-.player-introduction__center { min-width: 0; text-align: center; display: grid; gap: .2em; }
-.player-introduction__center b { font-size: clamp(12px, 2vw, 26px); color: #d3dae0; }
-.player-introduction__center span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(8px, .9vw, 13px); text-transform: uppercase; }
-.player-introduction--leaving { animation: player-introduction-exit 400ms ease-in forwards; }
-.player-overlay .player-introduction { left: 0; bottom: calc(100% + 6px); width: 100%; }
-@media (max-width: 640px) {
-  .viewer-player.viewer-player--intro { min-height: 320px; }
-  .viewer-player--intro .standalone-viewer-score { padding: 5px 8px; }
-  .viewer-player--intro .standalone-viewer-score__heading,
-  .viewer-player--intro .standalone-viewer-score__player span { font-size: .65rem; }
-  .viewer-player--intro .standalone-viewer-score__player strong { font-size: .7rem; }
-  .viewer-player--intro .standalone-viewer-score__player b { font-size: 1.3rem; }
-}
-@keyframes player-introduction-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes player-introduction-exit { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(12px); } }
-@media (prefers-reduced-motion: reduce) { .player-introduction, .player-introduction--leaving { animation-duration: 1ms; } }
+.standalone-lower-third__player { min-width: 0; display: flex; flex-direction: column; gap: .15em; padding: 1% 4%; border-left: 3px solid #3999e9; }
+.standalone-lower-third__player--2 { text-align: right; border-left: 0; border-right: 3px solid #e14a58; }
+.standalone-lower-third__player strong, .standalone-lower-third__player span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.standalone-lower-third__player strong { font-size: clamp(9px, 1.7cqw, 22px); line-height: 1.1; text-transform: uppercase; }
+.standalone-lower-third__player span, .standalone-lower-third__player small { font-size: clamp(8px, 1.1cqw, 14px); color: #c8d3df; }
+.standalone-lower-third__center { min-width: 0; text-align: center; display: grid; gap: .2em; }
+.standalone-lower-third__center b { font-size: clamp(10px, 1.8cqw, 22px); color: #d3dae0; }
+.standalone-lower-third__center span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(8px, 1cqw, 13px); text-transform: uppercase; }
+.player-introduction--leaving { animation: standalone-lower-third-exit 400ms ease-in forwards; }
+@container (max-width: 600px) { .standalone-lower-third { width: 70%; } }
+@keyframes standalone-lower-third-enter { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes standalone-lower-third-exit { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 8px); } }
+@media (prefers-reduced-motion: reduce) { .standalone-lower-third, .player-introduction--leaving { animation-duration: 1ms; } }

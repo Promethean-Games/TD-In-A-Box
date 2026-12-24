@@ -243,10 +243,14 @@ describe('standalone tournament routing', () => {
     }
     await screen.findByRole('heading', { name: 'Camera Hub' });
     if (eventType === 'STANDALONE_MATCH') {
+      expect(await screen.findByRole('region', { name: 'Match scoreboard' })).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Show Player Intro' }));
       expect(await screen.findByRole('region', { name: 'Player introduction' })).toBeTruthy();
+      expect(screen.queryByRole('region', { name: 'Match scoreboard' })).toBeNull();
       expect(server.openRelay).not.toHaveBeenCalled();
       await user.click(screen.getByRole('button', { name: 'Hide Player Intro' }));
+      expect(screen.getByRole('region', { name: 'Match scoreboard' })).toBeTruthy();
+      expect(screen.queryByRole('region', { name: 'Player introduction' })).toBeNull();
     } else {
       expect(screen.queryByRole('button', { name: 'Show Player Intro' })).toBeNull();
     }
@@ -388,27 +392,38 @@ describe('standalone tournament routing', () => {
     expect(screen.queryByRole('button', { name: 'Start Tournament' })).toBeNull();
     expect(screen.queryByLabelText('Tournament progress')).toBeNull();
     expect(screen.queryByText('Table coverage')).toBeNull();
-    const alice = (await screen.findByLabelText('Alice score 0')).parentElement!;
-    const bob = screen.getByLabelText('Bob score 0').parentElement!;
+    const scoring = within(screen.getByRole('region', { name: 'Match scoring' }));
+    const alice = (await scoring.findByLabelText('Alice score 0')).parentElement!;
+    const bob = scoring.getByLabelText('Bob score 0').parentElement!;
     expect(within(alice).getByText('Race to 2')).toBeTruthy();
     expect(within(bob).getByText('Race to 3')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show Player Intro' }));
+    expect(await screen.findByRole('region', { name: 'Player introduction' })).toBeTruthy();
     await user.click(within(alice).getByRole('button', { name: '+ Add rack' }));
-    await screen.findByLabelText('Alice score 1');
+    await scoring.findByLabelText('Alice score 1');
+    expect(screen.queryByRole('region', { name: 'Match scoreboard' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Hide Player Intro' }));
+    expect(within(screen.getByRole('region', { name: 'Match scoreboard' })).getByLabelText('Alice score 1')).toBeTruthy();
     await user.click(within(bob).getByRole('button', { name: 'Set breaker' }));
     expect(within(bob).getByText(/Current breaker/)).toBeTruthy();
+    expect(await within(screen.getByRole('region', { name: 'Match scoreboard' })).findByLabelText('Bob is breaking')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Undo last score' }));
-    await screen.findByLabelText('Alice score 0');
+    await scoring.findByLabelText('Alice score 0');
     await user.click(within(alice).getByRole('button', { name: '+ Add rack' }));
-    await screen.findByLabelText('Alice score 1');
+    await scoring.findByLabelText('Alice score 1');
     await user.click(within(alice).getByRole('button', { name: '− Remove rack' }));
-    await screen.findByLabelText('Alice score 0');
+    await scoring.findByLabelText('Alice score 0');
     await user.click(within(alice).getByRole('button', { name: '+ Add rack' }));
-    await screen.findByLabelText('Alice score 1');
+    await scoring.findByLabelText('Alice score 1');
     await user.click(within(alice).getByRole('button', { name: '+ Add rack' }));
     const dialog = await screen.findByRole('dialog', { name: 'Confirm Winner' });
     await user.click(within(dialog).getByRole('button', { name: 'Confirm Winner' }));
     expect(await screen.findByText(/FINAL ·/)).toBeTruthy();
-    expect(screen.getByLabelText('Alice score 2')).toBeTruthy();
+    expect(scoring.getByLabelText('Alice score 2')).toBeTruthy();
+    const finalOverlay = screen.getByRole('region', { name: 'Match scoreboard' });
+    expect(within(finalOverlay).getByText('FINAL')).toBeTruthy();
+    expect(within(finalOverlay).getByLabelText('Alice winner')).toBeTruthy();
+    expect(within(finalOverlay).queryByLabelText(/is breaking/)).toBeNull();
     expect(screen.queryByRole('button', { name: '+ Add rack' })).toBeNull();
     expect(await screen.findByText('Camera table: Table 1')).toBeTruthy();
     const id = server.row!.id;

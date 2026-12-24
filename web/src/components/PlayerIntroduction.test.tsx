@@ -44,4 +44,15 @@ describe('player introduction', () => {
     act(() => vi.advanceTimersByTime(6_000));
     expect(screen.queryByRole('region', { name: 'Player introduction' })).toBeNull();
   });
+
+  it('renders a maximum-length comment as plain text', () => {
+    const comment = '<strong>' + 'x'.repeat(23) + '</strong>';
+    expect(comment).toHaveLength(40);
+    const intro = createPlayerIntroduction({
+      ...details, players: [{ ...details.players[0], comment }, details.players[1]]
+    });
+    const { container } = render(<PlayerIntroduction intro={intro} />);
+    expect(screen.getByText(comment)).toBeTruthy();
+    expect(container.querySelector('.player-introduction__player span strong')).toBeNull();
+  });
 });

@@ -463,6 +463,7 @@
 
 .viewer-player {
   min-height: 0;
+  container-type: inline-size;
   aspect-ratio: 16 / 9;
   border: 2px solid #12bc68;
   border-radius: 20px;
@@ -564,6 +565,18 @@
   padding: 0 8px;
   color: #fff;
   background: linear-gradient(0deg, rgba(0, 8, 5, 0.76), transparent);
+}
+
+.viewer-player--standalone .player-controls {
+  top: 18%;
+  bottom: auto;
+  left: 20%;
+  right: 20%;
+}
+
+.player-controls--hidden {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .viewer-player--td-bottom-logo .player-controls,

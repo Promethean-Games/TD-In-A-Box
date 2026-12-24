@@ -32,4 +32,13 @@ describe('platform broadcast logos', () => {
     ]} />);
     expect(markup).not.toContain('<img');
   });
+
+  it('places status in the top-left logo slot and retains status without a logo', () => {
+    const markup = renderToStaticMarkup(<BroadcastPlatformLogoImages overlays={overlays} status={<span>LIVE</span>} />);
+    expect(markup).toContain('broadcast-platform-logo-status__image');
+    expect(markup.indexOf('tdtv-network-logo.png')).toBeLessThan(markup.indexOf('LIVE'));
+    const fallback = renderToStaticMarkup(<BroadcastPlatformLogoImages overlays={[]} status={<span>LIVE</span>} />);
+    expect(fallback).toContain('LIVE');
+    expect(fallback).not.toContain('<img');
+  });
 });

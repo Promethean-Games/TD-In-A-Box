@@ -71,7 +71,8 @@ import {
 } from '@/lib/tournament';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { loadStandaloneTournament } from '@/lib/loadStandaloneTournament';
-import { getStandaloneMatch } from '@/lib/standaloneMatchApi';
+import { getStandaloneMatch, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
+import { projectPublicStandaloneMatch } from '@/lib/standaloneMatch';
 import StandaloneMatchScoring from '@/components/StandaloneMatchScoring';
 import {
   createPairSignalClient,
@@ -85,6 +86,7 @@ import {
   createTrimmedReplayClip,
   getReplayMetadataAt,
   isReplayCaptureSupported,
+  replayStandaloneScore,
   RollingReplayRecorder,
   trimReplayClip,
   type ReplayClip,
@@ -381,7 +383,9 @@ export default function Tournament() {
   replayLiveStreamRef.current = activePreviewStream ? composeLiveMedia(activePreviewStream, liveAudioRef.current) : null;
   const replayPresentationRef = useRef<ReplayPresentationState>({ mode: 'LIVE', speed: 1, metadata: null });
   const [playerIntro, setPlayerIntro] = useState<PlayerIntroduction | null>(null);
+  const [previewStandaloneMatch, setPreviewStandaloneMatch] = useState<StoredStandaloneMatch | null>(null);
   const playerIntroRef = useRef<PlayerIntroduction | null>(null);
+  const introRequestRef = useRef(0);
   const [introBusy, setIntroBusy] = useState(false);
   const lastSentReplayPresentationRef = useRef('');
   const pendingIncomingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
@@ -722,7 +726,11 @@ export default function Tournament() {
       raceTo: activeMatch?.stage === 'LOSERS'
         ? currentTournament?.losersRaceTo ?? null
         : currentTournament?.winnersRaceTo ?? null,
-      matchStatus: activeMatch?.state ?? null
+      matchStatus: activeMatch?.state ?? null,
+      ...(currentTournament?.eventType === 'STANDALONE_MATCH' ? {
+        standalone: previewStandaloneMatch?.tournamentId === currentTournament.id
+          ? replayStandaloneScore(previewStandaloneMatch) : null
+      } : {})
     };
   }, [
     actionableMatches,
@@ -731,13 +739,16 @@ export default function Tournament() {
     currentTournament,
     currentTdtvPublication?.channelId,
     players,
+    previewStandaloneMatch,
     selectedBroadcastChannel,
     tableAssignments
   ]);
   const replayMetadataGetterRef = useRef(buildReplayMetadata);
   replayMetadataGetterRef.current = buildReplayMetadata;
+  const replayStandaloneRef = useRef(false);
+  replayStandaloneRef.current = currentTournament?.eventType === 'STANDALONE_MATCH';
   const publishReplayPresentation = useCallback((presentation: ReplayPresentationState) => {
-    const combined = { ...presentation, intro: playerIntroRef.current };
+    const combined = { ...presentation, intro: playerIntroRef.current, standaloneMatch: replayStandaloneRef.current };
     replayPresentationRef.current = combined;
     const serialized = JSON.stringify(combined);
     if (serialized === lastSentReplayPresentationRef.current) return;
@@ -748,10 +759,13 @@ export default function Tournament() {
   }, []);
 
   const updatePlayerIntro = useCallback((intro: PlayerIntroduction | null, publish: boolean) => {
+    introRequestRef.current += 1;
     playerIntroRef.current = intro;
     setPlayerIntro(intro);
     if (publish) publishReplayPresentation(replayPresentationRef.current);
   }, [publishReplayPresentation]);
+
+  useEffect(() => () => { introRequestRef.current += 1; }, []);
 
   useEffect(() => {
     if ((currentTdtvPublication?.status === 'ENDED' || currentTdtvPublication?.status === 'CANCELLED') && playerIntroRef.current) {
@@ -776,11 +790,15 @@ export default function Tournament() {
     }
     if (!id || introBusy) return;
     setIntroBusy(true);
+    const request = ++introRequestRef.current;
     try {
       const match = await getStandaloneMatch(id);
+      if (request !== introRequestRef.current) return;
       updatePlayerIntro(createPlayerIntroduction(match.details), broadcastConfig.streamStatus === 'LIVE');
     } catch (error) {
-      setCameraError(error instanceof Error ? error.message : 'Unable to load player introduction.');
+      if (request === introRequestRef.current) {
+        setCameraError(error instanceof Error ? error.message : 'Unable to load player introduction.');
+      }
     } finally {
       setIntroBusy(false);
     }
@@ -933,6 +951,7 @@ export default function Tournament() {
       setReplayOutputStream(output);
       setIsReplayAiring(true);
       const metadata = getReplayMetadataAt(replayClip, replayStartMs);
+      setReplayPreviewMetadata(metadata);
       publishReplayPresentation({ mode: 'REPLAY', speed: replaySpeed, metadata });
       const relay = liveRelayRef.current;
       if (!relay) throw new Error('The live broadcast relay is not connected. Reconnect before airing replay.');
@@ -4153,7 +4172,8 @@ export default function Tournament() {
           {(workflowTab === 'BROADCAST' || broadcastHubOpened || isReplayAiring || broadcastConfig.streamStatus === 'LIVE') && (
             <div className="broadcast-tab" hidden={workflowTab !== 'BROADCAST'}>
               {isStandalone && currentTournament.id === id && <StandaloneMatchScoring key={id} id={id}
-                canEdit={!currentTdtvPublication || currentTdtvPublication.status === 'SCHEDULED'} />}
+                canEdit={!currentTdtvPublication || currentTdtvPublication.status === 'SCHEDULED'}
+                onMatchChange={setPreviewStandaloneMatch} />}
               {currentTournament.eventType === 'STANDALONE_MATCH' && currentTournament.matches.length === 1 && (
                 <p>Table 1: {currentTournament.matches[0].entrants.map(getPlayerName).join(' vs. ')}</p>
               )}
@@ -4245,6 +4265,14 @@ export default function Tournament() {
                         frame={activePreviewOverlay}
                         tdLogos={tdLogos}
                         intro={isReplayAiring ? null : playerIntro}
+                        standaloneMode={isStandalone}
+                        isReplay={isReplayAiring}
+                        replayScore={isReplayAiring ? replayPreviewMetadata?.standalone ?? null : null}
+                        standalone={previewStandaloneMatch && previewStandaloneMatch.tournamentId === id ? {
+                          tournamentId: previewStandaloneMatch.tournamentId,
+                          version: previewStandaloneMatch.version,
+                          data: { ...projectPublicStandaloneMatch(previewStandaloneMatch.details, previewStandaloneMatch.score), status: previewStandaloneMatch.status }
+                        } : null}
                       />
                       <button
                         type="button"
@@ -4675,6 +4703,7 @@ export default function Tournament() {
                                   setReplayVideoReady(true);
                                 }}
                                 onTimeUpdate={handleReplayTimeUpdate}
+                                onSeeked={handleReplayTimeUpdate}
                                 onPlay={() => setReplayPreviewPlaying(true)}
                                 onPause={() => setReplayPreviewPlaying(false)}
                                 onEnded={() => {

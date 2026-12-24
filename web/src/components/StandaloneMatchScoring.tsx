@@ -8,7 +8,9 @@ import '@/pages/StandaloneMatch.css';
 type Pending = { requestId: string; version: number; command: StandaloneMatchCommand };
 const breakLabels = { ALTERNATE: 'Alternate Breaks', WINNER: 'Winner Breaks', LOSER: 'Loser Breaks' };
 
-export default function StandaloneMatchScoring({ id, canEdit }: { id: string; canEdit: boolean }) {
+export default function StandaloneMatchScoring({ id, canEdit, onMatchChange }: {
+  id: string; canEdit: boolean; onMatchChange?: (match: StoredStandaloneMatch | null) => void;
+}) {
   const [match, setMatch] = useState<StoredStandaloneMatch | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -17,6 +19,8 @@ export default function StandaloneMatchScoring({ id, canEdit }: { id: string; ca
   const lock = useRef(false);
   const pendingRef = useRef<Pending | null>(null);
   const latestVersion = useRef(0);
+
+  useEffect(() => { onMatchChange?.(match); }, [match, onMatchChange]);
 
   const refresh = useCallback(async () => {
     const value = await getStandaloneMatch(id);

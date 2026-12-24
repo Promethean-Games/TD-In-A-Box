@@ -24,6 +24,7 @@ export interface ReplayPresentationState {
   speed: 1 | 0.5;
   metadata: ReplayMetadata | null;
   intro?: PlayerIntroduction | null;
+  standaloneMatch?: boolean;
 }
 
 interface RelayMessage {
@@ -64,6 +65,7 @@ function relayErrorMessage(error: unknown, fallback: string): string {
 function isReplayPresentationState(value: unknown): value is ReplayPresentationState {
   if (!value || typeof value !== 'object') return false;
   const presentation = value as Record<string, unknown>;
+  if (presentation.standaloneMatch !== undefined && typeof presentation.standaloneMatch !== 'boolean') return false;
   if (presentation.intro !== undefined && presentation.intro !== null && !isPlayerIntroduction(presentation.intro)) return false;
   if (
     (presentation.mode !== 'LIVE' && presentation.mode !== 'REPLAY') ||
@@ -73,6 +75,23 @@ function isReplayPresentationState(value: unknown): value is ReplayPresentationS
   if (!presentation.metadata || typeof presentation.metadata !== 'object') return false;
   const metadata = presentation.metadata as Record<string, unknown>;
   if (!Array.isArray(metadata.players) || metadata.players.length !== 2) return false;
+  if (metadata.standalone !== undefined && metadata.standalone !== null) {
+    if (typeof metadata.standalone !== 'object') return false;
+    const score = metadata.standalone as Record<string, unknown>;
+    if (!Number.isSafeInteger(score.revision) || (score.revision as number) < 0 ||
+      !['8-Ball', '9-Ball', '10-Ball', 'One Pocket', 'Straight Pool', 'Banks', 'Other'].includes(String(score.gameType)) ||
+      !['SCHEDULED', 'IN_PROGRESS', 'COMPLETED'].includes(String(score.status)) ||
+      (score.breaker !== 0 && score.breaker !== 1) ||
+      (score.winner !== null && score.winner !== 0 && score.winner !== 1) ||
+      !Array.isArray(score.players) || score.players.length !== 2 ||
+      !score.players.every((player: unknown) => {
+        if (!player || typeof player !== 'object') return false;
+        const entry = player as Record<string, unknown>;
+        return typeof entry.name === 'string' && entry.name.length <= 100 &&
+          Number.isInteger(entry.raceTo) && (entry.raceTo as number) >= 1 && (entry.raceTo as number) <= 11 &&
+          Number.isSafeInteger(entry.score) && (entry.score as number) >= 0;
+      })) return false;
+  }
   return metadata.players.every((player) => (
     Boolean(player) &&
     typeof player === 'object' &&

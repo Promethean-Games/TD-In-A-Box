@@ -1,3 +1,6 @@
+import type { StandaloneMatchDetails, MatchPlayer } from '@/lib/standaloneMatch';
+import type { StandaloneMatchStatus, StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
+
 export interface ReplayPlayerSnapshot {
   id: string;
   name: string;
@@ -21,6 +24,7 @@ export interface ReplayMetadata {
   players: [ReplayPlayerSnapshot, ReplayPlayerSnapshot];
   raceTo: number | null;
   matchStatus: string | null;
+  standalone?: ReplayStandaloneScore | null;
 }
 
 export interface ReplaySnapshot {
@@ -648,7 +652,7 @@ export async function trimReplayClip(
           sample.draw(context, 0, 0, canvas.width, canvas.height);
           const sourceOffsetMs = sample.timestamp * 1000;
           const metadata = getReplayMetadataAt(clip, sourceOffsetMs);
-          if (metadata) drawHistoricalScoreboard(context, canvas.width, canvas.height, metadata);
+          if (metadata && metadata.standalone === undefined) drawHistoricalScoreboard(context, canvas.width, canvas.height, metadata);
           return canvas;
         }
       },
@@ -877,7 +881,9 @@ export class RollingReplayRecorder {
         }
         const durationMs = (chunk.duration ?? Math.round(1_000_000 / this.videoFrameRate)) / 1000;
         const timestampMs = chunk.timestamp / 1000;
-        let metadataForFrame = this.getMetadata();
+        const latestMetadata = this.getMetadata();
+        let metadataForFrame = latestMetadata.standalone !== undefined
+          ? { ...latestMetadata, standalone: null } : latestMetadata;
         for (let index = this.inputMetadataTimeline.length - 1; index >= 0; index -= 1) {
           if (this.inputMetadataTimeline[index].timestampMs <= timestampMs) {
             metadataForFrame = this.inputMetadataTimeline[index].metadata;
@@ -1041,4 +1047,24 @@ export class RollingReplayRecorder {
       }
     }
   }
+}
+export interface ReplayStandaloneScore {
+  revision: number;
+  gameType: StandaloneMatchDetails['gameType'];
+  status: StandaloneMatchStatus;
+  breaker: MatchPlayer;
+  winner: MatchPlayer | null;
+  players: [{ name: string; raceTo: number; score: number }, { name: string; raceTo: number; score: number }];
+}
+
+export function replayStandaloneScore(match: StoredStandaloneMatch): ReplayStandaloneScore {
+  const player = (index: 0 | 1) => ({
+    name: match.details.players[index].name,
+    raceTo: match.details.players[index].raceTo,
+    score: match.score.scores[index]
+  });
+  return {
+    revision: match.version, gameType: match.details.gameType, status: match.status,
+    breaker: match.score.breaker, winner: match.score.winner, players: [player(0), player(1)]
+  };
 }

@@ -23,7 +23,9 @@ import TdtvChat from '@/components/TdtvChat';
 import TdtvBracket from '@/components/TdtvBracket';
 import StandaloneViewerScore from '@/components/StandaloneViewerScore';
 import { usePublicStandaloneMatch } from '@/lib/usePublicStandaloneMatch';
-import { TdtvPlaybackControlLabel, TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
+import { TdtvPlaybackPill } from '@/components/TdtvPlaybackStatus';
+import type { ReplayMetadata } from '@/lib/instantReplay';
+import { usePlaybackControls } from '@/lib/usePlaybackControls';
 import { ReplayStinger, useReplayStinger } from '@/components/ReplayStinger';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { isStandaloneTdtvSite } from '@/lib/tdtvDomain';
@@ -117,9 +119,10 @@ export default function TdtvViewer() {
   const relayRef = useRef<ViewerChannelRelay | null>(null);
   const replayLastSeenAtRef = useRef(0);
   const { state: stingerState, start: startStinger, reset: resetStinger, finish: finishStinger } = useReplayStinger();
-  const [replayState, setReplayState] = useState<{ channelId: string; sessionId: string | undefined; mode: 'LIVE' | 'REPLAY' }>({
-    channelId: '', sessionId: undefined, mode: 'LIVE'
+  const [replayState, setReplayState] = useState<{ channelId: string; sessionId: string | undefined; mode: 'LIVE' | 'REPLAY'; metadata: ReplayMetadata | null; standaloneMatch: boolean }>({
+    channelId: '', sessionId: undefined, mode: 'LIVE', metadata: null, standaloneMatch: false
   });
+  const controls = usePlaybackControls();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const { isVideoReady, readiness } = useVideoReadiness();
   const [isVideoPaused, setIsVideoPaused] = useState(false);
@@ -231,6 +234,8 @@ export default function TdtvViewer() {
   const effectiveStream = relayStream ?? publishedStream;
   const isReplay = replayState.channelId === activeChannel.id &&
     replayState.sessionId === activePublication?.relaySessionId && replayState.mode === 'REPLAY';
+  const isStandalonePresentation = Boolean(standalone.record || activePublication?.tournamentId && activeTournament?.eventType === 'STANDALONE_MATCH' ||
+    (isReplay && (replayState.standaloneMatch || replayState.metadata?.standalone !== undefined)));
   const activeIntro = relayIntro?.channelId === activeChannel.id &&
     relayIntro.sessionId === activePublication?.relaySessionId && relayIntro.intro &&
     relayIntro.intro.expiresAt > Date.now() && !isReplay && directoryEntry?.status !== 'ENDED'
@@ -315,7 +320,8 @@ export default function TdtvViewer() {
     const relaySessionId = activePublication?.relaySessionId;
     const updatePresentation = (presentation: ReplayPresentationState) => {
       replayLastSeenAtRef.current = Date.now();
-      setReplayState({ channelId: channelKey, sessionId: relaySessionId, mode: presentation.mode });
+      setReplayState({ channelId: channelKey, sessionId: relaySessionId, mode: presentation.mode, metadata: presentation.metadata,
+        standaloneMatch: presentation.standaloneMatch === true });
       setRelayIntro({ channelId: channelKey, sessionId: relaySessionId, intro: presentation.intro ?? null });
     };
     resetStinger();
@@ -414,7 +420,7 @@ export default function TdtvViewer() {
     if (!isReplay) return;
     const timer = window.setInterval(() => {
       if (Date.now() - replayLastSeenAtRef.current > 15_000) {
-        setReplayState((current) => ({ ...current, mode: 'LIVE' }));
+        setReplayState((current) => ({ ...current, metadata: null }));
         resetStinger();
       }
     }, 3_000);
@@ -590,7 +596,9 @@ export default function TdtvViewer() {
 
       <div className="viewer-layout">
         <main className="viewer-main">
-          <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''} ${activeIntro ? 'viewer-player--intro' : ''}`} ref={playerRef}>
+          <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''} ${activeIntro ? 'viewer-player--intro' : ''} ${(isStandalonePresentation || activeIntro) && !isLobbyChannel ? 'viewer-player--standalone' : ''}`} ref={playerRef}
+            onPointerMove={controls.show} onPointerDown={controls.start} onKeyDownCapture={controls.show}
+            onFocusCapture={controls.focus} onBlurCapture={controls.blur}>
             {!isCompletedChannel && <ReplayStinger state={stingerState} onFinish={finishStinger} />}
             {isCompletedChannel && <ViewerEndedScreen />}
             {shouldAttemptLiveVideo ? (
@@ -616,7 +624,8 @@ export default function TdtvViewer() {
                 }}
               />
             ) : null}
-            {!isCompletedChannel && <BroadcastPlatformLogos />}
+            {!isCompletedChannel && <BroadcastPlatformLogos status={(isStandalonePresentation || activeIntro) && !isLobbyChannel
+              ? <TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady || isReplay} isReplay={isReplay} /> : undefined} />}
             {!isCompletedChannel && <TdBroadcastLogos logos={tdLogos} />}
             <div className="player-head">
               <button type="button" className="fullscreen-btn" onClick={toggleFullscreen} aria-label="Toggle fullscreen">
@@ -648,13 +657,12 @@ export default function TdtvViewer() {
                 <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
                 {lobbyError && <p role="status">{lobbyError}</p>}
               </div>
-            ) : (standalone.record || activeIntro) ? <div className="player-overlay player-overlay--compact">
-              <PlayerIntroduction intro={activeIntro} />
-              <TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />
-              {isReplay ? <p>Historical match scores are unavailable during replay.</p>
-                : standalone.record ? <StandaloneViewerScore record={standalone.record} /> : <p>Match score loading...</p>}
-            </div> : <ViewerMatchOverlay frame={activeOverlay} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />} />}
-            {!isCompletedChannel && <div className="player-controls">
+            ) : (isStandalonePresentation || activeIntro) ? <>
+              {isReplay ? replayState.metadata?.standalone ? <StandaloneViewerScore snapshot={replayState.metadata.standalone} /> : null
+                : activeIntro ? <PlayerIntroduction intro={activeIntro} />
+                  : standalone.record ? <StandaloneViewerScore record={standalone.record} /> : null}
+            </> : <ViewerMatchOverlay frame={activeOverlay} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />} />}
+            {!isCompletedChannel && <div className={`player-controls ${controls.visible ? '' : 'player-controls--hidden'}`}>
               <button
                 type="button"
                 className="player-control-button"
@@ -672,7 +680,6 @@ export default function TdtvViewer() {
                 {isMuted ? <VolumeX size={22} /> : <Volume2 size={22} />}
               </button>
               <div className="player-control-track" aria-hidden="true"><span /></div>
-              <TdtvPlaybackControlLabel isLobbyChannel={isLobbyChannel} isVideoReady={isVideoReady} isReplay={isReplay} />
               <button
                 type="button"
                 className="player-control-button"
