@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Dashboard from './Dashboard';
 import StandaloneMatchSetup from './StandaloneMatchSetup';
@@ -27,6 +27,8 @@ const server = vi.hoisted(() => ({
   end: vi.fn(),
   relayStop: vi.fn(),
   openRelay: vi.fn(),
+  replayEnabled: false,
+  replayStreams: [] as MediaStream[],
   phoneSessions: [] as import('@/lib/remoteCameraPairing').RemotePhoneCameraSession[]
 }));
 vi.mock('@/lib/supabase', () => ({
@@ -57,6 +59,19 @@ vi.mock('@/lib/remoteCameraPairing', async (importOriginal) => ({
   getRemotePhoneCameraSessions: () => server.phoneSessions,
   subscribeToRemotePhoneCameraSessions: () => () => {}
 }));
+vi.mock('@/lib/instantReplay', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/instantReplay')>(),
+  isReplayCaptureSupported: () => server.replayEnabled,
+  RollingReplayRecorder: class {
+    constructor(_metadata: unknown, private progress: (value: number) => void) {}
+    async start(stream: MediaStream) { server.replayStreams.push(stream); this.progress(30_000); return true; }
+    stop() {}
+    async capture() {
+      return { id: 'clip', blob: new Blob(['clip']), mimeType: 'video/webm', capturedAt: '2027-01-01T00:00:00Z',
+        durationMs: 30000, selectedStartMs: 0, selectedEndMs: 30000, initialMetadata: null, snapshots: [] };
+    }
+  }
+}));
 
 function Location() {
   const location = useLocation();
@@ -64,6 +79,12 @@ function Location() {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('Request', class {
+    url: string;
+    signal?: AbortSignal;
+    method = 'GET';
+    constructor(url: string, init?: RequestInit) { this.url = url; this.signal = init?.signal ?? undefined; }
+  });
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -78,9 +99,12 @@ beforeEach(() => {
   server.match = null;
   server.publication = null;
   server.phoneSessions = [];
+  server.replayEnabled = false;
+  server.replayStreams = [];
   server.listeners.clear();
   broadcastHostSession.stream = null;
   broadcastHostSession.relay = null;
+  broadcastHostSession.introducedRelaySessionId = undefined;
   server.getSession.mockResolvedValue({ data: { session: { user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } } }, error: null });
   server.from.mockImplementation(() => {
     const query = {
@@ -119,9 +143,225 @@ beforeEach(() => {
     return { data: null, error: { message: `Unexpected RPC ${name}` } };
   });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); Reflect.deleteProperty(navigator, 'mediaDevices'); });
 
 describe('standalone tournament routing', () => {
+  it.each(['STANDARD', 'STANDALONE_MATCH'] as const)('sends microphone audio over the existing relay for %s and restores it after replay', async (eventType) => {
+    const details: StoredStandaloneMatch['details'] = {
+      title: 'Cash match', venue: 'Hall', city: '', state: '', scheduledStart: '2027-01-01T12:00:00Z',
+      gameType: '9-Ball', payout: '', displayPayout: false,
+      players: [{ name: 'Alice', comment: '', raceTo: 2 }, { name: 'Bob', comment: '', raceTo: 3 }],
+      breakFormat: 'WINNER', openingBreaker: 0
+    };
+    const id = eventType === 'STANDARD' ? db.create('Standard event', 'SINGLE_ELIMINATION').id : 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    if (eventType === 'STANDALONE_MATCH') {
+      const snapshot = prepareStandaloneTournament(id, details);
+      snapshot.matches[0].state = 'READY';
+      server.row = { id, event_type: eventType, sync_revision: 1, sync_snapshot: snapshot, sync_deleted_at: null };
+      server.match = { tournamentId: id, details, status: 'SCHEDULED', version: 1,
+        score: { scores: [0, 0], breaker: 0, breakerRevision: 0, winner: null, history: [] } };
+    }
+    localStorage.setItem('tdiab_channel_registry', JSON.stringify([{
+      id: 'channel-1', number: 1001, type: 'TD', status: 'ACTIVE', entityType: 'TD',
+      entityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', entityName: 'Director channel', tier: 'PRO_PLUS', createdAt: '2027-01-01'
+    }]));
+    localStorage.setItem('tdiab_broadcast_runtime_config', JSON.stringify({
+      channelId: 'channel-1', cameraId: 'remote-phone-1', connectedCameraIds: ['remote-phone-1'],
+      cameraTableMap: { 'remote-phone-1': 1 }, streamStatus: 'STANDBY'
+    }));
+    class TestStream {
+      constructor(private tracks: MediaStreamTrack[] = []) {}
+      getTracks() { return this.tracks; }
+      getVideoTracks() { return this.tracks.filter((track) => track.kind === 'video'); }
+      getAudioTracks() { return this.tracks.filter((track) => track.kind === 'audio'); }
+    }
+    vi.stubGlobal('MediaStream', TestStream);
+    const makeTrack = (kind: string, id: string) => ({ kind, id, enabled: true, readyState: 'live', stop: vi.fn(), onended: null });
+    const video = makeTrack('video', 'camera');
+    const cameraAudio = makeTrack('audio', 'camera-audio');
+    const mic1 = makeTrack('audio', 'mic-1');
+    const mic2 = makeTrack('audio', 'mic-2');
+    const retryMic2 = makeTrack('audio', 'mic-2-retry');
+    const mic3 = makeTrack('audio', 'mic-3');
+    const mic4 = makeTrack('audio', 'mic-4');
+    const replayVideo = makeTrack('video', 'replay-video');
+    const replayAudio = makeTrack('audio', 'replay-audio');
+    const asTrack = (track: ReturnType<typeof makeTrack>) => track as unknown as MediaStreamTrack;
+    const camera = new TestStream([asTrack(video), asTrack(cameraAudio)]) as unknown as MediaStream;
+    const replay = new TestStream([asTrack(replayVideo), asTrack(replayAudio)]) as unknown as MediaStream;
+    const getUserMedia = vi.fn().mockResolvedValueOnce(new TestStream([asTrack(mic1)]))
+      .mockResolvedValueOnce(new TestStream([asTrack(mic2)]))
+      .mockResolvedValueOnce(new TestStream([asTrack(retryMic2)]))
+      .mockResolvedValueOnce(new TestStream([asTrack(mic3)]))
+      .mockResolvedValueOnce(new TestStream([asTrack(mic4)]));
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+      getUserMedia,
+      enumerateDevices: vi.fn().mockResolvedValue([
+        { kind: 'audioinput', deviceId: 'mic-1', label: 'USB mic' },
+        { kind: 'audioinput', deviceId: 'mic-2', label: 'Second mic' }
+      ])
+    } });
+    vi.stubGlobal('AudioContext', class {
+      state = 'running';
+      createMediaStreamSource() { return { connect: vi.fn(), disconnect: vi.fn() }; }
+      createAnalyser() { return { fftSize: 256, disconnect: vi.fn(), getByteTimeDomainData: (array: Uint8Array) => array.fill(128) }; }
+      close() { return Promise.resolve(); }
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn().mockReturnValue('blob:replay');
+      static revokeObjectURL = vi.fn();
+    });
+    broadcastHostSession.stream = camera;
+    server.phoneSessions = [{ cameraId: 'remote-phone-1', stream: camera, status: 'connected',
+      setPreviewState: vi.fn() } as unknown as import('@/lib/remoteCameraPairing').RemotePhoneCameraSession];
+    server.replayEnabled = true;
+    const updateStream = vi.fn().mockResolvedValue(undefined);
+    const updatePresentation = vi.fn().mockResolvedValue(undefined);
+    server.openRelay.mockImplementation(async (channelId: string, broadcastId: string, relaySessionId: string) => ({
+      channelId, broadcastId, relaySessionId, stop: server.relayStop, updateStream,
+      updateOverlay: vi.fn().mockResolvedValue(undefined), updatePresentation
+    }));
+    server.goLive.mockImplementation(async () => {
+      server.publication = { tournamentId: id, broadcastId: 'broadcast', relaySessionId: 'relay', channelId: 'channel-1',
+        channelNumber: '1001', tournamentName: 'Match', venueName: 'Hall', format: '9-Ball',
+        scheduledStart: null, timeZone: 'UTC', status: 'LIVE', publicInfo: {}, updatedAt: '2027-01-01',
+        heartbeatAt: null, cameraAvailable: true };
+      server.listeners.forEach((listener) => listener());
+      return server.publication;
+    });
+    const user = userEvent.setup();
+    const router = createMemoryRouter([
+      { path: '/', element: <div>Dashboard destination</div> },
+      { path: '/tournament/:id', element: <><Link to="/">Dashboard link</Link><Tournament /></> }
+    ], { initialEntries: ['/', `/tournament/${id}${eventType === 'STANDALONE_MATCH' ? '?standalone=1' : ''}`], initialIndex: 1 });
+    render(<RouterProvider router={router} />);
+    if (eventType === 'STANDARD') {
+      await screen.findByText('Standard event');
+      await user.click(screen.getByRole('button', { name: /Broadcast/ }));
+    }
+    await screen.findByRole('heading', { name: 'Camera Hub' });
+    if (eventType === 'STANDALONE_MATCH') {
+      await user.click(screen.getByRole('button', { name: 'Show Player Intro' }));
+      expect(await screen.findByRole('region', { name: 'Player introduction' })).toBeTruthy();
+      expect(server.openRelay).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Hide Player Intro' }));
+    } else {
+      expect(screen.queryByRole('button', { name: 'Show Player Intro' })).toBeNull();
+    }
+    await screen.findByRole('option', { name: 'USB mic' });
+    expect((screen.getByLabelText('Audio Input') as HTMLSelectElement).value).toBe('camera-audio');
+    await user.selectOptions(screen.getByLabelText('Audio Input'), 'mic-1');
+    await screen.findByText('Microphone Active');
+    if (eventType === 'STANDARD') {
+      await user.click(screen.getByRole('button', { name: /Roster/ }));
+      expect(mic1.stop).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: /Broadcast/ }));
+      expect((screen.getByLabelText('Audio Input') as HTMLSelectElement).value).toBe('mic-1');
+    }
+    await user.click(screen.getByRole('button', { name: 'Mute microphone' }));
+    expect(mic1.enabled).toBe(false);
+    const go = screen.getByRole('button', { name: 'Go live to TDTV channel' });
+    await waitFor(() => expect(go.hasAttribute('disabled')).toBe(false));
+    await user.click(go);
+    await user.click(screen.getByRole('checkbox', { name: /I agree this stream/ }));
+    await user.click(screen.getByRole('button', { name: 'Confirm and go live' }));
+    await waitFor(() => expect(server.openRelay).toHaveBeenCalledTimes(1));
+    if (eventType === 'STANDALONE_MATCH') {
+      await waitFor(() => expect(updatePresentation).toHaveBeenCalledWith(expect.objectContaining({
+        intro: expect.objectContaining({ gameType: '9-Ball', players: details.players })
+      })));
+      const before = updateStream.mock.calls.length;
+      await user.click(screen.getByRole('button', { name: 'Hide Player Intro' }));
+      await waitFor(() => expect(updatePresentation).toHaveBeenLastCalledWith(expect.objectContaining({ intro: null })));
+      await user.click(screen.getByRole('button', { name: 'Show Player Intro' }));
+      await waitFor(() => expect(updatePresentation).toHaveBeenLastCalledWith(expect.objectContaining({ intro: expect.any(Object) })));
+      expect(updateStream).toHaveBeenCalledTimes(before);
+      expect(server.openRelay).toHaveBeenCalledTimes(1);
+    }
+    const initial = server.openRelay.mock.calls[0][3] as MediaStream;
+    expect(initial.getVideoTracks()).toEqual([video]);
+    expect(initial.getAudioTracks()).toEqual([mic1]);
+    await waitFor(() => expect(server.replayStreams.at(-1)?.getAudioTracks()).toEqual([]));
+    await user.click(screen.getByRole('button', { name: 'Unmute microphone' }));
+    expect(mic1.enabled).toBe(true);
+    await waitFor(() => expect(server.replayStreams.at(-1)?.getAudioTracks()).toEqual([mic1]));
+    await waitFor(() => expect(updateStream).toHaveBeenCalled());
+    updateStream.mockRejectedValueOnce(new Error('Sender rejected microphone'));
+    await user.selectOptions(screen.getByLabelText('Audio Input'), 'mic-2');
+    expect((await within(screen.getByRole('region', { name: 'Microphone setup' })).findByRole('alert')).textContent).toContain('Sender rejected microphone');
+    expect(mic2.stop).toHaveBeenCalledTimes(1);
+    expect(mic1.stop).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Audio Input') as HTMLSelectElement).value).toBe('mic-1');
+    await user.click(screen.getByRole('button', { name: 'Retry microphone' }));
+    await waitFor(() => expect(updateStream.mock.calls.some(([s]) => s.getAudioTracks()[0] === retryMic2)).toBe(true));
+    await waitFor(() => expect(server.replayStreams.at(-1)?.getAudioTracks()).toEqual([retryMic2]));
+    expect(mic1.stop).toHaveBeenCalledTimes(1);
+    expect(video.stop).not.toHaveBeenCalled();
+    expect(server.relayStop).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Capture Instant Replay' }).hasAttribute('disabled')).toBe(false));
+    await user.click(screen.getByRole('button', { name: 'Capture Instant Replay' }));
+    const replayElement = await screen.findByLabelText('Captured instant replay preview');
+    Object.defineProperty(replayElement, 'captureStream', { value: () => replay });
+    fireEvent.loadedMetadata(replayElement);
+    const air = screen.getByRole('button', { name: 'Air Replay' });
+    await waitFor(() => expect(air.hasAttribute('disabled')).toBe(false));
+    await user.click(air);
+    await waitFor(() => expect(updateStream.mock.calls.some(([s]) => s === replay)).toBe(true));
+    const count = updateStream.mock.calls.length;
+    await user.selectOptions(screen.getByLabelText('Audio Input'), 'none');
+    await waitFor(() => expect((screen.getByLabelText('Audio Input') as HTMLSelectElement).value).toBe('none'));
+    await waitFor(() => expect(server.replayStreams.at(-1)?.getAudioTracks()).toEqual([]));
+    expect(updateStream.mock.calls.slice(count).every(([s]) => s === replay)).toBe(true);
+    expect(replay.getAudioTracks()).toEqual([replayAudio]);
+    await user.click(screen.getByRole('button', { name: 'Return to Live' }));
+    await waitFor(() => expect(updateStream.mock.calls.some(([s]) =>
+      s !== replay && s.getVideoTracks()[0] === video && s.getAudioTracks().length === 0)).toBe(true));
+    await user.selectOptions(screen.getByLabelText('Audio Input'), '');
+    await waitFor(() => expect(updateStream.mock.calls.some(([s]) => s.getAudioTracks()[0] === mic3)).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'Mute microphone' }));
+    await waitFor(() => expect(server.replayStreams.at(-1)?.getAudioTracks()).toEqual([]));
+    await user.click(screen.getByRole('button', { name: 'Air Replay' }));
+    await screen.findByText('INSTANT REPLAY ON AIR');
+    const beforeSwitch = updateStream.mock.calls.length;
+    await user.selectOptions(screen.getByLabelText('Audio Input'), 'mic-1');
+    await waitFor(() => expect(mic3.stop).toHaveBeenCalledTimes(1));
+    expect(mic4.enabled).toBe(false);
+    expect(updateStream.mock.calls.slice(beforeSwitch).every(([s]) => s === replay)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Return to Live' }));
+    await waitFor(() => expect(updateStream.mock.calls.some(([s]) =>
+      s !== replay && s.getVideoTracks()[0] === video && s.getAudioTracks()[0] === mic4)).toBe(true));
+    expect(camera.getAudioTracks()).toEqual([cameraAudio]);
+    expect(cameraAudio.stop).not.toHaveBeenCalled();
+    expect(video.stop).not.toHaveBeenCalled();
+    expect(server.openRelay).toHaveBeenCalledTimes(1);
+    expect(server.relayStop).not.toHaveBeenCalled();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    await user.click(screen.getByRole('link', { name: 'Dashboard link' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Broadcast in Progress' });
+    await user.click(within(dialog).getByRole('button', { name: 'Stay Live' }));
+    expect(screen.queryByRole('dialog', { name: 'Broadcast in Progress' })).toBeNull();
+    expect(server.relayStop).not.toHaveBeenCalled();
+    expect(server.end).not.toHaveBeenCalled();
+    await router.navigate(-1);
+    dialog = await screen.findByRole('dialog', { name: 'Broadcast in Progress' });
+    server.end.mockRejectedValueOnce(new Error('Network failed'));
+    await user.click(within(dialog).getByRole('button', { name: 'End Broadcast & Leave' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Network failed');
+    expect(screen.queryByText('Dashboard destination')).toBeNull();
+    expect(server.relayStop).not.toHaveBeenCalled();
+    let finish!: (value: TdtvBroadcastDirectoryEntry) => void;
+    server.end.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await user.click(within(dialog).getByRole('button', { name: 'Retry End Broadcast & Leave' }));
+    expect(screen.queryByText('Dashboard destination')).toBeNull();
+    finish({ ...server.publication!, status: 'ENDED' });
+    await screen.findByText('Dashboard destination');
+    expect(server.relayStop).toHaveBeenCalledOnce();
+  });
   it('creates a match, opens the real tournament broadcast hub, and reopens it from the dashboard', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/']}><Routes>
@@ -204,7 +444,7 @@ describe('standalone tournament routing', () => {
     await screen.findByRole('heading', { name: 'Camera Hub' });
     expect(screen.getByRole('region', { name: 'Microphone setup' })).toBeTruthy();
     expect(screen.getByLabelText('Audio Input')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Mute setup microphone' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mute microphone' })).toBeTruthy();
   });
 
   it('attaches a missing snapshot and caches the authoritative projected result', async () => {

@@ -49,6 +49,26 @@ describe('viewer replay presentation signaling', () => {
     await relay.stop();
   });
 
+  it('receives the authoritative intro snapshot, dismissal and replay state', async () => {
+    const onPresentation = vi.fn();
+    const relay = await createViewerChannelRelay('table', vi.fn(), undefined, undefined, undefined, onPresentation, 'session');
+    const viewerId = channel.send.mock.calls[0][0].payload.viewerId as string;
+    const intro = { startedAt: 1000, expiresAt: 11000, gameType: '9-Ball',
+      players: [{ name: 'Alice', comment: 'Fargo 503', raceTo: 7 }, { name: 'Bob', comment: '', raceTo: 9 }] };
+    const send = (payload: unknown, target?: string) => receiver({ payload: { type: 'host-presentation-state', viewerId: target, payload } });
+    send({ mode: 'LIVE', speed: 1, metadata: null, intro }, 'other');
+    expect(onPresentation).not.toHaveBeenCalled();
+    send({ mode: 'LIVE', speed: 1, metadata: null, intro }, viewerId);
+    send({ mode: 'REPLAY', speed: 1, metadata: null, intro });
+    send({ mode: 'LIVE', speed: 1, metadata: null, intro: null });
+    expect(onPresentation.mock.calls.map(([state]) => [state.mode, state.intro])).toEqual([
+      ['LIVE', intro], ['REPLAY', intro], ['LIVE', null]
+    ]);
+    send({ mode: 'LIVE', speed: 1, metadata: null, intro: { ...intro, expiresAt: 999999 } });
+    expect(onPresentation).toHaveBeenCalledTimes(3);
+    await relay.stop();
+  });
+
   it('starts the stinger only on relay switch messages, not presentation snapshots or heartbeats', async () => {
     let stinger = initialStingerState;
     const relay = await createViewerChannelRelay(

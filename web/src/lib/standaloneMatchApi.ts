@@ -1,5 +1,5 @@
 import {
-  endTdtvBroadcast, goLiveTdtvBroadcast, publishTdtvBroadcast,
+  goLiveTdtvBroadcast, publishTdtvBroadcast,
   type TdtvBroadcastDirectoryEntry, type TdtvBroadcastPublishInput
 } from '@/lib/broadcastDirectory';
 import { supabase } from '@/lib/supabase';
@@ -257,10 +257,6 @@ export async function getStandaloneMatchHistory(): Promise<StandaloneHistoryEntr
 export async function getPublicStandaloneMatch(broadcastId: string): Promise<PublicStandaloneRecord | null> {
   const data = await callRpc('get_public_standalone_match', { p_broadcast_id: broadcastId });
   return data === null ? null : readPublicRecord(data);
-}
-
-export function endStandaloneBroadcast(channelId: string, broadcastId: string): Promise<TdtvBroadcastDirectoryEntry> {
-  return endTdtvBroadcast(channelId, broadcastId);
 }
 
 let standaloneSubscriptionSequence = 0;

@@ -3,7 +3,6 @@ import type { StandaloneMatchDetails } from './standaloneMatch';
 
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
-  endBroadcast: vi.fn(),
   publishBroadcast: vi.fn(),
   goLive: vi.fn(),
   channel: vi.fn(),
@@ -13,12 +12,12 @@ vi.mock('./supabase', () => ({
   supabase: { rpc: mocks.rpc, channel: mocks.channel, removeChannel: mocks.removeChannel }
 }));
 vi.mock('./broadcastDirectory', () => ({
-  endTdtvBroadcast: mocks.endBroadcast, publishTdtvBroadcast: mocks.publishBroadcast,
+  publishTdtvBroadcast: mocks.publishBroadcast,
   goLiveTdtvBroadcast: mocks.goLive
 }));
 
 import {
-  createStandaloneMatch, endStandaloneBroadcast, getPublicStandaloneMatch, getStandaloneMatch,
+  createStandaloneMatch, getPublicStandaloneMatch, getStandaloneMatch,
   getOpenStandaloneMatches, getStandaloneMatchHistory, goLiveStandaloneBroadcast, mutateStandaloneMatch, scheduleStandaloneBroadcast,
   subscribeToPublicStandaloneMatch
 } from './standaloneMatchApi';
@@ -76,14 +75,11 @@ describe('standalone match data access', () => {
     expect(JSON.stringify(result)).not.toContain('private payout');
   });
 
-  it('reads owner history and uses the existing broadcast end service', async () => {
+  it('reads owner history', async () => {
     mocks.rpc.mockResolvedValue({ data: [{
       ...stored, broadcastId: 'broadcast', channelId: 'channel', broadcastStartedAt: null, broadcastEndedAt: null
     }], error: null });
     expect((await getStandaloneMatchHistory())[0].broadcastId).toBe('broadcast');
-    mocks.endBroadcast.mockResolvedValue({ status: 'ENDED' });
-    expect(await endStandaloneBroadcast('channel', 'broadcast')).toEqual({ status: 'ENDED' });
-    expect(mocks.endBroadcast).toHaveBeenCalledWith('channel', 'broadcast');
   });
 
   it('validates the signed-in director open match list', async () => {

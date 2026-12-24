@@ -1,5 +1,0 @@
-.match-page .broadcast-preview-stage { position: relative; overflow: hidden; width: min(100%, 640px); aspect-ratio: 16 / 9; background: #000; border: 1px solid #8794a2; border-radius: 10px; margin: 12px 0; }
-.match-page .broadcast-preview-stage video { width: 100%; height: 100%; object-fit: contain; }
-.match-page .broadcast-preview-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; }
-.match-page .standalone-broadcast-agreement { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
-.match-page .standalone-broadcast-agreement input { width: 24px; min-height: 24px; }

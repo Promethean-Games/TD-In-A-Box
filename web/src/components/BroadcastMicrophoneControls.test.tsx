@@ -59,20 +59,83 @@ afterEach(() => {
 });
 
 describe('microphone setup', () => {
+  it('keeps the previous microphone until the receiver accepts its replacement', async () => {
+    const first = makeStream();
+    const next = makeStream();
+    let accept!: () => void;
+    const onChange = vi.fn().mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve; }));
+    media.getUserMedia.mockResolvedValueOnce(first.stream).mockResolvedValueOnce(next.stream);
+    const user = userEvent.setup();
+    render(<BroadcastMicrophoneControls onChange={onChange} />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    await screen.findByRole('option', { name: 'USB microphone' });
+    await user.selectOptions(screen.getByLabelText('Audio Input'), 'mic-1');
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect(first.track.stop).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Audio Input') as HTMLSelectElement).value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Mute microphone' }));
+    expect(first.track.enabled).toBe(false);
+    expect(next.track.enabled).toBe(false);
+    await act(async () => { accept(); });
+    await waitFor(() => expect(first.track.stop).toHaveBeenCalledTimes(1));
+    expect(next.track.enabled).toBe(false);
+    expect(next.track.stop).not.toHaveBeenCalled();
+  });
+
+  it('retains the previous microphone and selection if the receiver rejects a replacement', async () => {
+    const first = makeStream();
+    const next = makeStream();
+    const onChange = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Audio replacement failed'));
+    media.getUserMedia.mockResolvedValueOnce(first.stream).mockResolvedValueOnce(next.stream);
+    const user = userEvent.setup();
+    render(<BroadcastMicrophoneControls onChange={onChange} />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    await screen.findByRole('option', { name: 'USB microphone' });
+    await user.selectOptions(screen.getByLabelText('Audio Input'), 'mic-1');
+    expect((await screen.findByRole('alert')).textContent).toContain('Audio replacement failed');
+    expect(first.track.stop).not.toHaveBeenCalled();
+    expect(next.track.stop).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText('Audio Input') as HTMLSelectElement).value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Mute microphone' }));
+    expect(first.track.enabled).toBe(false);
+  });
+
+  it('restores the previous microphone if the replacement disconnects during handoff', async () => {
+    const first = makeStream();
+    const next = makeStream();
+    let accept!: () => void;
+    const onChange = vi.fn().mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve; }))
+      .mockResolvedValueOnce(undefined);
+    media.getUserMedia.mockResolvedValueOnce(first.stream).mockResolvedValueOnce(next.stream);
+    const user = userEvent.setup();
+    render(<BroadcastMicrophoneControls onChange={onChange} />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    await screen.findByRole('option', { name: 'USB microphone' });
+    await user.selectOptions(screen.getByLabelText('Audio Input'), 'mic-1');
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    next.track.readyState = 'ended';
+    await act(async () => { accept(); });
+    expect((await screen.findByRole('alert')).textContent).toContain('disconnected during the switch');
+    expect(onChange).toHaveBeenLastCalledWith(first.track, '');
+    expect(first.track.stop).not.toHaveBeenCalled();
+    expect(next.track.stop).toHaveBeenCalledTimes(1);
+  });
   it('captures independently, switches devices, preserves mute and releases resources', async () => {
     const first = makeStream();
     const second = makeStream();
     const third = makeStream();
     media.getUserMedia.mockResolvedValueOnce(first.stream).mockResolvedValueOnce(second.stream).mockResolvedValueOnce(third.stream);
     const user = userEvent.setup();
-    const view = render(<BroadcastMicrophoneControls />);
+    const view = render(<BroadcastMicrophoneControls onChange={vi.fn().mockResolvedValue(undefined)} />);
     expect(await screen.findByRole('option', { name: 'USB microphone' })).toBeTruthy();
-    expect(screen.getByText(/do not change audio sent to viewers/)).toBeTruthy();
+    expect(await screen.findByText('Microphone Active')).toBeTruthy();
     expect(media.getUserMedia).toHaveBeenCalledWith({ video: false, audio: true });
     await waitFor(() => expect((screen.getByLabelText('Microphone input level') as HTMLMeterElement).value).toBe(50));
     expect(contexts[0].source.connect).toHaveBeenCalledWith(contexts[0].analyser);
 
-    await user.click(screen.getByRole('button', { name: 'Mute setup microphone' }));
+    await user.click(screen.getByRole('button', { name: 'Mute microphone' }));
     expect(first.track.enabled).toBe(false);
     expect((screen.getByLabelText('Microphone input level') as HTMLMeterElement).value).toBe(0);
     await user.selectOptions(screen.getByLabelText('Audio Input'), 'mic-1');
@@ -83,7 +146,7 @@ describe('microphone setup', () => {
     expect(first.track.stop).toHaveBeenCalledTimes(1);
     expect(contexts[0].source.disconnect).toHaveBeenCalled();
     expect(contexts[0].close).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('button', { name: 'Unmute setup microphone' }));
+    await user.click(screen.getByRole('button', { name: 'Unmute microphone' }));
     expect(second.track.enabled).toBe(true);
 
     await user.selectOptions(screen.getByLabelText('Audio Input'), 'mic-2');
@@ -101,7 +164,7 @@ describe('microphone setup', () => {
     const next = makeStream();
     media.getUserMedia.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError')).mockResolvedValueOnce(next.stream);
     const user = userEvent.setup();
-    const view = render(<BroadcastMicrophoneControls />);
+    const view = render(<BroadcastMicrophoneControls onChange={vi.fn().mockResolvedValue(undefined)} />);
     expect((await screen.findByRole('alert')).textContent).toContain('permission denied');
     await user.click(screen.getByRole('button', { name: 'Retry microphone' }));
     await waitFor(() => expect(contexts).toHaveLength(1));
@@ -113,7 +176,7 @@ describe('microphone setup', () => {
   it('reports disconnection, refreshes the device list, and releases the meter', async () => {
     const first = makeStream();
     media.getUserMedia.mockResolvedValue(first.stream);
-    render(<BroadcastMicrophoneControls />);
+    render(<BroadcastMicrophoneControls onChange={vi.fn().mockResolvedValue(undefined)} />);
     await waitFor(() => expect(first.track.onended).not.toBeNull());
     media.enumerateDevices.mockResolvedValue([{ kind: 'audioinput', deviceId: 'mic-3', label: 'Bluetooth microphone' }]);
     act(() => { first.track.onended?.(); media.dispatchEvent(new Event('devicechange')); });
@@ -128,11 +191,15 @@ describe('microphone setup', () => {
     let resolve!: (stream: MediaStream) => void;
     media.getUserMedia.mockReturnValue(new Promise<MediaStream>((done) => { resolve = done; }));
     const user = userEvent.setup();
-    const view = render(<BroadcastMicrophoneControls />);
+    const onChange = vi.fn().mockResolvedValue(undefined);
+    const view = render(<BroadcastMicrophoneControls onChange={onChange} />);
     await user.selectOptions(screen.getByLabelText('Audio Input'), 'none');
-    view.unmount();
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(null, 'none'));
     await act(async () => { resolve(late.stream); });
     expect(late.track.stop).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText('Audio Input') as HTMLSelectElement).value).toBe('none');
     expect(contexts).toHaveLength(0);
+    view.unmount();
   });
 });

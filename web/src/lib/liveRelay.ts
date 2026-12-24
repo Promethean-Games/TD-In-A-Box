@@ -4,6 +4,7 @@ import { authorizeLiveBroadcast, clearLiveBroadcastAuthorization, markLiveBroadc
 import { getTdtvBroadcastByChannelId, subscribeToTdtvBroadcastDirectory } from '@/lib/broadcastDirectory';
 import type { ReplayMetadata } from '@/lib/instantReplay';
 import type { BroadcastOverlayFrame } from '@/lib/broadcast';
+import { isPlayerIntroduction, type PlayerIntroduction } from '@/lib/playerIntroduction';
 
 type RelayMessageType =
   | 'viewer-ready'
@@ -22,6 +23,7 @@ export interface ReplayPresentationState {
   mode: 'LIVE' | 'REPLAY';
   speed: 1 | 0.5;
   metadata: ReplayMetadata | null;
+  intro?: PlayerIntroduction | null;
 }
 
 interface RelayMessage {
@@ -62,6 +64,7 @@ function relayErrorMessage(error: unknown, fallback: string): string {
 function isReplayPresentationState(value: unknown): value is ReplayPresentationState {
   if (!value || typeof value !== 'object') return false;
   const presentation = value as Record<string, unknown>;
+  if (presentation.intro !== undefined && presentation.intro !== null && !isPlayerIntroduction(presentation.intro)) return false;
   if (
     (presentation.mode !== 'LIVE' && presentation.mode !== 'REPLAY') ||
     (presentation.speed !== 1 && presentation.speed !== 0.5)
@@ -400,11 +403,33 @@ export async function createHostChannelRelay(
         if (isClosed || currentStream !== stream) return;
         const nextVideoTrack = stream.getVideoTracks()[0] ?? null;
         const nextAudioTrack = stream.getAudioTracks()[0] ?? null;
+        if (audioOnly) {
+          const senders: RTCRtpSender[] = [];
+          peersByViewerId.forEach((peer) => {
+            peer.getTransceivers().forEach((transceiver) => {
+              const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track.kind;
+              if (kind === 'audio') senders.push(transceiver.sender);
+            });
+          });
+          const previousTracks = senders.map((sender) => sender.track);
+          const results = await Promise.allSettled(senders.map((sender) => sender.replaceTrack(nextAudioTrack)));
+          const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+          if (failure) {
+            const rollback = await Promise.allSettled(senders.map((sender, index) =>
+              results[index].status === 'fulfilled' ? sender.replaceTrack(previousTracks[index]) : Promise.resolve()
+            ));
+            if (rollback.some((result) => result.status === 'rejected')) {
+              onError?.('Unable to restore audio for all viewers after the microphone switch failed.');
+            }
+            onError?.(relayErrorMessage(failure.reason, 'Failed to switch the live audio track.'));
+            throw failure.reason;
+          }
+          return;
+        }
         const replacements: Promise<void>[] = [];
         peersByViewerId.forEach((peer) => {
           peer.getTransceivers().forEach((transceiver) => {
             const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track.kind;
-            if (audioOnly && kind !== 'audio') return;
             const track = kind === 'video' ? nextVideoTrack : kind === 'audio' ? nextAudioTrack : undefined;
             if (track === undefined) return;
             replacements.push(transceiver.sender.replaceTrack(track).catch((error) => {

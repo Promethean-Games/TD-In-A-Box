@@ -1,4 +1,4 @@
-import { BrowserRouter, HashRouter, Routes, Route, useLocation, Navigate, matchPath } from 'react-router-dom';
+import { createBrowserRouter, createHashRouter, RouterProvider, Routes, Route, useLocation, Navigate, matchPath } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getCurrentUser, initializeAuth, subscribeToAuthChanges } from '@/lib/auth';
@@ -16,7 +16,7 @@ import Dashboard from '@/pages/Dashboard';
 import Tournament from '@/pages/Tournament';
 import TournamentSetup from '@/pages/TournamentSetup';
 import StandaloneMatchSetup from '@/pages/StandaloneMatchSetup';
-import StandaloneMatchManage from '@/pages/StandaloneMatchManage';
+import LegacyMatchRedirect from '@/pages/LegacyMatchRedirect';
 import Tournaments from '@/pages/Tournaments';
 import Toc from '@/pages/Toc';
 import Workspace from '@/pages/Workspace';
@@ -39,6 +39,8 @@ import {
 
 import './App.css';
 
+let appRouter: ReturnType<typeof createBrowserRouter> | null = null;
+
 function App() {
   const { hydrate } = useTournamentStore();
   const [, setAuthVersion] = useState(0);
@@ -49,9 +51,11 @@ function App() {
       (import.meta.env.VITE_TDTV_PUBLIC_BUILD === 'true' ? 'tdtv' : undefined)
   );
   const isPublicTdtvSite = portalTarget === 'tdtv';
-  const AppRouter = portalTarget === 'directors' || portalTarget === 'admin'
-    ? BrowserRouter
-    : HashRouter;
+  if (!appRouter) {
+    const routes = [{ path: '*', element: <AppLayout /> }];
+    appRouter = portalTarget === 'directors' || portalTarget === 'admin'
+      ? createBrowserRouter(routes) : createHashRouter(routes);
+  }
 
   useEffect(() => {
     hydrate();
@@ -115,10 +119,10 @@ function App() {
   }, [hydrate, isPublicTdtvSite, portalTarget]);
 
   return (
-    <AppRouter>
+    <>
       {cameraPresenceError && <div className="runtime-banner" role="alert">{cameraPresenceError}</div>}
-      <AppLayout />
-    </AppRouter>
+      <RouterProvider router={appRouter} />
+    </>
   );
 }
 
@@ -206,7 +210,7 @@ export function AppLayout() {
                   <Route path="/tournament/new" element={<TournamentSetup />} />
                   <Route path="/match/new" element={<StandaloneMatchSetup />} />
                   <Route path="/match/:id/edit" element={<StandaloneMatchSetup />} />
-                  <Route path="/match/:id" element={<StandaloneMatchManage />} />
+                  <Route path="/match/:id" element={<LegacyMatchRedirect />} />
                   <Route path="/tournament/:id" element={<Tournament />} />
                   <Route path="/tournament/:id/workspace" element={<Workspace />} />
                   <Route path="/broadcast/:id" element={<BroadcastView />} />
@@ -233,7 +237,7 @@ export function AppLayout() {
                 <Route path="/tournament/new" element={<TournamentSetup />} />
                 <Route path="/match/new" element={<StandaloneMatchSetup />} />
                 <Route path="/match/:id/edit" element={<StandaloneMatchSetup />} />
-                <Route path="/match/:id" element={<StandaloneMatchManage />} />
+                <Route path="/match/:id" element={<LegacyMatchRedirect />} />
                 <Route path="/tournament/:id" element={<Tournament />} />
                 <Route path="/tournament/:id/workspace" element={<Workspace />} />
                 <Route path="/broadcast/:id" element={<BroadcastView />} />

@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createTrimmedReplayClip,
   getReplayMetadataAt,
   RollingReplayWindow,
+  RollingReplayRecorder,
   type ReplayClip,
   type ReplayMetadata
 } from './instantReplay';
@@ -21,6 +22,29 @@ const metadata = (score: number): ReplayMetadata => ({
   ],
   raceTo: 5,
   matchStatus: 'IN_PROGRESS'
+});
+
+describe('replay audio privacy', () => {
+  it('discards a queued raw audio sample when its source is muted', async () => {
+    const recorder = new RollingReplayRecorder(() => metadata(0), () => {}, () => {});
+    recorder['stopped'] = false;
+    const close = vi.fn();
+    const sample = { close } as unknown as AudioData;
+    let deliver!: (value: ReadableStreamReadResult<AudioData>) => void;
+    const reader = {
+      read: vi.fn().mockImplementationOnce(() => new Promise<ReadableStreamReadResult<AudioData>>((resolve) => { deliver = resolve; }))
+        .mockResolvedValueOnce({ done: true, value: undefined })
+    } as unknown as ReadableStreamDefaultReader<AudioData>;
+    const encode = vi.fn();
+    const encoder = { encode, encodeQueueSize: 0, state: 'configured' } as unknown as AudioEncoder;
+    const track = { enabled: true, readyState: 'live' } as MediaStreamTrack;
+    const pumping = recorder['pumpAudio'](reader, encoder, track);
+    track.enabled = false;
+    deliver({ done: false, value: sample });
+    await pumping;
+    expect(encode).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+  });
 });
 
 function fakeVideoChunk(type: 'key' | 'delta', timestampMs: number, byteValue: number) {

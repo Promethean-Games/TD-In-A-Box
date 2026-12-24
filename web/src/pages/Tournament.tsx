@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -22,7 +22,8 @@ import {
   Video
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams, UNSAFE_DataRouterContext } from 'react-router-dom';
+import BroadcastNavigationGuard from '@/components/BroadcastNavigationGuard';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
@@ -100,6 +101,8 @@ import {
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastPreviewStage from '@/components/broadcast/BroadcastPreviewStage';
 import BroadcastMicrophoneControls from '@/components/BroadcastMicrophoneControls';
+import { createPlayerIntroduction, type PlayerIntroduction } from '@/lib/playerIntroduction';
+import { composeLiveMedia, composeReplayMedia, type LiveAudioSelection } from '@/lib/liveMicrophone';
 import { requestLocalBroadcastMedia } from '@/lib/broadcastMedia';
 import { useBroadcastController } from '@/lib/useBroadcastController';
 import { useBroadcastViewerCount } from '@/lib/viewerPresence';
@@ -233,6 +236,7 @@ function getTournamentStageLabel(matchCount: number, status: 'DRAFT' | 'READY' |
 }
 
 export default function Tournament() {
+  const dataRouter = useContext(UNSAFE_DataRouterContext);
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const standaloneRoute = searchParams.get('standalone') === '1';
@@ -273,6 +277,7 @@ export default function Tournament() {
   const [draggingManualSeedId, setDraggingManualSeedId] = useState<string | null>(null);
   const [isManualSeedModalOpen, setIsManualSeedModalOpen] = useState(false);
   const [workflowTab, setWorkflowTab] = useState<WorkflowTab>('ROSTER');
+  const [broadcastHubOpened, setBroadcastHubOpened] = useState(false);
   const [payoutPositionsInput, setPayoutPositionsInput] = useState<number>(3);
   const [payoutShareDraft, setPayoutShareDraft] = useState<number[]>([]);
   const [isPayoutOverrideOpen, setIsPayoutOverrideOpen] = useState(false);
@@ -369,13 +374,59 @@ export default function Tournament() {
   const replayOutputStreamRef = useRef<MediaStream | null>(null);
   const replayAiringRef = useRef(false);
   const replayLiveStreamRef = useRef(activePreviewStream);
-  replayLiveStreamRef.current = activePreviewStream;
+  const liveAudioRef = useRef<LiveAudioSelection>({ kind: 'camera' });
+  const [replayAudioRevision, setReplayAudioRevision] = useState(0);
+  const liveCameraRef = useRef(activePreviewStream);
+  liveCameraRef.current = activePreviewStream;
+  replayLiveStreamRef.current = activePreviewStream ? composeLiveMedia(activePreviewStream, liveAudioRef.current) : null;
   const replayPresentationRef = useRef<ReplayPresentationState>({ mode: 'LIVE', speed: 1, metadata: null });
+  const [playerIntro, setPlayerIntro] = useState<PlayerIntroduction | null>(null);
+  const playerIntroRef = useRef<PlayerIntroduction | null>(null);
+  const [introBusy, setIntroBusy] = useState(false);
   const lastSentReplayPresentationRef = useRef('');
   const pendingIncomingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const matchCarouselTrackRef = useRef<HTMLDivElement | null>(null);
   const matchCarouselCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [matchCarouselScrollTracker] = useState(createCarouselScrollTracker);
+
+  const invalidateReplayAudio = useCallback(() => {
+    const recorder = replayRecorderRef.current;
+    replayRecorderRef.current = null;
+    void recorder?.stop();
+    setReplayAvailableMs(0);
+    setReplayAudioRevision((value) => value + 1);
+  }, []);
+
+  const handleMicrophoneChange = useCallback(async (track: MediaStreamTrack | null, deviceId: string) => {
+    invalidateReplayAudio();
+    const next: LiveAudioSelection = deviceId === 'camera-audio' ? { kind: 'camera' }
+      : track ? { kind: 'microphone', track } : { kind: 'none' };
+    const camera = liveCameraRef.current;
+    const relay = liveRelayRef.current;
+    if (camera && relay && !replayAiringRef.current) {
+      await relay.updateStream(composeLiveMedia(camera, next));
+      const latestCamera = liveCameraRef.current;
+      if (latestCamera && latestCamera !== camera && !replayAiringRef.current) {
+        try {
+          await relay.updateStream(composeLiveMedia(latestCamera, next));
+        } catch (error) {
+          try {
+            await relay.updateStream(composeLiveMedia(latestCamera, liveAudioRef.current));
+          } catch (restoreError) {
+            console.error('Unable to restore the previous broadcast audio:', restoreError);
+          }
+          throw error;
+        }
+      }
+    }
+    liveAudioRef.current = next;
+    invalidateReplayAudio();
+    const currentCamera = liveCameraRef.current;
+    replayLiveStreamRef.current = currentCamera ? composeLiveMedia(currentCamera, next) : null;
+    if (relay && currentCamera && !replayAiringRef.current) {
+      publishBroadcastLiveStream(relay.channelId, composeLiveMedia(currentCamera, next));
+    }
+  }, [invalidateReplayAudio]);
 
   const setFocusedMatch = useCallback((matchId: string) => {
     matchCarouselScrollTracker.cancel();
@@ -509,6 +560,10 @@ export default function Tournament() {
       setWorkflowTab('BROADCAST');
     }
   }, [currentTournament.id, id, isStandalone]);
+
+  useEffect(() => {
+    if (workflowTab === 'BROADCAST') setBroadcastHubOpened(true);
+  }, [workflowTab]);
 
   useEffect(() => {
     if (!isBracketExpanded) return;
@@ -682,14 +737,54 @@ export default function Tournament() {
   const replayMetadataGetterRef = useRef(buildReplayMetadata);
   replayMetadataGetterRef.current = buildReplayMetadata;
   const publishReplayPresentation = useCallback((presentation: ReplayPresentationState) => {
-    replayPresentationRef.current = presentation;
-    const serialized = JSON.stringify(presentation);
+    const combined = { ...presentation, intro: playerIntroRef.current };
+    replayPresentationRef.current = combined;
+    const serialized = JSON.stringify(combined);
     if (serialized === lastSentReplayPresentationRef.current) return;
     lastSentReplayPresentationRef.current = serialized;
-    void liveRelayRef.current?.updatePresentation(presentation).catch((error) => {
+    void liveRelayRef.current?.updatePresentation(combined).catch((error) => {
       setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV replay presentation.');
     });
   }, []);
+
+  const updatePlayerIntro = useCallback((intro: PlayerIntroduction | null, publish: boolean) => {
+    playerIntroRef.current = intro;
+    setPlayerIntro(intro);
+    if (publish) publishReplayPresentation(replayPresentationRef.current);
+  }, [publishReplayPresentation]);
+
+  useEffect(() => {
+    if ((currentTdtvPublication?.status === 'ENDED' || currentTdtvPublication?.status === 'CANCELLED') && playerIntroRef.current) {
+      updatePlayerIntro(null, false);
+    }
+  }, [currentTdtvPublication?.status, updatePlayerIntro]);
+
+  useEffect(() => {
+    if (!playerIntro) return;
+    const timer = window.setTimeout(() => {
+      if (playerIntroRef.current === playerIntro) {
+        updatePlayerIntro(null, broadcastConfig.streamStatus === 'LIVE');
+      }
+    }, Math.max(0, playerIntro.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [playerIntro, broadcastConfig.streamStatus, updatePlayerIntro]);
+
+  const handlePlayerIntro = async () => {
+    if (playerIntroRef.current) {
+      updatePlayerIntro(null, broadcastConfig.streamStatus === 'LIVE');
+      return;
+    }
+    if (!id || introBusy) return;
+    setIntroBusy(true);
+    try {
+      const match = await getStandaloneMatch(id);
+      updatePlayerIntro(createPlayerIntroduction(match.details), broadcastConfig.streamStatus === 'LIVE');
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'Unable to load player introduction.');
+    } finally {
+      setIntroBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!isReplayAiring) return;
@@ -720,11 +815,11 @@ export default function Tournament() {
     setReplayBufferError(null);
     const recorder = new RollingReplayRecorder(
       () => replayMetadataGetterRef.current(),
-      (availableMs) => setReplayAvailableMs(availableMs),
-      setReplayBufferError
+      (availableMs) => { if (replayRecorderRef.current === recorder) setReplayAvailableMs(availableMs); },
+      (message) => { if (replayRecorderRef.current === recorder) setReplayBufferError(message); }
     );
     replayRecorderRef.current = recorder;
-    void recorder.start(activePreviewStream).then((started) => {
+    void recorder.start(composeReplayMedia(activePreviewStream, liveAudioRef.current)).then((started) => {
       if (!started && replayRecorderRef.current === recorder) {
         replayRecorderRef.current = null;
       }
@@ -737,7 +832,8 @@ export default function Tournament() {
     activePreviewStream,
     broadcastConfig.streamStatus,
     canUseInstantReplay,
-    replayCaptureSupported
+    replayCaptureSupported,
+    replayAudioRevision
   ]);
 
   useEffect(() => {
@@ -765,7 +861,9 @@ export default function Tournament() {
     replayCaptureLockRef.current = true;
     setReplayCapturePending(true);
     try {
-      const clip = await replayRecorderRef.current.capture(30_000);
+      const recorder = replayRecorderRef.current;
+      const clip = await recorder.capture(30_000);
+      if (replayRecorderRef.current !== recorder) return;
       if (!clip) {
         setReplayBufferError('No replay footage is available yet.');
         return;
@@ -797,7 +895,7 @@ export default function Tournament() {
     setReplayPreviewPlaying(false);
     publishReplayPresentation({ mode: 'LIVE', speed: 1, metadata: null });
     if (activePreviewStream && liveRelayRef.current) {
-      void liveRelayRef.current.updateStream(activePreviewStream).catch((error) => {
+      void liveRelayRef.current.updateStream(composeLiveMedia(activePreviewStream, liveAudioRef.current)).catch((error) => {
         setCameraError(error instanceof Error ? error.message : 'Unable to restore the live camera feed.');
       }).finally(() => {
         outgoing?.getTracks().forEach((track) => track.stop());
@@ -1401,11 +1499,12 @@ export default function Tournament() {
     const existing = getOwnedTdtvBroadcastByTournamentId(currentTournament.id);
     if (broadcastConfig.streamStatus === 'LIVE' && existing?.channelId === publication.channelId &&
       existing.relaySessionId === hostRelaySessionId && hostRelaySessionId && activePreviewStream) {
-      publishBroadcastLiveStream(publication.channelId, activePreviewStream);
+      publishBroadcastLiveStream(publication.channelId, isReplayAiring && replayOutputStream
+        ? replayOutputStream : composeLiveMedia(activePreviewStream, liveAudioRef.current));
     } else {
       clearPublishedBroadcastLiveStream(publication.channelId);
     }
-  }, [activePreviewStream, broadcastConfig.streamStatus, buildBroadcastPublication, currentTournament?.id, hostRelaySessionId]);
+  }, [activePreviewStream, broadcastConfig.streamStatus, buildBroadcastPublication, currentTournament?.id, hostRelaySessionId, isReplayAiring, replayOutputStream]);
 
   useEffect(() => {
     if (broadcastConfig.streamStatus !== 'LIVE') {
@@ -1424,7 +1523,7 @@ export default function Tournament() {
     const activeChannelId = selectedBroadcastChannel?.id ?? '';
     const outgoingStream = isReplayAiring && replayOutputStream
       ? replayOutputStream
-      : activePreviewStream;
+      : activePreviewStream ? composeLiveMedia(activePreviewStream, liveAudioRef.current) : null;
     const hasLiveVideoTrack = Boolean(
       outgoingStream?.getVideoTracks().some((track) => track.readyState === 'live')
     );
@@ -1474,6 +1573,10 @@ export default function Tournament() {
           return;
         }
         liveRelayRef.current = relay;
+        const latestCamera = liveCameraRef.current;
+        if (!replayAiringRef.current && latestCamera) {
+          await relay.updateStream(composeLiveMedia(latestCamera, liveAudioRef.current));
+        }
         await relay.updatePresentation(replayPresentationRef.current);
         await relay.updateOverlay(activePreviewOverlayRef.current);
       } catch (error) {
@@ -3301,7 +3404,7 @@ export default function Tournament() {
             timeZone: standardInput.timeZone, expectedUpdatedAt: currentTdtvPublication?.updatedAt
           } }
         : { eventType: 'STANDARD' as const, input: standardInput };
-      const { publication: livePublication } = await broadcastController.prepareLive(start);
+      const { publication: livePublication, activated } = await broadcastController.prepareLive(start);
       const oldRelay = broadcastHostSession.relay;
       let cleanupWarning = '';
       if (oldRelay && oldRelay.relaySessionId !== livePublication.relaySessionId) {
@@ -3314,7 +3417,13 @@ export default function Tournament() {
           if (broadcastHostSession.relay === oldRelay) broadcastHostSession.relay = null;
         }
       }
-      broadcastController.activate(livePublication, activePreviewStream);
+      broadcastController.activate(livePublication, activePreviewStream
+        ? composeLiveMedia(activePreviewStream, liveAudioRef.current) : null);
+      if (start.eventType === 'STANDALONE_MATCH' && activated &&
+        broadcastHostSession.introducedRelaySessionId !== livePublication.relaySessionId) {
+        broadcastHostSession.introducedRelaySessionId = livePublication.relaySessionId;
+        updatePlayerIntro(createPlayerIntroduction(start.match.details), true);
+      }
       setHostRelaySessionId(livePublication.relaySessionId);
       updateBroadcastConfig((current) => ({
         ...current,
@@ -3364,6 +3473,7 @@ export default function Tournament() {
     setIsBroadcastSaving(true);
     try {
       await broadcastController.standby(publication);
+      updatePlayerIntro(null, true);
       setHostRelaySessionId('');
       updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
       playBroadcastSound('end');
@@ -3376,6 +3486,24 @@ export default function Tournament() {
     }
   };
 
+  const terminateCurrentBroadcast = async () => {
+    const publication = currentTournament?.id
+      ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
+      : null;
+    if (!publication) throw new Error('Unable to find the live broadcast. Refresh its status and retry.');
+    await broadcastController.terminate(publication, { cancelScheduled: true, releaseMedia: false });
+    updatePlayerIntro(null, true);
+    if (publication.status === 'SCHEDULED' || publication.status === 'STANDBY') {
+      setCameraStatusNote('Scheduled broadcast cancelled.');
+    } else {
+      playBroadcastSound('end');
+      setCameraStatusNote('Broadcast ended.');
+    }
+    setHostRelaySessionId('');
+    updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
+    setCameraError(null);
+  };
+
   const handleEndOrCancelBroadcast = async () => {
     if (isStandalone && !window.confirm('End this broadcast? Viewers will no longer receive the live stream.')) return;
     if (replayClip && !replayClipSavedId && !window.confirm('This captured replay has not been saved. End the broadcast and discard it?')) {
@@ -3386,22 +3514,9 @@ export default function Tournament() {
       setReplayClip(null);
       setReplayClipSavedId(null);
     }
-    const publication = currentTournament?.id
-      ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
-      : null;
-    if (!publication) return;
     setIsBroadcastSaving(true);
     try {
-      await broadcastController.terminate(publication, { cancelScheduled: true, releaseMedia: false });
-      if (publication.status === 'SCHEDULED' || publication.status === 'STANDBY') {
-        setCameraStatusNote('Scheduled broadcast cancelled.');
-      } else {
-        playBroadcastSound('end');
-        setCameraStatusNote('Broadcast ended.');
-      }
-      setHostRelaySessionId('');
-      updateBroadcastConfig((current) => ({ ...current, streamStatus: 'STANDBY' }));
-      setCameraError(null);
+      await terminateCurrentBroadcast();
     } catch (error) {
       setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV broadcast.');
     } finally {
@@ -3563,6 +3678,21 @@ export default function Tournament() {
 
   return (
     <div className="tournament-page">
+      {dataRouter && <BroadcastNavigationGuard
+        active={currentTournament.id === id && broadcastConfig.streamStatus === 'LIVE' &&
+          currentTdtvPublication?.status !== 'ENDED' && currentTdtvPublication?.status !== 'CANCELLED'}
+        endBroadcast={async () => {
+          await terminateCurrentBroadcast();
+          const relay = liveRelayRef.current;
+          if (relay) {
+            try {
+              await closeBroadcastRelay(relay);
+            } finally {
+              if (liveRelayRef.current === relay) liveRelayRef.current = null;
+            }
+          }
+        }}
+      />}
       <section className="tournament-header-shell">
         <div className="tournament-brand-bar">
           <div className="tournament-brand-lockup">
@@ -4020,7 +4150,7 @@ export default function Tournament() {
             </div>
           )}
 
-          {(workflowTab === 'BROADCAST' || isReplayAiring) && (
+          {(workflowTab === 'BROADCAST' || broadcastHubOpened || isReplayAiring || broadcastConfig.streamStatus === 'LIVE') && (
             <div className="broadcast-tab" hidden={workflowTab !== 'BROADCAST'}>
               {isStandalone && currentTournament.id === id && <StandaloneMatchScoring key={id} id={id}
                 canEdit={!currentTdtvPublication || currentTdtvPublication.status === 'SCHEDULED'} />}
@@ -4114,6 +4244,7 @@ export default function Tournament() {
                           : 'Connect a camera and map it to a table to preview the active feed.'}
                         frame={activePreviewOverlay}
                         tdLogos={tdLogos}
+                        intro={isReplayAiring ? null : playerIntro}
                       />
                       <button
                         type="button"
@@ -4201,7 +4332,7 @@ export default function Tournament() {
                       ) : null}
 
                       <div className="camera-control-deck">
-                        <BroadcastMicrophoneControls />
+                        <BroadcastMicrophoneControls onChange={handleMicrophoneChange} onMuteChange={invalidateReplayAudio} initialUseCameraAudio />
                         <div className="camera-mode-grid" role="group" aria-label="Camera source type">
                           <button
                             type="button"
@@ -4455,6 +4586,11 @@ export default function Tournament() {
                       </div>
 
                       <div className="camera-route-row camera-broadcast-actions">
+                        {isStandalone && <button type="button" className="secondary-action" onClick={() => void handlePlayerIntro()}
+                          disabled={introBusy || (isReplayAiring && !playerIntro)}>
+                          {playerIntro ? 'Hide Player Intro' : 'Show Player Intro'}
+                        </button>}
+                        {isStandalone && broadcastConfig.streamStatus !== 'LIVE' && <span>Preview only — not broadcast.</span>}
                         <button
                           type="button"
                           className="primary-action"

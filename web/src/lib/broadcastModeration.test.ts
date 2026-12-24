@@ -151,10 +151,18 @@ describe('broadcast moderation authorization', () => {
       players: [{ id: 'a', name: 'Alice', score: 0 }, { id: 'b', name: 'Bob', score: 0 }]
     };
     await relay.updateOverlay(frame);
+    const intro = { startedAt: 1000, expiresAt: 11000, gameType: '9-Ball',
+      players: [{ name: 'Alice', comment: 'Fargo 503', raceTo: 7 }, { name: 'Bob', comment: '', raceTo: 9 }] as
+        [{ name: string; comment: string; raceTo: number }, { name: string; comment: string; raceTo: number }] };
+    const presentation = { mode: 'LIVE' as const, speed: 1 as const, metadata: null, intro };
+    await relay.updatePresentation(presentation);
     receiver?.({ payload: { type: 'viewer-ready', viewerId: 'late-viewer' } });
     await vi.waitFor(() => expect(channel.send).toHaveBeenCalledWith(expect.objectContaining({
       payload: expect.objectContaining({ type: 'host-overlay-state', viewerId: 'late-viewer', payload: frame })
     })));
+    expect(channel.send).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ type: 'host-presentation-state', viewerId: 'late-viewer', payload: presentation })
+    }));
     await relay.stop();
   });
 
@@ -275,6 +283,7 @@ describe('broadcast moderation authorization', () => {
         { sender: { track: { kind: 'video' }, replaceTrack: replaceVideo }, receiver: { track: { kind: 'video' } } }
       ];
     });
+
     const video = { kind: 'video' };
     const audio = { kind: 'audio' };
     const stream = (track?: object) => ({
@@ -290,6 +299,46 @@ describe('broadcast moderation authorization', () => {
     expect(channel.send.mock.calls.some(([message]) => message.payload.type === 'host-camera-transition')).toBe(false);
     await relay.updateStream(stream());
     expect(replaceAudio).toHaveBeenLastCalledWith(null);
+    await relay.stop();
+  });
+
+  it('rolls back successful viewer audio replacements when another viewer rejects the switch', async () => {
+    let receiver: ((message: { payload: unknown }) => void) | undefined;
+    const channel = {
+      subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
+      on: (_type: string, _filter: unknown, callback: typeof receiver) => { receiver = callback; return channel; },
+      send: vi.fn().mockResolvedValue('ok'),
+      unsubscribe: vi.fn().mockResolvedValue('ok')
+    };
+    mocks.channel.mockReturnValue(channel);
+    const oldAudio = { kind: 'audio' };
+    const newAudio = { kind: 'audio' };
+    const video = { kind: 'video' };
+    const good = vi.fn().mockResolvedValue(undefined);
+    const bad = vi.fn().mockRejectedValue(new Error('sender rejected audio'));
+    let count = 0;
+    vi.stubGlobal('RTCPeerConnection', class {
+      connectionState = 'new';
+      localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
+      close = vi.fn();
+      addTrack = vi.fn();
+      createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
+      setLocalDescription = vi.fn().mockResolvedValue(undefined);
+      replace = count++ === 0 ? good : bad;
+      getTransceivers = () => [
+        { sender: { track: oldAudio, replaceTrack: this.replace }, receiver: { track: { kind: 'audio' } } }
+      ];
+    });
+    const stream = (audio: object) => ({
+      getVideoTracks: () => [video], getAudioTracks: () => [audio]
+    } as unknown as MediaStream);
+    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', stream(oldAudio));
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'viewer-1' } });
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'viewer-2' } });
+    await vi.waitFor(() => expect(count).toBe(2));
+    await expect(relay.updateStream(stream(newAudio))).rejects.toThrow('sender rejected audio');
+    expect(good.mock.calls.map(([track]) => track)).toEqual([newAudio, oldAudio]);
+    expect(bad).toHaveBeenCalledTimes(1);
     await relay.stop();
   });
 

@@ -863,6 +863,7 @@ export class RollingReplayRecorder {
     let lastVideoTimestampMs = 0;
     this.videoEncoder = new VideoEncoder({
       output: (chunk, metadata) => {
+        if (this.stopped) return;
         if (metadata?.decoderConfig) {
           videoDecoderConfig = metadata.decoderConfig;
           if (audioDecoderConfig || !audioTrack) {
@@ -893,6 +894,7 @@ export class RollingReplayRecorder {
     if (audioConfig) {
       this.audioEncoder = new AudioEncoder({
         output: (chunk, metadata) => {
+          if (this.stopped || !audioTrack?.enabled) return;
           if (metadata?.decoderConfig) {
             audioDecoderConfig = metadata.decoderConfig;
             if (videoDecoderConfig) {
@@ -918,7 +920,7 @@ export class RollingReplayRecorder {
     if (audioTrack && this.audioEncoder) {
       const audioProcessor = new MediaStreamTrackProcessor({ track: audioTrack, maxBufferSize: 8 });
       this.audioReader = audioProcessor.readable.getReader();
-      void this.pumpAudio(this.audioReader, this.audioEncoder);
+      void this.pumpAudio(this.audioReader, this.audioEncoder, audioTrack);
     }
     void this.pumpVideo(
       this.videoReader,
@@ -930,8 +932,9 @@ export class RollingReplayRecorder {
   }
 
   async capture(requestedDurationMs?: number): Promise<ReplayClip | null> {
-    if (!this.capabilities.supported) return null;
-    return this.window.capture(requestedDurationMs);
+    if (this.stopped || !this.capabilities.supported) return null;
+    const clip = await this.window.capture(requestedDurationMs);
+    return this.stopped ? null : clip;
   }
 
   async stop(): Promise<void> {
@@ -1019,14 +1022,14 @@ export class RollingReplayRecorder {
     }
   }
 
-  private async pumpAudio(reader: ReadableStreamDefaultReader<AudioData>, encoder: AudioEncoder): Promise<void> {
+  private async pumpAudio(reader: ReadableStreamDefaultReader<AudioData>, encoder: AudioEncoder, track: MediaStreamTrack): Promise<void> {
     try {
       while (!this.stopped) {
         const { done, value: sample } = await reader.read();
         if (done || !sample) break;
         try {
           while (encoder.encodeQueueSize > 8 && !this.stopped) await new Promise((resolve) => setTimeout(resolve, 4));
-          if (this.stopped || encoder.state !== 'configured') continue;
+          if (this.stopped || !track.enabled || track.readyState !== 'live' || encoder.state !== 'configured') continue;
           encoder.encode(sample);
         } finally {
           sample.close();

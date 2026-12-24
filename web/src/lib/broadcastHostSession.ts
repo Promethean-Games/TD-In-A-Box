@@ -5,6 +5,7 @@ export const broadcastHostSession: {
   relay: HostChannelRelay | null;
   pairCode: string;
   stopPairing: (() => Promise<void>) | null;
+  introducedRelaySessionId?: string;
 } = {
   stream: null,
   relay: null,

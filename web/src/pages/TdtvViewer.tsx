@@ -14,6 +14,8 @@ import {
 } from '@/lib/broadcast';
 import { createViewerChannelRelay, type ReplayPresentationState, type ViewerChannelRelay } from '@/lib/liveRelay';
 import BroadcastLowerThird from '@/components/BroadcastLowerThird';
+import PlayerIntroduction from '@/components/PlayerIntroduction';
+import type { PlayerIntroduction as Introduction } from '@/lib/playerIntroduction';
 import BroadcastPlatformLogos from '@/components/BroadcastPlatformLogos';
 import TdBroadcastLogos from '@/components/TdBroadcastLogos';
 import { useTdBroadcastLogos } from '@/lib/useTdBroadcastLogos';
@@ -129,6 +131,7 @@ export default function TdtvViewer() {
   const [relayError, setRelayError] = useState<string | null>(null);
   const [relayNotice, setRelayNotice] = useState<string | null>(null);
   const [relayOverlay, setRelayOverlay] = useState<{ channelId: string; sessionId: string | undefined; frame: BroadcastOverlayFrame | null } | null>(null);
+  const [relayIntro, setRelayIntro] = useState<{ channelId: string; sessionId: string | undefined; intro: Introduction | null } | null>(null);
 
   const schedule = useMemo(() => channels
     .filter((channel) => channel.id !== TDTV_LOOP_CHANNEL_ID && isWatchableTdtvChannel(channel))
@@ -228,7 +231,19 @@ export default function TdtvViewer() {
   const effectiveStream = relayStream ?? publishedStream;
   const isReplay = replayState.channelId === activeChannel.id &&
     replayState.sessionId === activePublication?.relaySessionId && replayState.mode === 'REPLAY';
+  const activeIntro = relayIntro?.channelId === activeChannel.id &&
+    relayIntro.sessionId === activePublication?.relaySessionId && relayIntro.intro &&
+    relayIntro.intro.expiresAt > Date.now() && !isReplay && directoryEntry?.status !== 'ENDED'
+    ? relayIntro.intro : null;
   const liveStreamUrl = isLobbyChannel ? '' : (activePublication?.streamUrl ?? '');
+  useEffect(() => {
+    const intro = relayIntro?.intro;
+    if (!intro) return;
+    const timer = window.setTimeout(() => {
+      setRelayIntro((current) => current?.intro === intro ? { ...current, intro: null } : current);
+    }, Math.max(0, intro.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [relayIntro?.intro]);
   const streamHasLiveVideoTrack = useMemo(
     () => Boolean(effectiveStream?.getVideoTracks().some((track) => track.readyState === 'live')),
     [effectiveStream]
@@ -301,6 +316,7 @@ export default function TdtvViewer() {
     const updatePresentation = (presentation: ReplayPresentationState) => {
       replayLastSeenAtRef.current = Date.now();
       setReplayState({ channelId: channelKey, sessionId: relaySessionId, mode: presentation.mode });
+      setRelayIntro({ channelId: channelKey, sessionId: relaySessionId, intro: presentation.intro ?? null });
     };
     resetStinger();
     updatePresentation({ mode: 'LIVE', speed: 1, metadata: null });
@@ -574,7 +590,7 @@ export default function TdtvViewer() {
 
       <div className="viewer-layout">
         <main className="viewer-main">
-          <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''}`} ref={playerRef}>
+          <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''} ${activeIntro ? 'viewer-player--intro' : ''}`} ref={playerRef}>
             {!isCompletedChannel && <ReplayStinger state={stingerState} onFinish={finishStinger} />}
             {isCompletedChannel && <ViewerEndedScreen />}
             {shouldAttemptLiveVideo ? (
@@ -632,9 +648,11 @@ export default function TdtvViewer() {
                 <p>{activeLobbySlide?.body ?? 'TDTV network programming loop.'}</p>
                 {lobbyError && <p role="status">{lobbyError}</p>}
               </div>
-            ) : standalone.record ? <div className="player-overlay player-overlay--compact">
+            ) : (standalone.record || activeIntro) ? <div className="player-overlay player-overlay--compact">
+              <PlayerIntroduction intro={activeIntro} />
               <TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />
-              {isReplay ? <p>Historical match scores are unavailable during replay.</p> : <StandaloneViewerScore record={standalone.record} />}
+              {isReplay ? <p>Historical match scores are unavailable during replay.</p>
+                : standalone.record ? <StandaloneViewerScore record={standalone.record} /> : <p>Match score loading...</p>}
             </div> : <ViewerMatchOverlay frame={activeOverlay} status={<TdtvPlaybackPill isLobbyChannel={false} isVideoReady={isVideoReady} isReplay={isReplay} />} />}
             {!isCompletedChannel && <div className="player-controls">
               <button
