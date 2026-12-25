@@ -115,7 +115,8 @@ describe('broadcast moderation authorization', () => {
       unsubscribe: vi.fn().mockResolvedValue('ok')
     };
     mocks.channel.mockReturnValue(channel);
-    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', {} as MediaStream);
+    const stream = { getVideoTracks: () => [] } as unknown as MediaStream;
+    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', stream);
     mocks.getEntry.mockReturnValue({ relaySessionId: 'replacement-session' });
     onDirectoryChange?.();
     await vi.waitFor(() => expect(channel.unsubscribe).toHaveBeenCalled());

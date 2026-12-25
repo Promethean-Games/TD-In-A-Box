@@ -25,6 +25,8 @@ import QRCode from 'qrcode';
 import { Link, useParams, useSearchParams, UNSAFE_DataRouterContext } from 'react-router-dom';
 import BroadcastNavigationGuard from '@/components/BroadcastNavigationGuard';
 import BroadcastHeartbeatHealth from '@/components/BroadcastHeartbeatHealth';
+import WebrtcDiagnosticsPanel from '@/components/WebrtcDiagnosticsPanel';
+import { initialRelayHealth } from '@/lib/relayHealth';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
@@ -344,6 +346,7 @@ export default function Tournament() {
   const [hasPublicSchedule, setHasPublicSchedule] = useState(false);
   const [, setDirectoryVersion] = useState(0);
   const [relayRetryVersion, setRelayRetryVersion] = useState(0);
+  const [relayHealth, setRelayHealth] = useState(initialRelayHealth);
   const [hostRelaySessionId, setHostRelaySessionId] = useState(() => broadcastHostSession.relay?.relaySessionId ?? '');
   const [tosConfirmChecked, setTosConfirmChecked] = useState(false);
   const [identityPromptOpenByPlayerId, setIdentityPromptOpenByPlayerId] = useState<Record<string, boolean>>({});
@@ -1587,6 +1590,7 @@ export default function Tournament() {
 
     let cancelled = false;
     let retryTimer: number | null = null;
+    let unsubscribeHealth: (() => void) | undefined;
     const scheduleRelayRetry = () => {
       if (!cancelled && retryTimer === null) {
         retryTimer = window.setTimeout(() => setRelayRetryVersion((version) => version + 1), 5000);
@@ -1596,12 +1600,13 @@ export default function Tournament() {
     if (liveRelayRef.current?.channelId === activeChannelId &&
       liveRelayRef.current.broadcastId === currentTdtvPublication.broadcastId &&
       liveRelayRef.current.relaySessionId === currentTdtvPublication.relaySessionId) {
+      unsubscribeHealth = liveRelayRef.current.subscribeHealth(setRelayHealth);
       void liveRelayRef.current.updateStream(outgoingStream).then(() => {
         reconcileBroadcastHeartbeat(currentTdtvPublication.channelId, currentTdtvPublication.broadcastId);
       }).catch((error) => {
         setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV media source.');
       });
-      return;
+      return () => { unsubscribeHealth?.(); };
     }
 
     void (async () => {
@@ -1625,6 +1630,7 @@ export default function Tournament() {
           return;
         }
         liveRelayRef.current = relay;
+        unsubscribeHealth = relay.subscribeHealth(setRelayHealth);
         const latestCamera = liveCameraRef.current;
         if (!replayAiringRef.current && latestCamera) {
           await relay.updateStream(composeLiveMedia(latestCamera, liveAudioRef.current));
@@ -1641,6 +1647,7 @@ export default function Tournament() {
 
     return () => {
       cancelled = true;
+      unsubscribeHealth?.();
       if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
   }, [
@@ -4296,6 +4303,8 @@ export default function Tournament() {
                           }
                         })();
                       }} />}
+                    {currentTdtvPublication && ['LIVE', 'INTERRUPTED'].includes(currentTdtvPublication.status) &&
+                      <WebrtcDiagnosticsPanel role="director" value={relayHealth} />}
                     <div className={`broadcast-fullscreen-shell ${previewFullscreen.expanded ? 'broadcast-fullscreen-shell--expanded' : ''}`} ref={previewShellRef}>
                       <BroadcastPreviewStage
                         videoRef={previewVideoRef}

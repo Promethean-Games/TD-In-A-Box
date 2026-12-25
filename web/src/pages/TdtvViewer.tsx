@@ -38,6 +38,8 @@ import { isCompletedTdtvChannel, loadLobbyConfiguration } from '@/lib/tdtvLobby'
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getTdtvBroadcastByChannelId } from '@/lib/broadcastDirectory';
 import { formatScheduledTime, getScheduledEvents, scheduleStatus, type ScheduledEvent } from '@/lib/tdtvEventSchedule';
+import WebrtcDiagnosticsPanel from '@/components/WebrtcDiagnosticsPanel';
+import { initialRelayHealth } from '@/lib/relayHealth';
 import type { TdtvLoopSlide } from '@/lib/broadcast';
 import type { BroadcastChannel } from '@/lib/broadcast';
 import './TdtvViewer.css';
@@ -177,6 +179,8 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
   const endedSoundSessionRef = useRef('');
   const previousBroadcastRef = useRef<{ route: string | undefined; session: string; live: boolean } | null>(null);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
+  const [relayHealth, setRelayHealth] = useState(initialRelayHealth);
+  const [playbackHealth, setPlaybackHealth] = useState('Not started');
   const [relayRetryVersion, setRelayRetryVersion] = useState(0);
   const [relayError, setRelayError] = useState<string | null>(null);
   const [relayNotice, setRelayNotice] = useState<string | null>(null);
@@ -454,6 +458,8 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
     let receivedStream = false;
     let retryTimer: number | null = null;
     setRelayStream(null);
+    setRelayHealth(initialRelayHealth());
+    setPlaybackHealth('Not started');
     setRelayError(null);
     setRelayNotice(null);
     if (relayRef.current) {
@@ -502,7 +508,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
             receivedStream = false;
             playEndSound(relaySessionId ?? '');
           }
-        });
+        }, (value) => { if (!cancelled) setRelayHealth(value); });
         if (cancelled) {
           await relay.stop();
           return;
@@ -598,6 +604,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
       }
       void video.play().catch((error) => {
         if (!active) return;
+        setPlaybackHealth(error instanceof DOMException && error.name === 'NotAllowedError' ? 'Blocked by browser' : 'Playback failed');
         readiness.unavailable();
         setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not start live video playback.');
       });
@@ -610,6 +617,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
     }
     void video.play().catch((error) => {
       if (!active) return;
+      setPlaybackHealth(error instanceof DOMException && error.name === 'NotAllowedError' ? 'Blocked by browser' : 'Playback failed');
       readiness.unavailable();
       setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not start live video playback.');
     });
@@ -623,6 +631,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
       video.pause();
     } else {
       void video.play().catch((error) => {
+        setPlaybackHealth(error instanceof DOMException && error.name === 'NotAllowedError' ? 'Blocked by browser' : 'Playback failed');
         setRelayError(error instanceof Error ? `Browser playback failed: ${error.message}` : 'Browser could not resume live video.');
       });
     }
@@ -753,6 +762,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
                 onLoadedData={readiness.playing}
                 onCanPlay={readiness.playing}
                 onPlaying={() => {
+                  setPlaybackHealth('Playing');
                   readiness.playing();
                   setIsVideoPaused(false);
                   setRelayError(null);
@@ -760,6 +770,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
                 onWaiting={readiness.waiting}
                 onPause={() => setIsVideoPaused(true)}
                 onError={() => {
+                  setPlaybackHealth('Media playback error');
                   readiness.unavailable();
                   setRelayError('The selected channel source could not be played.');
                 }}
@@ -832,6 +843,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
               </button>
             </div>}
           </section>
+          {!isLobbyChannel && <WebrtcDiagnosticsPanel role="viewer" value={relayHealth} playback={playbackHealth} />}
           <TdtvChat
             key={`chat-${activePublication?.broadcastId ?? 'inactive'}`}
             tournamentId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}

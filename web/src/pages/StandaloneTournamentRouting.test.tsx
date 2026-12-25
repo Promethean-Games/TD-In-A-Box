@@ -220,7 +220,7 @@ describe('standalone tournament routing', () => {
     const updateStream = vi.fn().mockResolvedValue(undefined);
     const updatePresentation = vi.fn().mockResolvedValue(undefined);
     server.openRelay.mockImplementation(async (channelId: string, broadcastId: string, relaySessionId: string) => ({
-      channelId, broadcastId, relaySessionId, stop: server.relayStop, updateStream,
+      channelId, broadcastId, relaySessionId, stop: server.relayStop, updateStream, subscribeHealth: () => () => undefined,
       updateOverlay: vi.fn().mockResolvedValue(undefined), updatePresentation
     }));
     server.goLive.mockImplementation(async () => {
@@ -524,7 +524,7 @@ describe('standalone tournament routing', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     server.openRelay.mockImplementation(async (channelId: string, broadcastId: string, relaySessionId: string) => ({
-      channelId, broadcastId, relaySessionId, stop: server.relayStop,
+      channelId, broadcastId, relaySessionId, stop: server.relayStop, subscribeHealth: () => () => undefined,
       updateOverlay: vi.fn().mockResolvedValue(undefined), updatePresentation: vi.fn().mockResolvedValue(undefined),
       updateStream: vi.fn().mockResolvedValue(undefined)
     }));
