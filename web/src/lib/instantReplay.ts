@@ -1054,12 +1054,13 @@ export interface ReplayStandaloneScore {
   status: StandaloneMatchStatus;
   breaker: MatchPlayer;
   winner: MatchPlayer | null;
-  players: [{ name: string; raceTo: number; score: number }, { name: string; raceTo: number; score: number }];
+  players: [{ name: string; comment?: string; raceTo: number; score: number }, { name: string; comment?: string; raceTo: number; score: number }];
 }
 
 export function replayStandaloneScore(match: StoredStandaloneMatch): ReplayStandaloneScore {
   const player = (index: 0 | 1) => ({
     name: match.details.players[index].name,
+    comment: match.details.players[index].comment,
     raceTo: match.details.players[index].raceTo,
     score: match.score.scores[index]
   });

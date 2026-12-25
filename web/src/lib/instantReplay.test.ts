@@ -66,17 +66,18 @@ describe('keyframe-aware replay window', () => {
       tournamentId: 'match', version: 1, status: 'IN_PROGRESS',
       details: { title: '', venue: 'Hall', city: '', state: '', scheduledStart: '', gameType: '9-Ball',
         payout: 'private payout', displayPayout: false, breakFormat: 'WINNER', openingBreaker: 0,
-        players: [{ name: 'Alice', comment: 'private comment', raceTo: 7 }, { name: 'Bob', comment: '', raceTo: 9 }] },
+        players: [{ name: 'Alice', comment: 'Fargo 503', raceTo: 7 }, { name: 'Bob', comment: '', raceTo: 9 }] },
       score: { scores: [5, 5], breaker: 0, breakerRevision: 0, winner: null, history: [] }
     };
     const snapshot = (version: number, scores: [number, number], breaker: 0 | 1, final = false): ReplayMetadata => ({
       ...metadata(scores[0]), standalone: replayStandaloneScore({ ...match, version, status: final ? 'COMPLETED' : 'IN_PROGRESS',
+        details: { ...match.details, players: [{ ...match.details.players[0], comment: version === 1 ? 'Fargo 503' : 'APA 6' }, match.details.players[1]] },
         score: { ...match.score, scores, breaker, winner: final ? 0 : null } })
     });
     const states = [snapshot(1, [5, 5], 0), snapshot(2, [6, 5], 1),
       snapshot(3, [5, 5], 0), snapshot(4, [7, 5], 1, true)];
     expect(JSON.stringify(states)).not.toContain('private payout');
-    expect(JSON.stringify(states)).not.toContain('private comment');
+    expect(states[0].standalone?.players[0].comment).toBe('Fargo 503');
     const buffer = new RollingReplayWindow();
     buffer.setCodecConfiguration('avc', null, { codec: 'avc1.42001f', codedWidth: 1280, codedHeight: 720 }, null);
     states.forEach((state, index) => buffer.pushVideo(fakeVideoChunk('key', index * 1000, index), 33, state));
@@ -87,6 +88,8 @@ describe('keyframe-aware replay window', () => {
       capturedAt: '', durationMs: 4000, selectedStartMs: 0, selectedEndMs: 4000,
       initialMetadata: states[0], snapshots: states.map((entry, index) => ({ offsetMs: index * 1000, metadata: entry })) };
     expect(getReplayMetadataAt(clip, 999)?.standalone?.players.map((p) => p.score)).toEqual([5, 5]);
+    expect(getReplayMetadataAt(clip, 999)?.standalone?.players[0].comment).toBe('Fargo 503');
+    expect(getReplayMetadataAt(clip, 1000)?.standalone?.players[0].comment).toBe('APA 6');
     expect(getReplayMetadataAt(clip, 1000)?.standalone?.breaker).toBe(1);
     expect(getReplayMetadataAt(clip, 2000)?.standalone?.players[0].score).toBe(5);
     expect(getReplayMetadataAt(clip, 3000)?.standalone?.winner).toBe(0);
@@ -96,6 +99,7 @@ describe('keyframe-aware replay window', () => {
     expect(getReplayMetadataAt(trimmed, 500)?.standalone?.revision).toBe(3);
     expect(getReplayMetadataAt(trimmed, 1500)?.standalone?.revision).toBe(4);
     expect(getReplayMetadataAt(trimmed, 0)?.standalone?.players.map((p) => p.raceTo)).toEqual([7, 9]);
+    expect(getReplayMetadataAt(trimmed, 0)?.standalone?.players[0].comment).toBe('APA 6');
     expect(getReplayMetadataAt({ ...clip, initialMetadata: null, snapshots: [] }, 500)).toBeNull();
   });
   it('evicts complete GOPs within duration and byte limits', () => {

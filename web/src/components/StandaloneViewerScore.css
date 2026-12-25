@@ -5,12 +5,15 @@
 .standalone-lower-third__player strong.standalone-viewer-score__winner { color: #ffd700; }
 .standalone-viewer-score__trophy { flex: 0 0 auto; width: clamp(10px, 1.4cqw, 18px); height: clamp(10px, 1.4cqw, 18px); color: #ffd700; fill: #ffd700; stroke: #7d6300; stroke-width: 1.5; }
 .standalone-viewer-score__cue-ball { flex: 0 0 auto; width: clamp(9px, 1.1cqw, 14px); height: clamp(9px, 1.1cqw, 14px); border-radius: 50%; background: radial-gradient(circle at 32% 28%, #fff 20%, #edf0f3 60%, #8d98a3 100%); box-shadow: 0 1px 3px #000; }
-.standalone-viewer-score__final-placeholder { visibility: hidden; }
-.standalone-viewer-score__number { flex: 0 0 auto; font-size: clamp(14px, 3cqw, 32px); line-height: 1; }
-.standalone-viewer-score .standalone-lower-third__player { flex-direction: row; align-items: center; justify-content: space-between; gap: .5em; }
-.standalone-viewer-score .standalone-lower-third__player--2 { flex-direction: row-reverse; }
+.standalone-viewer-score { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1fr); gap: 1%; }
+.standalone-viewer-score__comment { display: block; min-height: 1.2em; line-height: 1.2; }
+.standalone-viewer-score__middle { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .35em; min-width: 0; }
+.standalone-viewer-score__number { font-size: clamp(14px, 3cqw, 32px); line-height: 1; }
+.standalone-viewer-score .standalone-lower-third__center { gap: 0; line-height: 1.1; }
+.standalone-viewer-score__race { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(8px, 1.1cqw, 14px); }
+.standalone-viewer-score .standalone-lower-third__center .standalone-viewer-score__final { font-size: clamp(8px, 1cqw, 13px); line-height: 1; }
 @container (max-width: 600px) {
-  .standalone-viewer-score { grid-template-columns: minmax(0, 1fr) minmax(28px, .34fr) minmax(0, 1fr); gap: 1%; }
   .standalone-viewer-score .standalone-lower-third__player { padding: 1% 2%; gap: .25em; }
   .standalone-viewer-score__name { gap: .2em; }
+  .standalone-viewer-score__middle { gap: .15em; }
 }
