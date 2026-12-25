@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 
-test('all pending migrations apply in order to an isolated compatible schema', async () => {
+for (const environment of ['production-upgrade', 'fresh-staging']) test(`${environment}: ordered migrations and administrator operations`, async () => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -76,7 +76,7 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       create table public.channels (id text primary key);
       insert into auth.users (id, email, email_confirmed_at)
         values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'director@example.invalid', now()),
-               ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'info@promethean-games.com', now()),
+               ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '${environment === 'fresh-staging' ? 'admin@staging.example.invalid' : 'info@promethean-games.com'}', now()),
                ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'viewer@example.invalid', now());
       insert into public.profiles (id, email, role, tier, status, verified)
         values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'director@example.invalid', 'TD', 'BASIC', 'ACTIVE', false),
@@ -90,8 +90,47 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       .filter((name) => name.endsWith('.sql'))
       .sort();
     assert.ok(migrationFiles.length > 0, 'pending migrations are present');
+    if (environment === 'fresh-staging') {
+      await db.exec(`insert into public.profiles(id, email)
+        values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'admin@staging.example.invalid')`);
+    }
     for (const migration of migrationFiles) {
+      if (environment === 'fresh-staging' && migration === '20261217030000_provision_platform_admin.sql') {
+        await db.exec("delete from public.platform_admin_config where lower(admin_email) = 'info@promethean-games.com'");
+        continue;
+      }
       await db.exec(await readFile(new URL(migration, migrationDirectory), 'utf8'));
+    }
+
+    if (environment === 'production-upgrade') {
+      await db.exec(`select set_config('tdiab.staging_ref', 'aaaaaaaaaaaaaaaaaaaa', false),
+        set_config('tdiab.production_ref', 'bbbbbbbbbbbbbbbbbbbb', false)`);
+      await assert.rejects(db.exec(await readFile(new URL('../../staging/mark-staging.sql', import.meta.url), 'utf8')),
+        /before any administrator assignments/);
+      await db.exec('rollback');
+    } else {
+      await db.exec(`select set_config('tdiab.staging_ref', 'aaaaaaaaaaaaaaaaaaaa', false),
+        set_config('tdiab.production_ref', 'bbbbbbbbbbbbbbbbbbbb', false),
+        set_config('tdiab.admin_user_id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false)`);
+      const provision = await readFile(new URL('../../staging/provision-admin.sql', import.meta.url), 'utf8');
+      await assert.rejects(db.exec(provision), /Missing staging environment marker/);
+      await db.exec('rollback');
+      await db.exec(`select set_config('tdiab.production_ref', 'aaaaaaaaaaaaaaaaaaaa', false)`);
+      await assert.rejects(db.exec(provision), /Distinct staging and production/);
+      await db.exec('rollback');
+      await db.exec(`select set_config('tdiab.production_ref', 'bbbbbbbbbbbbbbbbbbbb', false)`);
+      await db.exec(await readFile(new URL('../../staging/mark-staging.sql', import.meta.url), 'utf8'));
+      await db.exec(`select set_config('tdiab.staging_ref', 'cccccccccccccccccccc', false)`);
+      await assert.rejects(db.exec(provision), /marker does not match/);
+      await db.exec('rollback');
+      await db.exec(`select set_config('tdiab.staging_ref', 'aaaaaaaaaaaaaaaaaaaa', false),
+        set_config('tdiab.admin_user_id', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', false)`);
+      await assert.rejects(db.exec(provision), /existing, confirmed, unbanned/);
+      await db.exec('rollback');
+      await db.exec(`select set_config('tdiab.admin_user_id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false)`);
+      await db.exec(provision);
+      await db.exec(provision);
+      assert.equal((await db.query("select count(*)::int as count from auth.users where lower(email) = 'info@promethean-games.com'")).rows[0].count, 0);
     }
 
     await db.exec(`
@@ -99,6 +138,24 @@ test('all pending migrations apply in order to an isolated compatible schema', a
       select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);
     `);
     assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, true);
+    await assert.rejects(db.exec(`insert into public.platform_admin_assignments(user_id)
+      values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')`), /permission denied/);
+    assert.equal((await db.query(`select has_function_privilege('authenticated',
+      'public.is_platform_admin_subject(uuid)', 'execute') as allowed`)).rows[0].allowed, false);
+    await db.exec(`select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', false)`);
+    assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, false);
+    await db.exec(`select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false); reset role`);
+    await db.exec('update public.platform_admin_config set is_active = false');
+    await db.exec('set role authenticated');
+    assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, false);
+    await db.exec('reset role; update public.platform_admin_config set is_active = true; set role authenticated');
+    await db.exec('reset role; delete from public.platform_admin_assignments; set role authenticated');
+    assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, false);
+    await db.exec(`reset role; insert into public.platform_admin_assignments(user_id)
+      values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'); set role authenticated`);
+    assert.equal((await db.query('select public.is_platform_admin_user() as allowed')).rows[0].allowed, true);
+    assert.equal((await db.query(`select has_function_privilege('anon',
+      'public.is_platform_admin_user()', 'execute') as allowed`)).rows[0].allowed, false);
     assert.equal((await db.query('select count(*)::int as count from public.channels')).rows[0].count, 1);
     await db.exec(`select public.admin_set_director_complimentary_tier(
       'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'PRO', 'BASIC', 'BASIC')`);

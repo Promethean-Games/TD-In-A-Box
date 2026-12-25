@@ -1,5 +1,6 @@
 import { authenticatedUser, handleError, HttpError, methodCheck, response } from './billing-http.ts';
 import type { Environment, Fetch } from './billing-http.ts';
+import { redirectUrl } from './redirects.ts';
 
 const userIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -12,14 +13,8 @@ export function adminDirectorPasswordResetHandler(env: Environment, fetcher: Fet
       await authenticatedUser(env, fetcher, request);
       const base = env.get('SUPABASE_URL')?.trim();
       const key = env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
-      const redirect = env.get('DIRECTOR_PASSWORD_RESET_REDIRECT_URL')?.trim();
-      if (!base || !key || !redirect) throw new HttpError(503, 'Director password reset configuration is incomplete.');
-
-      let destination: URL;
-      try { destination = new URL(redirect); } catch { throw new HttpError(503, 'Invalid director password reset redirect.'); }
-      if (destination.protocol !== 'https:' || destination.username || destination.password || destination.hash) {
-        throw new HttpError(503, 'Invalid director password reset redirect.');
-      }
+      if (!base || !key) throw new HttpError(503, 'Director password reset configuration is incomplete.');
+      const destination = redirectUrl(env, 'DIRECTOR_PASSWORD_RESET_REDIRECT_URL');
 
       let body: unknown;
       try { body = await request.json(); } catch { throw new HttpError(400, 'Invalid password reset request.'); }
@@ -53,7 +48,7 @@ export function adminDirectorPasswordResetHandler(env: Environment, fetcher: Fet
         throw new HttpError(502, 'The director account does not have a valid email address on file.');
       }
 
-      const reset = await fetcher(`${base}/auth/v1/recover?redirect_to=${encodeURIComponent(destination.href)}`, {
+      const reset = await fetcher(`${base}/auth/v1/recover?redirect_to=${encodeURIComponent(destination)}`, {
         method: 'POST',
         headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' },
         body: JSON.stringify({ email })

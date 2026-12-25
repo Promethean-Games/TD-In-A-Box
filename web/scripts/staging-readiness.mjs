@@ -12,7 +12,8 @@ try {
   console.log(`Migrations (${migrations.length}):\n${migrations.join('\n')}`);
   console.log(`Edge Functions (${functions.length}): ${functions.join(', ')}`);
   console.log('Not verified: project identity, key association, schema, Auth, Realtime, Storage, TURN, or network access.');
-  console.log('BLOCKED: synthetic platform admin is incompatible with the hard-coded production admin identity; secure signaling and host leases are not implemented.');
+  console.log('Administrator access requires the staging migration baseline and privileged provisioning; neither has been verified here.');
+  console.log('BLOCKED: secure signaling and host leases are not implemented.');
   process.exitCode = 2;
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Invalid staging configuration.');

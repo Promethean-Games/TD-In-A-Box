@@ -3,7 +3,7 @@ import { directorInvitationHandler } from './director-invitation.ts';
 
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const envValues: Record<string, string> = {
-  SUPABASE_URL: 'https://fixture.supabase.co',
+  SUPABASE_URL: 'https://krzzosdfqsnanaffrbps.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'fixture-service',
   DIRECTOR_INVITE_REDIRECT_URL: 'https://directors.example.com/'
 };
@@ -53,6 +53,21 @@ describe('director invitation', () => {
     const unsafe = { get: (name: string) => name === 'DIRECTOR_INVITE_REDIRECT_URL' ? 'http://example.com' : env.get(name) };
     expect((await directorInvitationHandler(unsafe, fetcher)(request())).status).toBe(503);
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/auth/v1/invite?'))).toBe(false);
+  });
+
+  it('uses the staging director origin and fails closed if it is missing', async () => {
+    const values: Record<string, string> = { ...envValues, APP_ENV: 'staging',
+      SUPABASE_URL: 'https://waaztkmnfqwogxwntbbk.supabase.co',
+      DIRECTOR_INVITE_REDIRECT_URL: 'https://tdiab-directors-staging.pages.dev/' };
+    const staging = { get: (name: string) => values[name] };
+    const fetcher = fakeFetch();
+    expect((await directorInvitationHandler(staging, fetcher)(request())).status).toBe(200);
+    const invitation = fetcher.mock.calls.find(([url]) => String(url).includes('/auth/v1/invite?'));
+    expect(new URL(String(invitation?.[0])).searchParams.get('redirect_to')).toBe(values.DIRECTOR_INVITE_REDIRECT_URL);
+    delete values.DIRECTOR_INVITE_REDIRECT_URL;
+    const missing = fakeFetch();
+    expect((await directorInvitationHandler(staging, missing)(request())).status).toBe(503);
+    expect(missing.mock.calls.some(([url]) => String(url).includes('/auth/v1/invite?'))).toBe(false);
   });
 
   it('reports an audit failure without suggesting a second invitation', async () => {

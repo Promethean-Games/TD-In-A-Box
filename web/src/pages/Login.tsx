@@ -5,7 +5,6 @@ import { TDTV_PUBLIC_ORIGIN } from '@/lib/tdtvDomain';
 import {
   canAccessDirectorPortal,
   getCurrentUser,
-  isAuthorizedPlatformAdminEmail,
   hasTrustedPlatformAdminSession,
   signInWithEmail,
   signOutCurrentUser,
@@ -40,18 +39,14 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
       setError('Password must be at least 6 characters.');
       return;
     }
-    if (portalTarget === 'admin' && !isAuthorizedPlatformAdminEmail(email)) {
-      setError('The Admin portal only accepts the authorized platform administrator account.');
-      return;
-    }
-
     setSubmitting(true);
 
     try {
       if (mode === 'sign-in') {
         const user = await signInWithEmail(email, password, portalTarget === 'directors');
         setSignedIn(true);
-        if (portalTarget === 'directors' && !canAccessDirectorPortal(user)) {
+        if (portalTarget === 'directors' && (!canAccessDirectorPortal(user) ||
+          (user.role === 'PLATFORM_ADMIN' && !(await hasTrustedPlatformAdminSession())))) {
           throw new Error(
             'Your account does not currently have active director access.'
           );
@@ -60,7 +55,6 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
           portalTarget === 'admin' &&
           (
             user.role !== 'PLATFORM_ADMIN' ||
-            !isAuthorizedPlatformAdminEmail(user.email) ||
             !(await hasTrustedPlatformAdminSession())
           )
         ) {
@@ -114,7 +108,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
           </h1>
           <p>
             {portalTarget === 'admin'
-              ? 'Access is restricted to the verified info@promethean-games.com platform administrator account.'
+              ? 'Access is restricted to authorized platform administrators.'
               : 'Use your email to sign in. New TD profiles require a unique username, password, and email confirmation.'}
           </p>
         </div>
@@ -154,7 +148,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              placeholder={portalTarget === 'admin' ? 'info@promethean-games.com' : 'you@example.com'}
+              placeholder="you@example.com"
               autoComplete="email"
               required
             />

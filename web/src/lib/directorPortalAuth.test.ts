@@ -75,6 +75,17 @@ describe('director portal session provisioning', () => {
     await expect(getDirectorPortalUser()).rejects.toThrow('This account is not active');
   });
 
+  it('requires a current server assignment for administrators, regardless of email', async () => {
+    const admin = { ...account('PLATFORM_ADMIN'), email: 'admin@staging.example.invalid',
+      app_metadata: { ...account('PLATFORM_ADMIN').app_metadata, verified: true } };
+    supabaseMock.auth.getUser.mockResolvedValue({ data: { user: admin }, error: null });
+    supabaseMock.rpc.mockResolvedValue({ data: false, error: null });
+    expect(await getDirectorPortalUser()).toBeNull();
+    supabaseMock.rpc.mockResolvedValue({ data: true, error: null });
+    expect((await getDirectorPortalUser())?.id).toBe(admin.id);
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('is_platform_admin_user');
+  });
+
   it('refreshes a session with stale role metadata after provisioning', async () => {
     supabaseMock.auth.getUser
       .mockResolvedValueOnce({ data: { user: account('USER') }, error: null })

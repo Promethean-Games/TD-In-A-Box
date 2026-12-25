@@ -42,10 +42,7 @@ const build = spawnSync(
     cwd: webDirectory,
     env: {
       ...process.env,
-      VITE_PORTAL_TARGET: process.argv[2],
-      ...(process.argv[2] === 'admin'
-        ? { VITE_PLATFORM_ADMIN_EMAIL: 'info@promethean-games.com' }
-        : {})
+      VITE_PORTAL_TARGET: process.argv[2]
     },
     stdio: 'inherit'
   }

@@ -108,11 +108,10 @@ describe('tournament participant tier capacity', () => {
   });
 
   it('reuses saved template settings without copying event state', async () => {
-    const { PLATFORM_ADMIN_EMAIL } = await import('../lib/auth');
     storage.setItem('tdiab_current_user', JSON.stringify({
-      id: 'template-test', name: 'Template Test', email: PLATFORM_ADMIN_EMAIL,
+      id: 'template-test', name: 'Template Test', email: 'admin@example.invalid',
       role: 'PLATFORM_ADMIN', tier: 'VENUE', status: 'ACTIVE',
-      verified: false, venueIds: [], permissions: []
+      verified: true, venueIds: [], permissions: []
     }));
     const store = storeModule.useTournamentStore.getState();
     const template = store.createTournament('Weekly', 'MODIFIED_ELIMINATION', {
@@ -214,8 +213,7 @@ describe('tournament participant tier capacity', () => {
     const store = storeModule.useTournamentStore.getState();
     expect(store.createTournament('24 places', 'DOUBLE_ELIMINATION', { payoutPositions: 24 }).payoutPositions).toBe(24);
     expect(() => store.createTournament('25 places', 'DOUBLE_ELIMINATION', { payoutPositions: 25 })).toThrow();
-    const { PLATFORM_ADMIN_EMAIL } = await import('../lib/auth');
-    storage.setItem('tdiab_current_user', JSON.stringify({ ...user, role: 'PLATFORM_ADMIN', email: PLATFORM_ADMIN_EMAIL }));
+    storage.setItem('tdiab_current_user', JSON.stringify({ ...user, role: 'PLATFORM_ADMIN', verified: true }));
     expect(store.createTournament('Internal 25 places', 'DOUBLE_ELIMINATION', { payoutPositions: 25 }).payoutPositions).toBe(25);
   });
 

@@ -5,6 +5,7 @@
 web/dist-admin/
 web/dist-directors/
 web/dist-staging/
+staging/generated/
 web/dist-tdtv/
 web/dist-players/
 **/node_modules/

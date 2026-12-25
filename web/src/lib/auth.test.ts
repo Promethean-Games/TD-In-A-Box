@@ -12,8 +12,6 @@ import {
   getEffectiveTier,
   getUserTierLabel,
   hasPermission,
-  isAuthorizedPlatformAdminEmail,
-  isTrustedPlatformAdmin,
   listEffectivePermissions,
   resolveSupabaseRole,
   resolveSubscriptionTier,
@@ -89,7 +87,8 @@ describe('authorization model', () => {
     expect(canAccessDirectorPortal(platformAdmin)).toBe(true);
     expect(canAccessDirectorPortal(basicUser)).toBe(false);
     expect(canAccessDirectorPortal({ ...basicTd, status: 'SUSPENDED' })).toBe(false);
-    expect(canAccessDirectorPortal({ ...platformAdmin, email: 'other@example.com' })).toBe(false);
+    expect(canAccessDirectorPortal({ ...platformAdmin, email: 'admin@staging.example.invalid' })).toBe(true);
+    expect(canAccessDirectorPortal({ ...platformAdmin, verified: false })).toBe(false);
     expect(canAccessDirectorPortal(null)).toBe(false);
   });
 
@@ -98,47 +97,13 @@ describe('authorization model', () => {
     expect(hasPermission(platformAdmin, 'platform.manage_channels')).toBe(true);
     expect(getEffectiveTier(platformAdmin)).toBe('INTERNAL');
     expect(getUserTierLabel(platformAdmin)).toBe('PLATFORM ADMIN');
-    expect(isAuthorizedPlatformAdminEmail(platformAdmin.email)).toBe(true);
   });
 
-  it('rejects non-authorized self-promotion to platform admin', () => {
-    const imposter: AppUser = {
-      ...platformAdmin,
-      id: 'imposter-user',
-      name: 'Imposter',
-      email: 'admin@other-domain.com',
-      role: 'PLATFORM_ADMIN',
-      permissions: ['platform.manage_users']
-    };
-
-    expect(isAuthorizedPlatformAdminEmail(imposter.email)).toBe(false);
-    expect(getUserTierLabel(imposter)).toBe('BASIC');
-  });
-
-  it('does not grant platform admin based on the configured email alone', () => {
+  it('does not infer platform admin from email and accepts server-managed role hints', () => {
     expect(resolveSupabaseRole('info@promethean-games.com', undefined)).toBe('USER');
     expect(resolveSupabaseRole('info@promethean-games.com', 'TD')).toBe('TD');
     expect(resolveSupabaseRole('info@promethean-games.com', 'PLATFORM_ADMIN')).toBe('PLATFORM_ADMIN');
-    expect(resolveSupabaseRole('tester@example.com', 'PLATFORM_ADMIN')).toBe('USER');
-  });
-
-  it('requires trusted admin role, active status, and verification metadata', () => {
-    expect(isTrustedPlatformAdmin('info@promethean-games.com', {
-      role: 'PLATFORM_ADMIN',
-      status: 'ACTIVE',
-      verified: true
-    })).toBe(true);
-    expect(isTrustedPlatformAdmin('info@promethean-games.com', {})).toBe(false);
-    expect(isTrustedPlatformAdmin('other@example.com', {
-      role: 'PLATFORM_ADMIN',
-      status: 'ACTIVE',
-      verified: true
-    })).toBe(false);
-    expect(isTrustedPlatformAdmin('info@promethean-games.com', {
-      role: 'PLATFORM_ADMIN',
-      status: 'ACTIVE',
-      verified: false
-    })).toBe(false);
+    expect(resolveSupabaseRole('admin@staging.example.invalid', 'PLATFORM_ADMIN')).toBe('PLATFORM_ADMIN');
   });
 
   it('uses the trusted Supabase tier first and retains a saved user tier when metadata omits it', () => {

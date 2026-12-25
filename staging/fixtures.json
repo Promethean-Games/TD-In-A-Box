@@ -1,7 +1,7 @@
 {
   "note": "Synthetic identifiers and labels only. No credentials or real accounts.",
   "director": { "email": "director@staging.example.invalid", "role": "TD", "tier": "PRO_PLUS" },
-  "platformAdministrator": { "email": "admin@staging.example.invalid", "role": "PLATFORM_ADMIN", "status": "blocked_by_hardcoded_production_identity" },
+  "platformAdministrator": { "email": "admin@staging.example.invalid", "role": "PLATFORM_ADMIN", "status": "requires_privileged_provisioning" },
   "hostSessions": ["independent-browser-profile-a", "independent-browser-profile-b"],
   "anonymousViewer": { "authenticated": false },
   "authenticatedViewer": { "email": "viewer@staging.example.invalid", "role": "USER" },

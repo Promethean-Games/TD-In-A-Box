@@ -1,5 +1,6 @@
 import { HttpError, authenticatedUser, database, methodCheck, response } from './billing-http.ts';
 import type { Environment, Fetch } from './billing-http.ts';
+import { redirectUrl } from './redirects.ts';
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {
   const text = await request.text();
@@ -62,10 +63,11 @@ export function playerRegistrationHandler(env: Environment, fetcher: Fetch) {
         const base = env.get('SUPABASE_URL')?.trim();
         const key = env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
         if (!base || !key) throw new HttpError(503, 'Player registration is not configured.');
+        const redirect = redirectUrl(env, 'PLAYER_INVITE_REDIRECT_URL', 'https://players.watchtdtv.com');
         const nameParts = displayName.split(/\s+/);
         const firstName = nameParts.shift() ?? displayName;
         const lastName = nameParts.join(' ');
-        const invite = await fetcher(`${base}/auth/v1/invite`, {
+        const invite = await fetcher(`${base}/auth/v1/invite?redirect_to=${encodeURIComponent(redirect)}`, {
           method: 'POST',
           headers: {
             apikey: key,
@@ -74,7 +76,6 @@ export function playerRegistrationHandler(env: Environment, fetcher: Fetch) {
           },
           body: JSON.stringify({
             email,
-            redirect_to: 'https://players.watchtdtv.com',
             data: {
               portal_target: 'players',
               name: displayName,

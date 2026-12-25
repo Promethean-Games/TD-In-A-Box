@@ -7,7 +7,6 @@ vi.mock('@/lib/supabase', () => ({ isSupabaseConfigured: true }));
 vi.mock('@/lib/auth', () => ({
   canAccessDirectorPortal: vi.fn(),
   getCurrentUser: () => ({ id: 'existing-user' }),
-  isAuthorizedPlatformAdminEmail: vi.fn(),
   hasTrustedPlatformAdminSession: vi.fn(),
   signInWithEmail: vi.fn(),
   signOutCurrentUser: vi.fn(),

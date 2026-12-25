@@ -1,5 +1,6 @@
 import { authenticatedUser, corsHeaders, HttpError, methodCheck, response } from './billing-http.ts';
 import type { Environment, Fetch } from './billing-http.ts';
+import { redirectUrl } from './redirects.ts';
 
 export function directorInvitationHandler(env: Environment, fetcher: Fetch) {
   return async (request: Request): Promise<Response> => {
@@ -9,13 +10,8 @@ export function directorInvitationHandler(env: Environment, fetcher: Fetch) {
       await authenticatedUser(env, fetcher, request);
       const base = env.get('SUPABASE_URL')?.trim();
       const key = env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
-      const redirect = env.get('DIRECTOR_INVITE_REDIRECT_URL')?.trim();
-      if (!base || !key || !redirect) throw new HttpError(503, 'Director invitation configuration is incomplete.');
-      let destination: URL;
-      try { destination = new URL(redirect); } catch { throw new HttpError(503, 'Invalid director invitation redirect.'); }
-      if (destination.protocol !== 'https:' || destination.username || destination.password || destination.hash) {
-        throw new HttpError(503, 'Invalid director invitation redirect.');
-      }
+      if (!base || !key) throw new HttpError(503, 'Director invitation configuration is incomplete.');
+      const destination = redirectUrl(env, 'DIRECTOR_INVITE_REDIRECT_URL');
       const auth = request.headers.get('authorization') ?? '';
       const rpcHeaders = { apikey: key, authorization: auth, 'content-type': 'application/json' };
       const allowed = await fetcher(`${base}/rest/v1/rpc/is_platform_admin_user`, {
@@ -37,7 +33,7 @@ export function directorInvitationHandler(env: Environment, fetcher: Fetch) {
         || !/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username) || name.length < 1 || name.length > 100) {
         throw new HttpError(400, 'Enter a valid email, name, and TD username.');
       }
-      const invite = await fetcher(`${base}/auth/v1/invite?redirect_to=${encodeURIComponent(destination.href)}`, {
+      const invite = await fetcher(`${base}/auth/v1/invite?redirect_to=${encodeURIComponent(destination)}`, {
         method: 'POST',
         headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' },
         body: JSON.stringify({ email, data: { name, username, portal_target: 'directors', force_password_reset: true } })

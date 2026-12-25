@@ -2,6 +2,7 @@ import { authenticatedUser, database, handleError, HttpError, methodCheck, requi
 import type { Environment, Fetch } from './billing-http.ts';
 import { customerByUser } from './reconciliation.ts';
 import { verifiedOffer } from './pricing.ts';
+import { redirectUrl } from './redirects.ts';
 
 type Attempt = { attempt_id: string; tier: string; created_at: string; stripe_session_id: string | null };
 type StripeCustomer = { id: string; livemode: boolean };
@@ -17,6 +18,10 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
         throw new HttpError(503, 'Checkout is disabled.');
       }
       required(env, 'STRIPE_WEBHOOK_SECRET');
+      const successUrl = redirectUrl(env, 'STRIPE_CHECKOUT_SUCCESS_URL',
+        'https://app.watchtdtv.com/account?section=billing&checkout=success');
+      const cancelUrl = redirectUrl(env, 'STRIPE_CHECKOUT_CANCEL_URL',
+        'https://app.watchtdtv.com/account?section=billing&checkout=canceled');
       const user = await authenticatedUser(env, fetcher, request);
       let payload: unknown;
       try { payload = await request.json(); } catch { throw new HttpError(400, 'Invalid request.'); }
@@ -119,8 +124,8 @@ export function createCheckoutHandler(env: Environment, fetcher: Fetch) {
         'subscription_data[metadata][supabase_user_id]': user.id,
         'line_items[0][price]': price,
         'line_items[0][quantity]': '1',
-        success_url: 'https://app.watchtdtv.com/account?section=billing&checkout=success',
-        cancel_url: 'https://app.watchtdtv.com/account?section=billing&checkout=canceled'
+        success_url: successUrl,
+        cancel_url: cancelUrl
       });
       const session = await stripe<CheckoutSession>(env, fetcher, 'checkout/sessions', params, `checkout-${attempt.attempt_id}`);
       if (!/^cs_[A-Za-z0-9_]+$/.test(session.id) || session.customer !== customer.stripe_customer_id

@@ -3,7 +3,7 @@ import { adminDirectorPasswordResetHandler } from './admin-director-password-res
 
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const envValues: Record<string, string> = {
-  SUPABASE_URL: 'https://fixture.supabase.co',
+  SUPABASE_URL: 'https://krzzosdfqsnanaffrbps.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'fixture-service',
   DIRECTOR_PASSWORD_RESET_REDIRECT_URL: 'https://directors.example.com/password-reset'
 };
@@ -58,5 +58,20 @@ describe('admin director password reset', () => {
     const fetcher = fakeFetch();
     expect((await adminDirectorPasswordResetHandler(unsafe, fetcher)(request())).status).toBe(503);
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/auth/v1/recover?'))).toBe(false);
+  });
+
+  it('uses the configured staging reset URL and requires it', async () => {
+    const values: Record<string, string> = { ...envValues, APP_ENV: 'staging',
+      SUPABASE_URL: 'https://waaztkmnfqwogxwntbbk.supabase.co',
+      DIRECTOR_PASSWORD_RESET_REDIRECT_URL: 'https://tdiab-directors-staging.pages.dev/password-reset' };
+    const staging = { get: (name: string) => values[name] };
+    const fetcher = fakeFetch();
+    expect((await adminDirectorPasswordResetHandler(staging, fetcher)(request())).status).toBe(200);
+    const reset = fetcher.mock.calls.find(([url]) => String(url).includes('/auth/v1/recover?'));
+    expect(new URL(String(reset?.[0])).searchParams.get('redirect_to')).toBe(values.DIRECTOR_PASSWORD_RESET_REDIRECT_URL);
+    delete values.DIRECTOR_PASSWORD_RESET_REDIRECT_URL;
+    const missing = fakeFetch();
+    expect((await adminDirectorPasswordResetHandler(staging, missing)(request())).status).toBe(503);
+    expect(missing.mock.calls.some(([url]) => String(url).includes('/auth/v1/recover?'))).toBe(false);
   });
 });

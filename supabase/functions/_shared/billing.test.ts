@@ -9,7 +9,7 @@ import { createPricingHandler } from './pricing.ts';
 vi.stubGlobal('crypto', webcrypto);
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const envValues: Record<string, string> = {
-  SUPABASE_URL: 'https://fixture.supabase.co',
+  SUPABASE_URL: 'https://krzzosdfqsnanaffrbps.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'fixture-service',
   STRIPE_SECRET_KEY: 'rk_test_fixture',
   STRIPE_WEBHOOK_SECRET: 'whsec_fixture',
@@ -86,6 +86,21 @@ describe('checkout handler', () => {
     const call = fetcher.mock.calls.find(([url]) => String(url).endsWith('/v1/checkout/sessions'));
     expect((call?.[1]?.headers as Record<string, string>)['idempotency-key']).toBe('checkout-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
     expect((await createCheckoutHandler(env, fakeFetch())(authRequest({ tier: 'PRO_PLUS' }))).status).toBe(409);
+  });
+  it('uses explicit staging checkout destinations and never falls back to production', async () => {
+    const values: Record<string, string> = { ...envValues, APP_ENV: 'staging',
+      SUPABASE_URL: 'https://waaztkmnfqwogxwntbbk.supabase.co',
+      STRIPE_CHECKOUT_SUCCESS_URL: 'https://tdiab-directors-staging.pages.dev/account?section=billing&checkout=success',
+      STRIPE_CHECKOUT_CANCEL_URL: 'https://tdiab-directors-staging.pages.dev/account?section=billing&checkout=canceled' };
+    const stage = { get: (name: string) => values[name] };
+    const fetcher = fakeFetch('none');
+    expect((await createCheckoutHandler(stage, fetcher)(authRequest({ tier: 'PRO_PLUS' }))).status).toBe(200);
+    const call = fetcher.mock.calls.find(([url]) => String(url).endsWith('/v1/checkout/sessions'));
+    const params = new URLSearchParams(String(call?.[1]?.body));
+    expect(params.get('success_url')).toBe(values.STRIPE_CHECKOUT_SUCCESS_URL);
+    expect(params.get('cancel_url')).toBe(values.STRIPE_CHECKOUT_CANCEL_URL);
+    delete values.STRIPE_CHECKOUT_SUCCESS_URL;
+    expect((await createCheckoutHandler(stage, fakeFetch('none'))(authRequest({ tier: 'PRO_PLUS' }))).status).toBe(503);
   });
   it('rejects invalid tiers and unauthenticated callers', async () => {
     const fetcher = fakeFetch();

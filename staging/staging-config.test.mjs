@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateStaging } from './staging-config.mjs';
+import { validateStaging } from '../web/scripts/staging-config.mjs';
 
 const env = {
   STAGING_SUPABASE_PROJECT_REF: 'aaaaaaaaaaaaaaaaaaaa',

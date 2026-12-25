@@ -230,28 +230,10 @@ const DEFAULT_USER: AppUser = {
   permissions: []
 };
 
-export const PLATFORM_ADMIN_EMAIL = (import.meta.env.VITE_PLATFORM_ADMIN_EMAIL ?? 'info@promethean-games.com').trim().toLowerCase();
-
-export function isAuthorizedPlatformAdminEmail(email: string | null | undefined): boolean {
-  return typeof email === 'string' && email.trim().toLowerCase() === PLATFORM_ADMIN_EMAIL;
-}
-
 export function canAccessDirectorPortal(user: AppUser | null): boolean {
   if (!user || user.id === 'guest-user' || user.status !== 'ACTIVE') return false;
   return user.role === 'TD' || user.role === 'VENUE_ADMIN' ||
-    (user.role === 'PLATFORM_ADMIN' && isAuthorizedPlatformAdminEmail(user.email));
-}
-
-export function isTrustedPlatformAdmin(
-  email: string | null | undefined,
-  metadata: Record<string, unknown> | null | undefined
-): boolean {
-  return Boolean(
-    isAuthorizedPlatformAdminEmail(email) &&
-    metadata?.role === 'PLATFORM_ADMIN' &&
-    metadata.status === 'ACTIVE' &&
-    metadata.verified === true
-  );
+    (user.role === 'PLATFORM_ADMIN' && user.verified);
 }
 
 function isValidRole(value: unknown): value is UserRole {
@@ -266,9 +248,8 @@ function isValidPermission(value: unknown): value is PermissionName {
   return typeof value === 'string' && value in PERMISSION_DESCRIPTIONS;
 }
 
-export function resolveSupabaseRole(email: string, metadataRole: unknown): UserRole {
+export function resolveSupabaseRole(_email: string, metadataRole: unknown): UserRole {
   if (!isValidRole(metadataRole)) return 'USER';
-  if (metadataRole === 'PLATFORM_ADMIN' && !isAuthorizedPlatformAdminEmail(email)) return 'USER';
   return metadataRole;
 }
 
@@ -282,29 +263,15 @@ function normalizePermissions(value: unknown, role: UserRole): PermissionName[] 
   return Array.from(new Set<PermissionName>([...basePermissions, ...value.filter(isValidPermission)]));
 }
 
-function applyPlatformAdminOverrides(user: AppUser): AppUser {
-  const isAuthorizedAdmin = isAuthorizedPlatformAdminEmail(user.email);
-  if (user.role !== 'PLATFORM_ADMIN' || !isAuthorizedAdmin) {
-    const normalizedRole = user.role === 'PLATFORM_ADMIN' && !isAuthorizedAdmin ? 'USER' : user.role;
-    return {
-      ...user,
-      role: normalizedRole,
-      status: normalizedRole === 'USER' ? user.status : user.status,
-      verified: normalizedRole === 'USER' ? user.verified : user.verified,
-      permissions: normalizePermissions(user.permissions, normalizedRole)
-    };
-  }
-
+function normalizeAppUser(user: AppUser): AppUser {
   return {
     ...user,
-    status: 'ACTIVE',
-    verified: true,
-    permissions: normalizePermissions(user.permissions, 'PLATFORM_ADMIN')
+    permissions: normalizePermissions(user.permissions, user.role)
   };
 }
 
 function persistCurrentUser(user: AppUser): AppUser {
-  const normalizedUser = applyPlatformAdminOverrides(user);
+  const normalizedUser = normalizeAppUser(user);
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(normalizedUser));
     window.localStorage.setItem(`${USER_TIER_STORAGE_KEY_PREFIX}${normalizedUser.id}`, normalizedUser.tier);
@@ -326,7 +293,7 @@ export function resolveSubscriptionTier(metadataTier: unknown, cachedTier?: Subs
 
 function fromStoredUser(user: Partial<AppUser>): AppUser {
   const role = isValidRole(user.role) ? user.role : 'USER';
-  return applyPlatformAdminOverrides({
+  return normalizeAppUser({
     id: typeof user.id === 'string' && user.id.length > 0 ? user.id : DEFAULT_USER.id,
     name: typeof user.name === 'string' && user.name.length > 0 ? user.name : DEFAULT_USER.name,
     username: typeof user.username === 'string' ? user.username : undefined,
@@ -349,7 +316,7 @@ function mapSupabaseUser(user: SupabaseUser): AppUser {
   const email = user.email ?? '';
   const role = resolveSupabaseRole(email, appMetadata.role);
 
-  return applyPlatformAdminOverrides({
+  return normalizeAppUser({
     id: user.id,
     name:
       typeof userMetadata.name === 'string' && userMetadata.name.length > 0
@@ -484,8 +451,7 @@ export function isProPlusTd(user: AppUser | null | undefined): boolean {
 }
 
 export function getUserTierLabel(user: AppUser | null | undefined): string {
-  if (user?.role === 'PLATFORM_ADMIN' && isAuthorizedPlatformAdminEmail(user.email)) return 'PLATFORM ADMIN';
-  if (user?.role === 'PLATFORM_ADMIN' && !isAuthorizedPlatformAdminEmail(user.email)) return 'BASIC';
+  if (user?.role === 'PLATFORM_ADMIN' && user.status === 'ACTIVE' && user.verified) return 'PLATFORM ADMIN';
   return (user?.tier ?? 'BASIC').replace('_', '+');
 }
 
@@ -547,12 +513,13 @@ export async function provisionDirector(onboarding: boolean): Promise<AppUser> {
 export async function getDirectorPortalUser(): Promise<AppUser | null> {
   if (typeof navigator !== 'undefined' && !navigator.onLine && typeof window !== 'undefined') {
     const user = getCurrentUser();
-    return window.localStorage.getItem(OFFLINE_DIRECTOR_KEY) === user.id && canAccessDirectorPortal(user) ? user : null;
+    return user.role !== 'PLATFORM_ADMIN' && window.localStorage.getItem(OFFLINE_DIRECTOR_KEY) === user.id && canAccessDirectorPortal(user) ? user : null;
   }
   const user = await getAuthenticatedAppUser();
   if (user && user.id !== 'guest-user' && user.status === 'ACTIVE') {
     const director = user.role === 'USER' ? await provisionDirector(true)
       : user.role === 'TD' ? await provisionDirector(false) : user;
+    if (director.role === 'PLATFORM_ADMIN' && !(await hasTrustedPlatformAdminSession())) return null;
     if (typeof window !== 'undefined' && canAccessDirectorPortal(director)) {
       window.localStorage.setItem(OFFLINE_DIRECTOR_KEY, director.id);
     }
@@ -570,8 +537,12 @@ export async function hasTrustedPlatformAdminSession(): Promise<boolean> {
     if (error.status === 401) return false;
     throw new Error(`Unable to verify platform administrator access: ${error.message}`);
   }
-  const user = data.user;
-  return isTrustedPlatformAdmin(user?.email, user?.app_metadata);
+  if (!data.user) return false;
+  const { data: authorized, error: authorizationError } = await supabase.rpc('is_platform_admin_user');
+  if (authorizationError) {
+    throw new Error(`Unable to verify platform administrator access: ${authorizationError.message}`);
+  }
+  return authorized === true;
 }
 
 export function subscribeToAuthChanges(onChange: (user: AppUser) => void): () => void {

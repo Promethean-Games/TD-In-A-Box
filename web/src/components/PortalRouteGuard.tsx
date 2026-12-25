@@ -5,7 +5,6 @@ import {
   getAuthenticatedAppUser,
   getDirectorPortalUser,
   hasTrustedPlatformAdminSession,
-  isAuthorizedPlatformAdminEmail,
   subscribeToAuthChanges,
   type AppUser
 } from '@/lib/auth';
@@ -20,8 +19,7 @@ function isAllowed(user: AppUser | null, portal: ProtectedPortal): boolean {
   if (!user || user.status !== 'ACTIVE') return false;
   if (portal === 'admin') {
     return user.role === 'PLATFORM_ADMIN' &&
-      user.verified &&
-      isAuthorizedPlatformAdminEmail(user.email);
+      user.verified;
   }
   return false;
 }
@@ -53,7 +51,7 @@ export default function PortalRouteGuard({ portal }: { portal: ProtectedPortal }
               : { status: 'denied', message: 'Your account is not authorized to access this portal.' });
           }
         } catch (error) {
-          console.error('Unable to verify trusted administrator metadata.', error);
+          console.error('Unable to verify administrator authorization.', error);
           if (active && currentRequest === request) {
             setState({ status: 'denied', message: 'Unable to verify your account. Please try again.' });
           }
