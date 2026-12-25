@@ -4544,7 +4544,7 @@ export default function Tournament() {
                           <>
                             <div className="camera-source-row">
                               <label className="control-group camera-source-field">
-                                <span>USB or capture source</span>
+                                <span>USB/Webcam</span>
                                 <select
                                   value={cameraSourceId}
                                   onChange={(event) => setCameraSourceId(event.target.value)}
