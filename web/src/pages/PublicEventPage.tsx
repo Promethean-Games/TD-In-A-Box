@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { SharePublicEvent } from '@/components/ShareEvent';
 import { usePublicEvent } from '@/lib/usePublicEvent';
 import { formatScheduledTime } from '@/lib/tdtvEventSchedule';
 import { getPublicAssetPath } from '@/lib/appPaths';
@@ -31,7 +30,7 @@ export default function PublicEventPage() {
     <a href="/#/tv-guide">Return to TDTV Guide</a>
   </main>;
   if (event.status === 'LIVE' && event.channelId) return <main className="public-event-live">
-    <div className="public-event-live-header"><strong>{event.title}</strong><SharePublicEvent event={event} /></div>
+    <div className="public-event-live-header"><strong>{event.title}</strong></div>
     <TdtvViewer eventChannelId={event.channelId} />
   </main>;
   return <main className="public-event">
@@ -54,7 +53,6 @@ export default function PublicEventPage() {
       </div>}
       <p>{formatScheduledTime(event.scheduledStart)}</p>
       <p>{[event.venue, event.location].filter(Boolean).join(' · ')}</p>
-      <SharePublicEvent event={event} />
       <p><a href="/#/tv-guide">Return to TDTV Guide</a></p>
     </section>
   </main>;

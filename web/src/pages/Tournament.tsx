@@ -24,7 +24,6 @@ import {
 import QRCode from 'qrcode';
 import { Link, useParams, useSearchParams, UNSAFE_DataRouterContext } from 'react-router-dom';
 import BroadcastNavigationGuard from '@/components/BroadcastNavigationGuard';
-import ShareEvent from '@/components/ShareEvent';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
@@ -3764,7 +3763,6 @@ export default function Tournament() {
               <div>
                 <span className="tournament-kicker">{activeWorkflowTab.label}</span>
                 <h1 className="tournament-title">{currentTournament.name}</h1>
-                <ShareEvent eventId={currentTournament.id} />
                 {!isStandalone && <p className="tournament-subtitle">{tournamentMetaLine}</p>}
               </div>
               {!isStandalone && <div className="tournament-prize-panel">
@@ -4943,7 +4941,6 @@ export default function Tournament() {
                         </div>
                       )}
                       <div className="camera-route-row">
-                        <ShareEvent eventId={currentTournament.id} />
                         <button
                           type="button"
                           className="secondary-action"

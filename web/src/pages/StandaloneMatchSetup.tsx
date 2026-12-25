@@ -9,7 +9,6 @@ import { db, type Tournament } from '@/lib/tournament';
 import { saveStandaloneTournamentSnapshot } from '@/lib/tournamentSync';
 import { prepareStandaloneTournament } from '@/lib/standaloneTournament';
 import { toLocalDateTimeInput } from '@/lib/tournamentDate';
-import ShareEvent from '@/components/ShareEvent';
 import './StandaloneMatch.css';
 
 const formats: { value: StandaloneMatchDetails['breakFormat']; label: string }[] = [
@@ -136,7 +135,6 @@ export default function StandaloneMatchSetup() {
   return (
     <main className="match-page">
       <h1>{id ? 'Edit Match' : 'Broadcast a Match'}</h1>
-      {id && <ShareEvent eventId={id} />}
       <p>Enter two players manually. No player accounts or registration are required.</p>
       {error && <p className="match-error" role="alert">{error}</p>}
       {pending && !busy && <button type="button" onClick={() => void submit(pending)}>Retry Save</button>}

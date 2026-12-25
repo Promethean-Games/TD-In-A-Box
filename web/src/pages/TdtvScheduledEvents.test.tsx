@@ -54,6 +54,7 @@ describe('scheduled events in the existing Guide', () => {
     expect(card.textContent).toContain('Kyle, TX');
     await user.click(card);
     expect(screen.getByText('This event has not started broadcasting.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Share Event' })).toBeNull();
     expect(document.querySelector('video')).toBeNull();
     active = true;
     act(() => window.dispatchEvent(new Event('tdiab:tdtv-directory-changed')));

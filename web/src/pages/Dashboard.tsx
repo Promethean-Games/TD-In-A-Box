@@ -7,7 +7,6 @@ import { trackConversion } from '@/lib/conversionAnalytics';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { getOpenStandaloneMatches, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
 import { standaloneMatchTitle } from '@/lib/standaloneMatch';
-import ShareEvent from '@/components/ShareEvent';
 import './Dashboard.css';
 
 export default function Dashboard() {
@@ -176,7 +175,7 @@ export default function Dashboard() {
                         </div>
                       </div>
                       <div className="badge-arrow" aria-hidden="true">›</div>
-                    </Link><ShareEvent eventId={tournament.id} /></div>
+                    </Link></div>
                   ))}
                   {matches.map((match) => (
                     <div key={match.tournamentId}><Link className="tournament-item" to={`/tournament/${match.tournamentId}?standalone=1&prepare=1`}>
@@ -187,7 +186,7 @@ export default function Dashboard() {
                         <div className="item-stats"><span>{match.details.gameType} · {new Date(match.details.scheduledStart).toLocaleString()}</span></div>
                       </div>
                       <div className="badge-arrow" aria-hidden="true">›</div>
-                    </Link><ShareEvent eventId={match.tournamentId} /></div>
+                    </Link></div>
                   ))}
                 </div>
               )}

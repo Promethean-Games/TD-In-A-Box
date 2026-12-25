@@ -38,7 +38,6 @@ import { isCompletedTdtvChannel, loadLobbyConfiguration } from '@/lib/tdtvLobby'
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getTdtvBroadcastByChannelId } from '@/lib/broadcastDirectory';
 import { formatScheduledTime, getScheduledEvents, scheduleStatus, type ScheduledEvent } from '@/lib/tdtvEventSchedule';
-import ShareEvent from '@/components/ShareEvent';
 import type { TdtvLoopSlide } from '@/lib/broadcast';
 import type { BroadcastChannel } from '@/lib/broadcast';
 import './TdtvViewer.css';
@@ -107,7 +106,6 @@ export function ScheduledEventDetails({ event, now, watchable, onWatch }: {
       Race to {event.players[0].raceTo} / Race to {event.players[1].raceTo}</p>}
     <p>{formatScheduledTime(event.scheduledStart)}</p>
     <p>{[event.venue, event.location].filter(Boolean).join(' · ')}</p>
-    <ShareEvent eventId={event.tournamentId} />
     {watchable ? <button type="button" onClick={onWatch}>Watch Live</button> :
       <p>{status === 'LIVE' ? 'The broadcast is connecting.' : 'This event has not started broadcasting.'}</p>}
   </section>;
