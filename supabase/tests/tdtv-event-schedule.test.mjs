@@ -72,6 +72,8 @@ test('public event schedules do not reserve channels and follow the real broadca
     await db.exec(await readFile(new URL('../migrations/20261223040000_standalone_broadcast_initiation.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../migrations/20261224010000_tdtv_event_schedule.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../migrations/20261224020000_public_event_links.sql', import.meta.url), 'utf8'));
+    const recoveryMigration = await readFile(new URL('../migrations/20261225010000_interrupted_event_schedule.sql', import.meta.url), 'utf8');
+    await db.exec(recoveryMigration.replace(/\r\n/g, '\n'));
     for (const id of ids) {
       await db.query(`insert into public.tournaments values ($1,$2,$3,'READY',null,$4::jsonb,false)`,
         [id, owner, ['tournament', 'standard-link'].includes(id) ? 'STANDARD' : 'STANDALONE_MATCH', JSON.stringify({ name: 'Open', venueName: 'Hall', city: 'Kyle', state: 'TX', gameFormat: '9 Ball' })]);
@@ -133,6 +135,28 @@ test('public event schedules do not reserve channels and follow the real broadca
     assert.equal((await db.query('select tournament_id from public.get_tdtv_directory_with_event_ids()')).rows[0].tournament_id, 'one');
     assert.equal((await publicEvent('one')).status, 'LIVE');
     assert.equal((await publicEvent('one')).channelId, 'channel-1');
+    await db.exec(`reset role;
+      update public.tdtv_broadcasts set heartbeat_at=now()-interval '8 minutes' where broadcast_id='${live.broadcast_id}';
+      update public.tdtv_broadcast_directory set heartbeat_at=now()-interval '8 minutes' where broadcast_id='${live.broadcast_id}';
+      set role anon`);
+    rows = (await db.query('select * from public.get_tdtv_event_schedule()')).rows;
+    const interrupted = rows.find((row) => row.tournament_id === 'one');
+    assert.equal(interrupted.status, 'INTERRUPTED');
+    assert.equal(interrupted.broadcast_id, live.broadcast_id);
+    assert.equal(interrupted.channel_id, 'channel-1');
+    assert.equal(rows.find((row) => row.tournament_id === 'three').status, 'SCHEDULED');
+    await db.exec(`reset role;
+      create temporary table saved_directory as select * from public.tdtv_broadcast_directory where broadcast_id='${live.broadcast_id}';
+      delete from public.tdtv_broadcast_directory where broadcast_id='${live.broadcast_id}'; set role anon`);
+    rows = (await db.query('select * from public.get_tdtv_event_schedule()')).rows;
+    assert.equal(rows.find((row) => row.tournament_id === 'one').status, 'INTERRUPTED');
+    assert.equal(rows.find((row) => row.tournament_id === 'one').broadcast_id, live.broadcast_id);
+    await db.exec(`reset role; insert into public.tdtv_broadcast_directory select * from saved_directory; set role anon`);
+    await db.exec(`reset role; update public.tdtv_broadcast_directory set heartbeat_at=now() where broadcast_id='${live.broadcast_id}'; set role anon`);
+    assert.equal((await db.query("select status from public.get_tdtv_event_schedule() where tournament_id='one'")).rows[0].status, 'LIVE');
+    await db.exec(`reset role; insert into public.tdtv_channel_moderation values ('channel-1','TERMINATED'); set role anon`);
+    assert.equal((await db.query("select count(*)::int as n from public.get_tdtv_event_schedule() where tournament_id='one'")).rows[0].n, 0);
+    await db.exec(`reset role; delete from public.tdtv_channel_moderation where channel_id='channel-1'; set role anon`);
     await db.exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub', '${owner}', false)`);
     await assert.rejects(db.query('select * from public.go_live_standalone_match($1::jsonb)',
       [payload('one', 'channel-2')]), /already published on a different TDTV channel/);

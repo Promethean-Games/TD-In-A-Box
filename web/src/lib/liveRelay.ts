@@ -117,7 +117,7 @@ function isMatchOverlay(value: unknown): value is BroadcastOverlayFrame {
     });
 }
 
-async function subscribeRelayChannel(channelName: string) {
+async function subscribeRelayChannel(channelName: string, onSubscribed?: () => void) {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase signaling is required for cross-device TDTV live relay.');
   }
@@ -137,6 +137,7 @@ async function subscribeRelayChannel(channelName: string) {
       fail(new Error('Timed out waiting for TDTV relay signaling channel.'));
     }, 7000);
     channel.subscribe((status, error) => {
+      if (status === 'SUBSCRIBED') onSubscribed?.();
       if (settled) return;
       if (status === 'SUBSCRIBED') {
         settled = true;
@@ -169,10 +170,11 @@ export async function createHostChannelRelay(
   relaySessionId: string,
   initialStream: MediaStream,
   onError?: (message: string) => void,
-  onClosed?: () => void
+  onClosed?: () => void,
+  onSubscribed?: () => void
 ): Promise<HostChannelRelay> {
   await authorizeLiveBroadcast(channelId, broadcastId, relaySessionId);
-  const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId, relaySessionId));
+  const relayChannel = await subscribeRelayChannel(createRelayChannelKey(channelId, relaySessionId), onSubscribed);
   const peersByViewerId = new Map<string, RTCPeerConnection>();
   const pendingPeerSetupByViewerId = new Map<string, Promise<void>>();
   const pendingIceByViewerId = new Map<string, RTCIceCandidateInit[]>();

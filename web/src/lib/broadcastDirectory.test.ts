@@ -15,6 +15,7 @@ import {
   goLiveTdtvBroadcast,
   refreshOwnedTdtvBroadcasts,
   refreshTdtvBroadcastDirectory,
+  sendTdtvBroadcastHeartbeat,
   subscribeToTdtvBroadcastDirectoryRefresh
 } from './broadcastDirectory';
 import { getBroadcastPublications } from './broadcast';
@@ -58,6 +59,23 @@ describe('TDTV channel handoff', () => {
   beforeEach(() => {
     clearOwnedTdtvBroadcasts();
     mocks.rpc.mockReset();
+  });
+
+  it('aborts a stalled heartbeat request so recovery can retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const abortSignal = vi.fn((signal: AbortSignal) => new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve({ error: { message: 'request aborted' } }));
+      }));
+      mocks.rpc.mockReturnValueOnce({ abortSignal });
+      const request = sendTdtvBroadcastHeartbeat('channel-1', 'broadcast', 'relay');
+      const result = expect(request).rejects.toThrow('request aborted');
+      await vi.advanceTimersByTimeAsync(10000);
+      await result;
+      expect(abortSignal).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('makes city and state from public broadcast information available to visitors', async () => {

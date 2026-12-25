@@ -15,6 +15,7 @@ describe('public event schedule', () => {
     expect(scheduleStatus(event, start - 15 * 60_000)).toBe('STARTING SOON');
     expect(scheduleStatus(event, start + 1)).toBe('AWAITING BROADCAST');
     expect(scheduleStatus({ ...event, status: 'LIVE' }, start - 100_000)).toBe('LIVE');
+    expect(scheduleStatus({ ...event, status: 'INTERRUPTED' }, start + 100_000)).toBe('INTERRUPTED');
   });
 
   it('formats the same instant in the viewer time zone with a zone designation', () => {

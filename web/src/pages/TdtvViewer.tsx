@@ -98,15 +98,18 @@ export function ScheduledEventDetails({ event, now, watchable, onWatch }: {
   event: ScheduledEvent; now: number; watchable: boolean; onWatch: () => void;
 }) {
   const status = scheduleStatus(event, now);
+  const { record } = usePublicStandaloneMatch(event.broadcastId ?? undefined);
   return <section className="scheduled-event-details">
     <span className="schedule-live-badge">{status}</span>
     <p>{event.eventType === 'STANDALONE_MATCH' ? 'MATCH' : 'TOURNAMENT'}{event.gameType ? ` · ${event.gameType}` : ''}</p>
     <h1>{event.title}</h1>
     {event.players && <p>{event.players[0].name} vs. {event.players[1].name}<br />
       Race to {event.players[0].raceTo} / Race to {event.players[1].raceTo}</p>}
+    {record && status === 'INTERRUPTED' && <p>Score: {record.data.players[0].score} – {record.data.players[1].score}</p>}
     <p>{formatScheduledTime(event.scheduledStart)}</p>
     <p>{[event.venue, event.location].filter(Boolean).join(' · ')}</p>
-    {watchable ? <button type="button" onClick={onWatch}>Watch Live</button> :
+    {status === 'INTERRUPTED' ? <div role="status"><p>Broadcast interrupted</p><p>Attempting to reconnect…</p></div> :
+      watchable ? <button type="button" onClick={onWatch}>Watch Live</button> :
       <p>{status === 'LIVE' ? 'The broadcast is connecting.' : 'This event has not started broadcasting.'}</p>}
   </section>;
 }
@@ -125,7 +128,7 @@ export function ScheduledEventCard({ event, now, active, channelNumber, onSelect
       <strong>{event.title}</strong>
       <span>{event.eventType === 'STANDALONE_MATCH' ? 'MATCH' : 'TOURNAMENT'}{event.gameType ? ` · ${event.gameType}` : ''}</span>
       {event.players && <span>{event.players[0].name} vs. {event.players[1].name} · Race to {event.players[0].raceTo} / {event.players[1].raceTo}</span>}
-      {record && status === 'LIVE' && <span>{record.data.status === 'COMPLETED' ? 'FINAL · ' : ''}
+      {record && (status === 'LIVE' || status === 'INTERRUPTED') && <span>{record.data.status === 'COMPLETED' ? 'FINAL · ' : ''}
         {record.data.players[0].score} – {record.data.players[1].score}</span>}
       <span>{formatScheduledTime(event.scheduledStart)}</span>
       <span>{[event.venue, event.location].filter(Boolean).join(' · ')}</span>
@@ -174,6 +177,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
   const endedSoundSessionRef = useRef('');
   const previousBroadcastRef = useRef<{ route: string | undefined; session: string; live: boolean } | null>(null);
   const [relayStream, setRelayStream] = useState<MediaStream | null>(null);
+  const [relayRetryVersion, setRelayRetryVersion] = useState(0);
   const [relayError, setRelayError] = useState<string | null>(null);
   const [relayNotice, setRelayNotice] = useState<string | null>(null);
   const [relayOverlay, setRelayOverlay] = useState<{ channelId: string; sessionId: string | undefined; frame: BroadcastOverlayFrame | null } | null>(null);
@@ -208,7 +212,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
     const associatedBroadcasts = new Set(scheduledEvents.map((event) => event.broadcastId).filter(Boolean));
     return [
       ...scheduledEvents.map((event) => {
-        const live = schedule.find((entry) => entry.tournamentId === event.tournamentId);
+        const live = schedule.find((entry) => entry.tournamentId === event.tournamentId && entry.status === 'LIVE');
         const resolved = live ? { ...event, status: 'LIVE' as const, channelId: live.channel.id,
           broadcastId: live.broadcastId ?? null } : event;
         return { kind: 'event' as const, date: event.scheduledStart, event: resolved };
@@ -222,6 +226,22 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
   const selectedItem = guideItems.find((item) => item.kind === 'event' && item.event.tournamentId === selectedEventId);
   const selectedEvent = selectedItem?.kind === 'event' ? selectedItem.event : null;
   const isViewingScheduledEvent = Boolean(selectedEvent);
+  const interruptedSelection = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedEvent) {
+      interruptedSelection.current = null;
+      return;
+    }
+    if (selectedEvent.status === 'INTERRUPTED') interruptedSelection.current = selectedEvent.tournamentId;
+    const live = schedule.find((entry) => entry.status === 'LIVE' &&
+      entry.broadcastId === selectedEvent.broadcastId && entry.channel.id === selectedEvent.channelId);
+    if (selectedEvent.status === 'LIVE' && interruptedSelection.current === selectedEvent.tournamentId && live) {
+      interruptedSelection.current = null;
+      setSelectedEventId(null);
+      navigate(`/tdtv/channel/${live.channel.id}`);
+    }
+  }, [selectedEvent, schedule, navigate]);
 
   const activeChannel = useMemo(() => {
     const fallback = channelId
@@ -347,7 +367,6 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
         if (active) { setScheduledEvents(events); setScheduleError(''); setScheduleClock(Date.now()); }
       }).catch((error: unknown) => {
         if (active) {
-          setScheduledEvents([]);
           setScheduleError(error instanceof Error ? error.message : 'Unable to load the TDTV schedule.');
         }
       });
@@ -400,6 +419,15 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
     const timer = window.setInterval(refresh, 30000);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
+
+  useEffect(() => {
+    if (relayStream || isViewingScheduledEvent || isLobbyChannel || isCompletedChannel ||
+      !activePublication?.relaySessionId || directoryEntry?.status === 'ENDED' || directoryEntry?.status === 'CANCELLED') return;
+    const retry = () => setRelayRetryVersion((version) => version + 1);
+    const timer = window.setTimeout(retry, 15000);
+    window.addEventListener('online', retry);
+    return () => { window.clearTimeout(timer); window.removeEventListener('online', retry); };
+  }, [relayStream, isViewingScheduledEvent, isLobbyChannel, isCompletedChannel, activePublication?.relaySessionId, directoryEntry?.status, relayRetryVersion]);
 
   useEffect(() => {
     const channelKey = activeChannel.id;
@@ -500,7 +528,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
         void relay.stop();
       }
     };
-  }, [activeChannel.id, activePublication?.relaySessionId, directoryEntry?.status, isLobbyChannel, isCompletedChannel, isViewingScheduledEvent, resetStinger, startStinger, playBroadcastSound, playEndSound]);
+  }, [activeChannel.id, activePublication?.relaySessionId, directoryEntry?.status, isLobbyChannel, isCompletedChannel, isViewingScheduledEvent, resetStinger, startStinger, playBroadcastSound, playEndSound, relayRetryVersion]);
 
   useEffect(() => {
     if (!isReplay) return;
@@ -748,14 +776,15 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
             {!isLobbyChannel && !isCompletedChannel && (!isVideoReady || directoryEntry?.status === 'ENDED') ? (
               <div className="viewer-feed-status" role="status" aria-live="polite">
                 <strong>
-                  {completionError ? 'Tournament status unavailable' : relayError
+                  {directoryEntry?.status === 'INTERRUPTED' ? 'Broadcast interrupted' :
+                    completionError ? 'Tournament status unavailable' : relayError
                     ? 'Live feed connection failed'
                     : relayNotice
                       ? 'Using fallback network configuration'
                       : 'Waiting for live video'}
                 </strong>
                 <span>
-                  {completionError || (relayError ??
+                  {directoryEntry?.status === 'INTERRUPTED' ? 'Attempting to reconnect…' : completionError || (relayError ??
                     relayNotice ??
                     (activePublication?.status === 'LIVE'
                       ? 'The channel is live; establishing the video connection.'

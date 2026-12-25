@@ -1,6 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
+import { BroadcastHeartbeat, type HeartbeatHealth } from '@/lib/broadcastHeartbeat';
 
 export type TdtvBroadcastState =
   | 'SCHEDULED'
@@ -45,15 +46,13 @@ export interface TdtvBroadcastPublishInput {
 
 const DIRECTORY_CHANGED_EVENT = 'tdiab:tdtv-directory-changed';
 const DIRECTORY_REFRESHED_EVENT = 'tdiab:tdtv-directory-refreshed';
-const HEARTBEAT_INTERVAL_MS = 30_000;
 const REFRESH_INTERVAL_MS = 45_000;
 let directory = new Map<string, TdtvBroadcastDirectoryEntry>();
 let ownedDirectory = new Map<string, TdtvBroadcastDirectoryEntry>();
 let directoryChannel: RealtimeChannel | null = null;
 let refreshTimer: number | null = null;
-let heartbeatTimer: number | null = null;
 let directorySyncUsers = 0;
-const heartbeatChannelIds = new Map<string, { broadcastId: string; relaySessionId: string }>();
+const heartbeatChannelIds = new Map<string, { broadcastId: string; relaySessionId: string; worker: BroadcastHeartbeat }>();
 
 interface DatabaseBroadcastRow {
   broadcast_id?: string;
@@ -322,12 +321,18 @@ export function cancelTdtvBroadcast(channelId: string, broadcastId: string): Pro
 
 export async function sendTdtvBroadcastHeartbeat(channelId: string, broadcastId: string, relaySessionId: string): Promise<void> {
   if (!supabase) throw new Error('Supabase is required to send TDTV broadcast heartbeats.');
-  const { error } = await supabase.rpc('heartbeat_tdtv_broadcast_session', {
-    p_channel_id: channelId,
-    p_broadcast_id: broadcastId,
-    p_relay_session_id: relaySessionId
-  });
-  if (error) throw new Error(error.message);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const { error } = await supabase.rpc('heartbeat_tdtv_broadcast_session', {
+      p_channel_id: channelId,
+      p_broadcast_id: broadcastId,
+      p_relay_session_id: relaySessionId
+    }).abortSignal(controller.signal);
+    if (error) throw new Error(error.message);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function subscribeToTdtvBroadcastDirectory(onChange: () => void): () => void {
@@ -344,29 +349,38 @@ export function subscribeToTdtvBroadcastDirectoryRefresh(onRefresh: () => void):
 
 export function setTdtvBroadcastHeartbeatChannel(channelId: string, active: boolean, broadcastId?: string, relaySessionId?: string): void {
   if (!channelId) return;
+  const previous = heartbeatChannelIds.get(channelId);
   if (active) {
     if (!broadcastId || !relaySessionId) throw new Error('A broadcast session is required for TDTV heartbeats.');
-    heartbeatChannelIds.set(channelId, { broadcastId, relaySessionId });
-  }
-  else heartbeatChannelIds.delete(channelId);
-  if (typeof window === 'undefined') return;
-  if (heartbeatChannelIds.size > 0 && heartbeatTimer === null) {
-    heartbeatTimer = window.setInterval(() => {
-      heartbeatChannelIds.forEach(({ broadcastId, relaySessionId }, channelId) => {
-        void sendTdtvBroadcastHeartbeat(channelId, broadcastId, relaySessionId).catch((error: unknown) => {
-          console.warn('Unable to update TDTV broadcast heartbeat.', error);
-          const current = heartbeatChannelIds.get(channelId);
-          if (error instanceof Error && error.message.includes('replaced or ended') &&
-            current?.broadcastId === broadcastId && current.relaySessionId === relaySessionId) {
-            setTdtvBroadcastHeartbeatChannel(channelId, false);
-          }
+    if (previous?.broadcastId === broadcastId && previous.relaySessionId === relaySessionId) return;
+    previous?.worker.stop();
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const worker = new BroadcastHeartbeat(async () => {
+      await sendTdtvBroadcastHeartbeat(channelId, broadcastId, relaySessionId);
+      if (Array.from(ownedDirectory.values()).some((entry) => entry.broadcastId === broadcastId && entry.status === 'INTERRUPTED')) {
+        void refreshOwnedTdtvBroadcasts().catch((error: unknown) => {
+          console.error('Unable to refresh recovered broadcast status.', error);
         });
-      });
-    }, HEARTBEAT_INTERVAL_MS);
-  } else if (heartbeatChannelIds.size === 0 && heartbeatTimer !== null) {
-    window.clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
+      }
+    }, emitDirectoryChanged);
+    heartbeatChannelIds.set(channelId, { broadcastId, relaySessionId, worker });
+    worker.start();
+  } else {
+    if (broadcastId && (previous?.broadcastId !== broadcastId || previous.relaySessionId !== relaySessionId)) return;
+    previous?.worker.stop();
+    heartbeatChannelIds.delete(channelId);
+    emitDirectoryChanged();
   }
+}
+
+export function getBroadcastHeartbeatHealth(channelId: string, broadcastId: string): HeartbeatHealth | null {
+  const entry = heartbeatChannelIds.get(channelId);
+  return entry?.broadcastId === broadcastId ? entry.worker.health : null;
+}
+
+export function reconcileBroadcastHeartbeat(channelId: string, broadcastId: string): void {
+  const entry = heartbeatChannelIds.get(channelId);
+  if (entry?.broadcastId === broadcastId) entry.worker.wake();
 }
 
 export function startTdtvBroadcastDirectorySync(): () => void {

@@ -24,6 +24,7 @@ import {
 import QRCode from 'qrcode';
 import { Link, useParams, useSearchParams, UNSAFE_DataRouterContext } from 'react-router-dom';
 import BroadcastNavigationGuard from '@/components/BroadcastNavigationGuard';
+import BroadcastHeartbeatHealth from '@/components/BroadcastHeartbeatHealth';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { canAccessEntitlement, getCurrentUser, getEffectiveTier } from '@/lib/auth';
 import {
@@ -40,6 +41,7 @@ import {
 import {
   getOwnedTdtvBroadcastByTournamentId,
   getTdtvBroadcastByChannelId,
+  reconcileBroadcastHeartbeat,
   refreshTdtvBroadcastDirectory,
   subscribeToTdtvBroadcastDirectory
 } from '@/lib/broadcastDirectory';
@@ -341,6 +343,7 @@ export default function Tournament() {
   const [isBroadcastSaving, setIsBroadcastSaving] = useState(false);
   const [hasPublicSchedule, setHasPublicSchedule] = useState(false);
   const [, setDirectoryVersion] = useState(0);
+  const [relayRetryVersion, setRelayRetryVersion] = useState(0);
   const [hostRelaySessionId, setHostRelaySessionId] = useState(() => broadcastHostSession.relay?.relaySessionId ?? '');
   const [tosConfirmChecked, setTosConfirmChecked] = useState(false);
   const [identityPromptOpenByPlayerId, setIdentityPromptOpenByPlayerId] = useState<Record<string, boolean>>({});
@@ -1583,11 +1586,19 @@ export default function Tournament() {
     }
 
     let cancelled = false;
+    let retryTimer: number | null = null;
+    const scheduleRelayRetry = () => {
+      if (!cancelled && retryTimer === null) {
+        retryTimer = window.setTimeout(() => setRelayRetryVersion((version) => version + 1), 5000);
+      }
+    };
 
     if (liveRelayRef.current?.channelId === activeChannelId &&
       liveRelayRef.current.broadcastId === currentTdtvPublication.broadcastId &&
       liveRelayRef.current.relaySessionId === currentTdtvPublication.relaySessionId) {
-      void liveRelayRef.current.updateStream(outgoingStream).catch((error) => {
+      void liveRelayRef.current.updateStream(outgoingStream).then(() => {
+        reconcileBroadcastHeartbeat(currentTdtvPublication.channelId, currentTdtvPublication.broadcastId);
+      }).catch((error) => {
         setCameraError(error instanceof Error ? error.message : 'Unable to update the TDTV media source.');
       });
       return;
@@ -1599,9 +1610,16 @@ export default function Tournament() {
           await closeBroadcastRelay(liveRelayRef.current);
           liveRelayRef.current = null;
         }
+        let connectedRelay: HostChannelRelay | null = null;
         const relay = await openBroadcastRelay(currentTdtvPublication, outgoingStream, (message) => {
           setCameraError(message);
+        }, () => {
+          if (connectedRelay && liveRelayRef.current === connectedRelay) {
+            liveRelayRef.current = null;
+            setRelayRetryVersion((version) => version + 1);
+          }
         });
+        connectedRelay = relay;
         if (cancelled) {
           await closeBroadcastRelay(relay);
           return;
@@ -1616,12 +1634,14 @@ export default function Tournament() {
       } catch (error) {
         if (!cancelled) {
           setCameraError(error instanceof Error ? error.message : 'Unable to relay live stream to TDTV viewers.');
+          scheduleRelayRetry();
         }
       }
     })();
 
     return () => {
       cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
   }, [
     activePreviewStream,
@@ -1635,6 +1655,7 @@ export default function Tournament() {
     isReplayAiring,
     openBroadcastRelay,
     replayOutputStream,
+    relayRetryVersion,
     selectedBroadcastChannel?.id
   ]);
 
@@ -4258,10 +4279,23 @@ export default function Tournament() {
                   <article className="broadcast-preview-wide">
                     <div className="broadcast-preview-wide-head">
                       <h3>Broadcast Preview</h3>
-                      <span className={`broadcast-state-pill ${broadcastConfig.streamStatus === 'LIVE' ? 'live' : ''}`}>
-                        {broadcastConfig.streamStatus === 'LIVE' ? 'LIVE' : 'INACTIVE'}
+                      <span className="broadcast-state-pill">
+                        {broadcastConfig.streamStatus === 'LIVE' ? 'OUTPUT ENABLED' : 'INACTIVE'}
                       </span>
                     </div>
+                    {currentTdtvPublication && ['LIVE', 'INTERRUPTED'].includes(currentTdtvPublication.status) &&
+                      <BroadcastHeartbeatHealth publication={currentTdtvPublication} onReconnect={() => {
+                        const relay = liveRelayRef.current;
+                        liveRelayRef.current = null;
+                        void (async () => {
+                          try {
+                            if (relay) await closeBroadcastRelay(relay);
+                            setRelayRetryVersion((version) => version + 1);
+                          } catch (error) {
+                            setCameraError(error instanceof Error ? error.message : 'Unable to reconnect the TDTV relay.');
+                          }
+                        })();
+                      }} />}
                     <div className={`broadcast-fullscreen-shell ${previewFullscreen.expanded ? 'broadcast-fullscreen-shell--expanded' : ''}`} ref={previewShellRef}>
                       <BroadcastPreviewStage
                         videoRef={previewVideoRef}
@@ -4346,7 +4380,7 @@ export default function Tournament() {
                             Pairing {phoneCameraSessions.length > 0 ? `${phoneCameraSessions.length}/${MAX_REMOTE_PHONE_CAMERAS} paired` : 'offline'}
                         </div>
                         <div className={`camera-status-chip ${broadcastConfig.streamStatus === 'LIVE' ? 'active' : ''}`}>
-                          Output {broadcastConfig.streamStatus === 'LIVE' ? 'live' : 'standby'}
+                          Output {broadcastConfig.streamStatus === 'LIVE' ? 'enabled' : 'standby'}
                         </div>
                       </div>
                       {connectedCameraSources.length > 0 ? (
@@ -4916,7 +4950,7 @@ export default function Tournament() {
                         <strong>Public TDTV listing</strong>
                         <span>
                           {currentTdtvPublication
-                            ? `${currentTdtvPublication.status} · ${currentTdtvPublication.channelNumber}`
+                            ? `${['LIVE', 'INTERRUPTED'].includes(currentTdtvPublication.status) ? 'Channel' : currentTdtvPublication.status} · ${currentTdtvPublication.channelNumber}`
                             : hasPublicSchedule ? 'Scheduled' : 'Not published'}
                         </span>
                       </div>

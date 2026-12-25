@@ -11,13 +11,14 @@ export interface ScheduledEvent {
   players: [{ name: string; raceTo: number }, { name: string; raceTo: number }] | null;
   channelId: string | null;
   broadcastId: string | null;
-  status: 'SCHEDULED' | 'LIVE';
+  status: 'SCHEDULED' | 'LIVE' | 'INTERRUPTED';
 }
 
-export type ScheduleStatus = 'UPCOMING' | 'STARTING SOON' | 'AWAITING BROADCAST' | 'LIVE';
+export type ScheduleStatus = 'UPCOMING' | 'STARTING SOON' | 'AWAITING BROADCAST' | 'LIVE' | 'INTERRUPTED';
 
 export function scheduleStatus(event: ScheduledEvent, now = Date.now()): ScheduleStatus {
   if (event.status === 'LIVE') return 'LIVE';
+  if (event.status === 'INTERRUPTED') return 'INTERRUPTED';
   const difference = Date.parse(event.scheduledStart) - now;
   return difference < 0 ? 'AWAITING BROADCAST' : difference <= 15 * 60_000 ? 'STARTING SOON' : 'UPCOMING';
 }
@@ -38,7 +39,7 @@ export async function getScheduledEvents(): Promise<ScheduledEvent[]> {
     if (!row || typeof row.tournament_id !== 'string' || typeof row.title !== 'string' ||
       typeof row.scheduled_start_at !== 'string' || Number.isNaN(Date.parse(row.scheduled_start_at)) ||
       (row.event_type !== 'STANDARD' && row.event_type !== 'STANDALONE_MATCH') ||
-      (row.status !== 'SCHEDULED' && row.status !== 'LIVE') ||
+      (row.status !== 'SCHEDULED' && row.status !== 'LIVE' && row.status !== 'INTERRUPTED') ||
       typeof row.venue !== 'string' || typeof row.location !== 'string' || typeof row.game_type !== 'string') {
       throw new Error('The TDTV schedule returned an invalid event.');
     }

@@ -4,7 +4,7 @@ import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import {
   cancelTdtvBroadcast, endTdtvBroadcast, getOwnedTdtvBroadcastByTournamentId,
   goLiveTdtvBroadcast, refreshOwnedTdtvBroadcasts, setTdtvBroadcastHeartbeatChannel,
-  setTdtvBroadcastStandby, startTdtvBroadcast,
+  setTdtvBroadcastStandby, startTdtvBroadcast, reconcileBroadcastHeartbeat,
   type TdtvBroadcastDirectoryEntry, type TdtvBroadcastPublishInput
 } from '@/lib/broadcastDirectory';
 import { goLiveStandaloneBroadcast, type StandaloneBroadcastTarget, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
@@ -36,7 +36,9 @@ export function useBroadcastController() {
     starting.current = true;
     try {
       if (event.eventType === 'STANDARD') {
-        return { publication: await goLiveTdtvBroadcast(event.input), activated: true };
+        const publication = await goLiveTdtvBroadcast(event.input);
+        setTdtvBroadcastHeartbeatChannel(publication.channelId, true, publication.broadcastId, publication.relaySessionId);
+        return { publication, activated: true };
       }
       await refreshOwnedTdtvBroadcasts();
       const current = getOwnedTdtvBroadcastByTournamentId(event.match.tournamentId);
@@ -47,11 +49,18 @@ export function useBroadcastController() {
       if (current && current.channelId !== event.target.channelId) {
         throw new Error('This match is already assigned to a different channel.');
       }
-      if (current?.status === 'LIVE') return { publication: current, activated: false };
-      if (current && ['INTERRUPTED', 'SCHEDULED', 'STANDBY'].includes(current.status)) {
-        return { publication: await startTdtvBroadcast(current.channelId, current.broadcastId), activated: true };
+      if (current?.status === 'LIVE') {
+        setTdtvBroadcastHeartbeatChannel(current.channelId, true, current.broadcastId, current.relaySessionId);
+        return { publication: current, activated: false };
       }
-      return { publication: await goLiveStandaloneBroadcast(event.match, event.target), activated: true };
+      if (current && ['INTERRUPTED', 'SCHEDULED', 'STANDBY'].includes(current.status)) {
+        const publication = await startTdtvBroadcast(current.channelId, current.broadcastId);
+        setTdtvBroadcastHeartbeatChannel(publication.channelId, true, publication.broadcastId, publication.relaySessionId);
+        return { publication, activated: true };
+      }
+      const publication = await goLiveStandaloneBroadcast(event.match, event.target);
+      setTdtvBroadcastHeartbeatChannel(publication.channelId, true, publication.broadcastId, publication.relaySessionId);
+      return { publication, activated: true };
     } finally {
       starting.current = false;
     }
@@ -67,7 +76,8 @@ export function useBroadcastController() {
     onError: (message: string) => void, onClosed?: () => void
   ): Promise<HostChannelRelay> => {
     const relay = await createHostChannelRelay(
-      publication.channelId, publication.broadcastId, publication.relaySessionId, stream, onError, onClosed
+      publication.channelId, publication.broadcastId, publication.relaySessionId, stream, onError, onClosed,
+      () => reconcileBroadcastHeartbeat(publication.channelId, publication.broadcastId)
     );
     if (!mounted.current) {
       await relay.stop();
@@ -87,7 +97,7 @@ export function useBroadcastController() {
 
   const standby = useCallback(async (publication: TdtvBroadcastDirectoryEntry) => {
     await setTdtvBroadcastStandby(publication.channelId, publication.broadcastId);
-    setTdtvBroadcastHeartbeatChannel(publication.channelId, false);
+    setTdtvBroadcastHeartbeatChannel(publication.channelId, false, publication.broadcastId, publication.relaySessionId);
     clearPublishedBroadcastLiveStream(publication.channelId);
   }, []);
 
@@ -103,7 +113,7 @@ export function useBroadcastController() {
       } else {
         await endTdtvBroadcast(publication.channelId, publication.broadcastId);
       }
-      setTdtvBroadcastHeartbeatChannel(publication.channelId, false);
+      setTdtvBroadcastHeartbeatChannel(publication.channelId, false, publication.broadcastId, publication.relaySessionId);
       clearPublishedBroadcastLiveStream(publication.channelId);
       const relay = broadcastHostSession.relay;
       if (options.releaseMedia && relay?.broadcastId === publication.broadcastId &&

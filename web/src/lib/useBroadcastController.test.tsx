@@ -8,13 +8,14 @@ import { useBroadcastController, type BroadcastStart } from './useBroadcastContr
 const mocks = vi.hoisted(() => ({
   standard: vi.fn(), standalone: vi.fn(), refresh: vi.fn(), current: vi.fn(), start: vi.fn(),
   end: vi.fn(), cancel: vi.fn(), standby: vi.fn(), heartbeat: vi.fn(), publish: vi.fn(),
-  clear: vi.fn(), stopPresence: vi.fn(), relay: vi.fn(), host: { relay: null, stream: null }
+  clear: vi.fn(), stopPresence: vi.fn(), relay: vi.fn(), reconcile: vi.fn(), host: { relay: null, stream: null }
 }));
 vi.mock('./broadcastDirectory', () => ({
   goLiveTdtvBroadcast: mocks.standard, refreshOwnedTdtvBroadcasts: mocks.refresh,
   getOwnedTdtvBroadcastByTournamentId: mocks.current, startTdtvBroadcast: mocks.start,
   endTdtvBroadcast: mocks.end, cancelTdtvBroadcast: mocks.cancel,
-  setTdtvBroadcastStandby: mocks.standby, setTdtvBroadcastHeartbeatChannel: mocks.heartbeat
+  setTdtvBroadcastStandby: mocks.standby, setTdtvBroadcastHeartbeatChannel: mocks.heartbeat,
+  reconcileBroadcastHeartbeat: mocks.reconcile
 }));
 vi.mock('./standaloneMatchApi', () => ({ goLiveStandaloneBroadcast: mocks.standalone }));
 vi.mock('./broadcast', () => ({ clearPublishedBroadcastLiveStream: mocks.clear, publishBroadcastLiveStream: mocks.publish }));
@@ -55,14 +56,26 @@ describe.each(events)('$eventType shared publication lifecycle', (event) => {
     const { result } = renderHook(() => useBroadcastController());
     const started = await result.current.prepareLive(event);
     expect(started.publication).toEqual(publication);
+    expect(mocks.heartbeat).toHaveBeenCalledWith('channel', true, 'broadcast', 'relay');
     const stream = {} as MediaStream;
     act(() => result.current.activate(publication, stream));
     expect(mocks.heartbeat).toHaveBeenCalledWith('channel', true, 'broadcast', 'relay');
     expect(mocks.publish).toHaveBeenCalledWith('channel', stream);
     await result.current.terminate(publication, { cancelScheduled: false, releaseMedia: true });
     expect(mocks.end).toHaveBeenCalledWith('channel', 'broadcast');
-    expect(mocks.heartbeat).toHaveBeenCalledWith('channel', false);
+    expect(mocks.heartbeat).toHaveBeenCalledWith('channel', false, 'broadcast', 'relay');
     expect(mocks.clear).toHaveBeenCalledWith('channel');
+  });
+
+  it('reconciles heartbeats when host signaling subscribes or reconnects', async () => {
+    const relay = { stop: vi.fn().mockResolvedValue(undefined) };
+    mocks.relay.mockImplementation(async (_channel, _broadcast, _session, _stream, _error, _closed, subscribed) => {
+      subscribed();
+      return relay;
+    });
+    const { result } = renderHook(() => useBroadcastController());
+    await result.current.openRelay(publication, {} as MediaStream, vi.fn());
+    expect(mocks.reconcile).toHaveBeenCalledWith('channel', 'broadcast');
   });
 
   it('rejects concurrent start attempts and propagates publication failures', async () => {

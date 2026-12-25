@@ -31,6 +31,34 @@ function Location() {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('scheduled events in the existing Guide', () => {
+  it('shows an interrupted event and opens its recovered live channel automatically', async () => {
+    let active = false;
+    const interrupted: ScheduledEvent = { ...event, status: 'INTERRUPTED', channelId: 'channel-1', broadcastId: 'broadcast-1' };
+    const liveChannel: BroadcastChannel = {
+      id: 'channel-1', number: '17', name: event.title, status: 'LIVE', now: '', next: '', route: '',
+      venue: 'Hall', location: 'Kyle', format: '9-Ball', round: '', watching: 0,
+      players: [{ id: 'a', name: 'Alice', score: 0 }, { id: 'b', name: 'Bob', score: 0 }]
+    };
+    vi.spyOn(scheduled, 'getScheduledEvents').mockResolvedValue([interrupted]);
+    vi.spyOn(broadcast, 'deriveBroadcastChannelsFromTournaments').mockImplementation(() => active ? [liveChannel] : []);
+    vi.spyOn(broadcast, 'isWatchableTdtvChannel').mockReturnValue(true);
+    vi.spyOn(broadcast, 'getBroadcastPublicationByChannelId').mockImplementation(() => active ?
+      { broadcastId: 'broadcast-1', channelId: 'channel-1', status: 'LIVE', tournamentId: 'match' } as BroadcastPublication : null);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/tv-guide']}><Routes>
+      <Route path="/tv-guide" element={<TdtvViewer />} />
+      <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
+    </Routes><Location /></MemoryRouter>);
+    const rail = screen.getByRole('complementary', { name: 'Tournament schedule' });
+    await user.click(await within(rail).findByRole('button', { name: /Alice vs. Bob/ }));
+    expect(screen.getByText('Broadcast interrupted')).toBeTruthy();
+    expect(screen.getByText('Attempting to reconnect…')).toBeTruthy();
+    expect(screen.queryByText('This event has not started broadcasting.')).toBeNull();
+    active = true;
+    act(() => window.dispatchEvent(new Event('tdiab:tdtv-directory-changed')));
+    expect(screen.getByTestId('location').textContent).toBe('/tdtv/channel/channel-1');
+  });
+
   it('shows details without a video player and transitions to a single live card', async () => {
     let active = false;
     const liveChannel: BroadcastChannel = {
