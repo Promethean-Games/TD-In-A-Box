@@ -104,7 +104,17 @@ test('standalone matches are private, versioned and retain a completed live broa
       for each row execute function public.guard_tdtv_moderation()`);
     await db.exec('grant execute on function public.update_tdtv_broadcast_session(uuid, uuid, text, text, timestamptz) to authenticated');
     await db.exec(await readFile(new URL('../migrations/20261218110000_shared_tournament_snapshots.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../migrations/20261223010000_tdtv_live_camera_availability.sql', import.meta.url), 'utf8'));
+    // Production has neither historical lifecycle trigger.
+    await db.exec(`drop trigger end_completed_tournament_broadcast on public.tournaments;
+      drop trigger reject_completed_tournament_broadcast on public.tdtv_broadcasts;
+      drop function public.reject_completed_tournament_broadcast()`);
     await db.exec(await readFile(new URL('../migrations/20261223020000_standalone_matches.sql', import.meta.url), 'utf8'));
+    const compatibility = await readFile(new URL('../migrations/20261223060000_standalone_lifecycle_compatibility.sql', import.meta.url), 'utf8');
+    await db.exec(compatibility);
+    await db.exec(compatibility);
+    assert.equal((await db.query(`select count(*)::int as n from pg_trigger
+      where not tgisinternal and tgname in ('end_completed_tournament_broadcast', 'reject_completed_tournament_broadcast')`)).rows[0].n, 2);
     await db.exec(await readFile(new URL('../migrations/20261223030000_standalone_match_listing.sql', import.meta.url), 'utf8'));
     assert.deepEqual((await db.query("select tablename from pg_publication_tables where pubname = 'supabase_realtime'")).rows,
       [{ tablename: 'standalone_match_public' }]);
@@ -293,6 +303,18 @@ test('standalone matches are private, versioned and retain a completed live broa
     await db.exec('reset role');
     await db.exec(await readFile(new URL('../migrations/20261220070000_tdtv_public_bracket.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../migrations/20261223050000_standalone_tournament_snapshots.sql', import.meta.url), 'utf8'));
+    await db.exec(`
+      insert into public.tournaments(id, owner_id, name, format, status, seeding_method, table_count,
+        is_template, entry_fee, green_fee, payout_positions)
+        values ('66666666-6666-4666-8666-666666666666', '${owner}', 'Standard after repair', 'SINGLE_ELIMINATION',
+          'ACTIVE', 'ENTERED', 1, false, 0, 0, 1);
+      insert into public.tdtv_broadcasts(broadcast_id, owner_id, tournament_id, channel_id, relay_session_id, status, updated_at)
+        values ('77777777-7777-4777-8777-777777777777', '${owner}', '66666666-6666-4666-8666-666666666666',
+          'standard-after-repair', '${session}', 'LIVE', now());
+      update public.tournaments set status = 'COMPLETED' where id = '66666666-6666-4666-8666-666666666666';
+    `);
+    assert.equal((await db.query("select status from public.tdtv_broadcasts where broadcast_id = '77777777-7777-4777-8777-777777777777'")).rows[0].status, 'ENDED');
+    await assert.rejects(db.exec("update public.tdtv_broadcasts set status = 'LIVE' where broadcast_id = '77777777-7777-4777-8777-777777777777'"), /completed tournament/);
     const newId = randomUUID();
     const standardId = randomUUID();
     const playerIds = [randomUUID(), randomUUID()];
