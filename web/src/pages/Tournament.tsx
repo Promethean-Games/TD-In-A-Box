@@ -107,6 +107,7 @@ import {
 } from '@/lib/localHighlights';
 import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import BroadcastPreviewStage from '@/components/broadcast/BroadcastPreviewStage';
+import CameraThumbnail from '@/components/broadcast/CameraThumbnail';
 import BroadcastMicrophoneControls from '@/components/BroadcastMicrophoneControls';
 import { createPlayerIntroduction, type PlayerIntroduction } from '@/lib/playerIntroduction';
 import { composeLiveMedia, composeReplayMedia, type LiveAudioSelection } from '@/lib/liveMicrophone';
@@ -3735,7 +3736,7 @@ export default function Tournament() {
   if (standaloneRoute && standaloneLoadError) return <main><p role="alert">{standaloneLoadError}</p><Link to="/">Return to Dashboard</Link></main>;
 
   return (
-    <div className="tournament-page">
+    <div className={`tournament-page${workflowTab === 'BROADCAST' ? ' tournament-page--broadcast' : ''}`}>
       {dataRouter && <BroadcastNavigationGuard
         active={currentTournament.id === id && broadcastConfig.streamStatus === 'LIVE' &&
           currentTdtvPublication?.status !== 'ENDED' && currentTdtvPublication?.status !== 'CANCELLED'}
@@ -3752,7 +3753,7 @@ export default function Tournament() {
         }}
       />}
       <section className="tournament-header-shell">
-        <div className="tournament-brand-bar">
+        {workflowTab !== 'BROADCAST' && <div className="tournament-brand-bar">
           <div className="tournament-brand-lockup">
             <img className="tournament-brand-wordmark" src={getPublicAssetPath('images/tdtv-header-logo.png')} alt="TDTV" />
             <span>Live Billiards Tournaments</span>
@@ -3764,9 +3765,9 @@ export default function Tournament() {
               {tournamentStatusLabel}
             </span>}
           </div>
-        </div>
+        </div>}
 
-        {!isStandalone && <div className="tournament-progress-shell" aria-label="Tournament progress">
+        {!isStandalone && workflowTab !== 'BROADCAST' && <div className="tournament-progress-shell" aria-label="Tournament progress">
           <div className="tournament-progress-copy">
             <span className="tournament-progress-kicker">Tournament Progress</span>
             <div className="tournament-progress-inline">
@@ -3789,17 +3790,19 @@ export default function Tournament() {
           <div className="tournament-title-block">
             <div className="tournament-title-row">
               <div>
-                <span className="tournament-kicker">{activeWorkflowTab.label}</span>
+                {workflowTab !== 'BROADCAST' && <span className="tournament-kicker">{activeWorkflowTab.label}</span>}
                 <h1 className="tournament-title">{currentTournament.name}</h1>
-                {!isStandalone && <p className="tournament-subtitle">{tournamentMetaLine}</p>}
+                {!isStandalone && workflowTab !== 'BROADCAST' && <p className="tournament-subtitle">{tournamentMetaLine}</p>}
               </div>
-              {!isStandalone && <div className="tournament-prize-panel">
+              {workflowTab === 'BROADCAST' ? <span className="broadcast-state-pill">
+                {broadcastConfig.streamStatus === 'LIVE' ? 'OUTPUT ENABLED' : 'INACTIVE'}
+              </span> : !isStandalone && <div className="tournament-prize-panel">
                 <span className="tournament-prize-label">Prize Pool</span>
                 <strong>{currencyFormatter.format(projectedPrizePool)}</strong>
                 <small>Based on entry less green fee</small>
               </div>}
             </div>
-            {!isStandalone && <div className="tournament-summary-meta">
+            {!isStandalone && workflowTab !== 'BROADCAST' && <div className="tournament-summary-meta">
               <span>{formatLabel(currentTournament.format)}</span>
               <span>{players.length} players</span>
               <span>{tableLimit} tables</span>
@@ -3858,10 +3861,10 @@ export default function Tournament() {
 
       <section className="workflow-card">
         <div className="workflow-header">
-          <div className="workflow-header-copy">
+          {workflowTab !== 'BROADCAST' && <div className="workflow-header-copy">
             <span className="workflow-kicker">{activeWorkflowTab.detail}</span>
             <h2 className="section-title">{workflowTitle}</h2>
-          </div>
+          </div>}
           <div className="workflow-header-action">
             {!isTournamentReadOnly && showStartAction ? (
               <button className="start-action-pulse" onClick={handleStartTournament}>
@@ -4210,11 +4213,11 @@ export default function Tournament() {
 
           {(workflowTab === 'BROADCAST' || broadcastHubOpened || isReplayAiring || broadcastConfig.streamStatus === 'LIVE') && (
             <div className="broadcast-tab" hidden={workflowTab !== 'BROADCAST'}>
-              {isStandalone && currentTournament.id === id && <StandaloneMatchScoring key={id} id={id}
+              {isStandalone && currentTournament.id === id && <div className="broadcast-scoring"><StandaloneMatchScoring key={id} id={id}
                 canEdit={!currentTdtvPublication || currentTdtvPublication.status === 'SCHEDULED'}
-                onMatchChange={setPreviewStandaloneMatch} />}
+                onMatchChange={setPreviewStandaloneMatch} /></div>}
               {currentTournament.eventType === 'STANDALONE_MATCH' && currentTournament.matches.length === 1 && (
-                <p>Table 1: {currentTournament.matches[0].entrants.map(getPlayerName).join(' vs. ')}</p>
+                <p className="broadcast-match-label">Table 1: {currentTournament.matches[0].entrants.map(getPlayerName).join(' vs. ')}</p>
               )}
               {!isPayingMember ? (
                 <div className="broadcast-upgrade-card broadcast-upgrade-card--basic">
@@ -4283,6 +4286,7 @@ export default function Tournament() {
                 </div>
               ) : (
                 <>
+                  <div className="broadcast-production">
                   <article className="broadcast-preview-wide">
                     <div className="broadcast-preview-wide-head">
                       <h3>Broadcast Preview</h3>
@@ -4290,7 +4294,8 @@ export default function Tournament() {
                         {broadcastConfig.streamStatus === 'LIVE' ? 'OUTPUT ENABLED' : 'INACTIVE'}
                       </span>
                     </div>
-                    {currentTdtvPublication && ['LIVE', 'INTERRUPTED'].includes(currentTdtvPublication.status) &&
+                    {currentTdtvPublication && ['LIVE', 'INTERRUPTED'].includes(currentTdtvPublication.status) && <details className="broadcast-advanced">
+                      <summary>Connection health and diagnostics</summary>
                       <BroadcastHeartbeatHealth publication={currentTdtvPublication} onReconnect={() => {
                         const relay = liveRelayRef.current;
                         liveRelayRef.current = null;
@@ -4302,9 +4307,9 @@ export default function Tournament() {
                             setCameraError(error instanceof Error ? error.message : 'Unable to reconnect the TDTV relay.');
                           }
                         })();
-                      }} />}
-                    {currentTdtvPublication && ['LIVE', 'INTERRUPTED'].includes(currentTdtvPublication.status) &&
-                      <WebrtcDiagnosticsPanel role="director" value={relayHealth} />}
+                      }} />
+                      <WebrtcDiagnosticsPanel role="director" value={relayHealth} />
+                    </details>}
                     <div className={`broadcast-fullscreen-shell ${previewFullscreen.expanded ? 'broadcast-fullscreen-shell--expanded' : ''}`} ref={previewShellRef}>
                       <BroadcastPreviewStage
                         videoRef={previewVideoRef}
@@ -4357,9 +4362,42 @@ export default function Tournament() {
                     </div>
                   </article>
 
-                  {currentTournament.id === id && (
-                    <TdLogoManager key={currentTournament.id} ownerId={currentUser.id} tournamentId={currentTournament.id} onChange={handleTdLogosChange} />
-                  )}
+                  {connectedCameraSources.length > 0 && <div className="broadcast-camera-thumbnails" aria-label="Connected cameras">
+                    {connectedCameraSources.map((camera) => <CameraThumbnail key={camera.id}
+                      name={camera.name}
+                      stream={phoneCameraSessions.find((session) => session.cameraId === camera.id)?.stream ??
+                        (broadcastConfig.cameraId === camera.id ? activePreviewStream : null)}
+                      selected={broadcastConfig.cameraId === camera.id}
+                      onSelect={() => handleSelectBroadcastCamera(camera.id)} />)}
+                  </div>}
+
+                  <div className="camera-route-row camera-broadcast-actions broadcast-primary-actions">
+                    {isStandalone && <button type="button" className="secondary-action" onClick={() => void handlePlayerIntro()}
+                      disabled={introBusy || (isReplayAiring && !playerIntro)}>
+                      {playerIntro ? 'Hide Player Intro' : 'Show Player Intro'}
+                    </button>}
+                    {isStandalone && broadcastConfig.streamStatus !== 'LIVE' && <span>Preview only — not broadcast.</span>}
+                    <button type="button" className="primary-action" onClick={handleGoLiveToChannel}
+                      disabled={!canGoLive || isTournamentReadOnly || isBroadcastSaving}>Go live to TDTV channel</button>
+                    <button type="button" className="secondary-action" onClick={handleStandbyBroadcast}
+                      disabled={broadcastConfig.streamStatus !== 'LIVE' || isBroadcastSaving}>
+                      {isTournamentReadOnly ? 'End stream' : 'Return to standby'}
+                    </button>
+                    {currentTdtvPublication &&
+                      currentTdtvPublication.status !== 'ENDED' &&
+                      currentTdtvPublication.status !== 'CANCELLED' && (
+                      <button type="button" className="secondary-action danger-action"
+                        onClick={() => void handleEndOrCancelBroadcast()}
+                        disabled={(!isStandalone && isTournamentReadOnly) || isBroadcastSaving}>
+                        {currentTdtvPublication.status === 'SCHEDULED' || currentTdtvPublication.status === 'STANDBY'
+                          ? 'Cancel listing' : 'End broadcast'}
+                      </button>
+                    )}
+                    <button type="button" className="secondary-action" onClick={() => setBroadcastSoundsMuted((muted) => !muted)}>
+                      {broadcastSoundsMuted ? 'Enable sound effects' : 'Mute sound effects'}
+                    </button>
+                  </div>
+                  </div>
 
                   <div className="broadcast-grid">
                     <article className="broadcast-panel">
@@ -4667,37 +4705,6 @@ export default function Tournament() {
                         )}
                       </div>
 
-                      <div className="camera-route-row camera-broadcast-actions">
-                        {isStandalone && <button type="button" className="secondary-action" onClick={() => void handlePlayerIntro()}
-                          disabled={introBusy || (isReplayAiring && !playerIntro)}>
-                          {playerIntro ? 'Hide Player Intro' : 'Show Player Intro'}
-                        </button>}
-                        {isStandalone && broadcastConfig.streamStatus !== 'LIVE' && <span>Preview only — not broadcast.</span>}
-                        <button
-                          type="button"
-                          className="primary-action"
-                          onClick={handleGoLiveToChannel}
-                          disabled={!canGoLive || isTournamentReadOnly || isBroadcastSaving}
-                        >
-                          Go live to TDTV channel
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-action"
-                          onClick={handleStandbyBroadcast}
-                          disabled={broadcastConfig.streamStatus !== 'LIVE' || isBroadcastSaving}
-                        >
-                          {isTournamentReadOnly ? 'End stream' : 'Return to standby'}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-action"
-                          onClick={() => setBroadcastSoundsMuted((muted) => !muted)}
-                        >
-                          {broadcastSoundsMuted ? 'Enable sound effects' : 'Mute sound effects'}
-                        </button>
-                      </div>
-
                       <section className="instant-replay-panel" aria-label="Instant replay and highlights">
                         <div className="instant-replay-heading">
                           <div>
@@ -4953,6 +4960,11 @@ export default function Tournament() {
                     </article>
                   </div>
 
+                  <details className="broadcast-advanced broadcast-settings">
+                    <summary>Advanced broadcast settings</summary>
+                  {currentTournament.id === id && (
+                    <TdLogoManager key={currentTournament.id} ownerId={currentUser.id} tournamentId={currentTournament.id} onChange={handleTdLogosChange} />
+                  )}
                   <article className="broadcast-panel">
                     <div className="broadcast-public-listing">
                       <div className="broadcast-public-listing-head">
@@ -4994,24 +5006,9 @@ export default function Tournament() {
                         </button>
                         {hasPublicSchedule && <button type="button" className="secondary-action danger-action"
                           disabled={isBroadcastSaving} onClick={() => void handleCancelSchedule()}>Cancel schedule</button>}
-                        {currentTdtvPublication &&
-                          currentTdtvPublication.status !== 'ENDED' &&
-                          currentTdtvPublication.status !== 'CANCELLED' && (
-                          <button
-                            type="button"
-                            className="secondary-action danger-action"
-                            onClick={() => void handleEndOrCancelBroadcast()}
-                            disabled={(!isStandalone && isTournamentReadOnly) || isBroadcastSaving}
-                          >
-                            {currentTdtvPublication.status === 'SCHEDULED' || currentTdtvPublication.status === 'STANDBY'
-                              ? 'Cancel listing'
-                              : 'End broadcast'}
-                          </button>
-                        )}
                       </div>
                     </div>
                   </article>
-
                   <article className="broadcast-panel">
                     <h3>TDTV Channel Hub</h3>
                     {!canUseTdChannelHub ? (
@@ -5066,6 +5063,7 @@ export default function Tournament() {
                       </>
                     )}
                   </article>
+                  </details>
                 </>
               )}
             </div>

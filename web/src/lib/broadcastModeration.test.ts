@@ -343,6 +343,46 @@ describe('broadcast moderation authorization', () => {
     await relay.stop();
   });
 
+  it('rolls back successful camera replacements when a viewer rejects the switch', async () => {
+    let receiver: ((message: { payload: unknown }) => void) | undefined;
+    const channel = {
+      subscribe: (callback: (status: string) => void) => callback('SUBSCRIBED'),
+      on: (_type: string, _filter: unknown, callback: typeof receiver) => { receiver = callback; return channel; },
+      send: vi.fn().mockResolvedValue('ok'),
+      unsubscribe: vi.fn().mockResolvedValue('ok')
+    };
+    mocks.channel.mockReturnValue(channel);
+    const oldVideo = { kind: 'video' };
+    const newVideo = { kind: 'video' };
+    const audio = { kind: 'audio' };
+    const good = vi.fn().mockResolvedValue(undefined);
+    const bad = vi.fn().mockRejectedValue(new Error('sender rejected video'));
+    let count = 0;
+    vi.stubGlobal('RTCPeerConnection', class {
+      connectionState = 'new';
+      localDescription = { type: 'offer', toJSON: () => ({ type: 'offer', sdp: 'x' }) };
+      close = vi.fn();
+      addTrack = vi.fn();
+      createOffer = vi.fn().mockResolvedValue({ type: 'offer', sdp: 'x' });
+      setLocalDescription = vi.fn().mockResolvedValue(undefined);
+      replace = count++ === 0 ? good : bad;
+      getTransceivers = () => [
+        { sender: { track: oldVideo, replaceTrack: this.replace }, receiver: { track: { kind: 'video' } } }
+      ];
+    });
+    const stream = (video: object) => ({
+      getVideoTracks: () => [video], getAudioTracks: () => [audio]
+    } as unknown as MediaStream);
+    const relay = await createHostChannelRelay('channel-test', 'broadcast-test', 'session-test', stream(oldVideo));
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'viewer-1' } });
+    receiver?.({ payload: { type: 'viewer-ready', viewerId: 'viewer-2' } });
+    await vi.waitFor(() => expect(count).toBe(2));
+    await expect(relay.updateStream(stream(newVideo))).rejects.toThrow('sender rejected video');
+    expect(good.mock.calls.map(([track]) => track)).toEqual([newVideo, oldVideo]);
+    expect(bad).toHaveBeenCalledTimes(1);
+    await relay.stop();
+  });
+
   it('finishes a pending camera transition before a subsequent audio change', async () => {
     let receiver: ((message: { payload: unknown }) => void) | undefined;
     const channel = {

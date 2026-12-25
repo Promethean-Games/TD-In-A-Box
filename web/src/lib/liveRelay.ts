@@ -342,6 +342,7 @@ export async function createHostChannelRelay(
         onDiagnostic: () => onError?.('TURN credential fetch failed; using fallback ICE servers.')
       });
       health.update({ turn: iceRequestStatus(iceConfiguration) });
+      if (pendingStreamSwitch) await pendingStreamSwitch.promise;
       if (isClosed || !requestedViewers.has(viewerId)) return;
       const peer = new RTCPeerConnection({ iceServers: iceConfiguration.iceServers });
       peersByViewerId.set(viewerId, peer);
@@ -525,22 +526,28 @@ export async function createHostChannelRelay(
           }
           return;
         }
-        const replacements: Promise<void>[] = [];
+        const replacements: { sender: RTCRtpSender; track: MediaStreamTrack | null }[] = [];
         peersByViewerId.forEach((peer) => {
           peer.getTransceivers().forEach((transceiver) => {
             const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track.kind;
             const track = kind === 'video' ? nextVideoTrack : kind === 'audio' ? nextAudioTrack : undefined;
             if (track === undefined) return;
-            replacements.push(transceiver.sender.replaceTrack(track).catch((error) => {
-              onError?.(relayErrorMessage(
-                error,
-                kind === 'video' ? 'Failed to switch the live video track.' : 'Failed to switch the live audio track.'
-              ));
-              throw error;
-            }));
+            replacements.push({ sender: transceiver.sender, track });
           });
         });
-        await Promise.all(replacements);
+        const previousTracks = replacements.map(({ sender }) => sender.track);
+        const results = await Promise.allSettled(replacements.map(({ sender, track }) => sender.replaceTrack(track)));
+        const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (failure) {
+          const rollback = await Promise.allSettled(replacements.map(({ sender }, index) =>
+            results[index].status === 'fulfilled' ? sender.replaceTrack(previousTracks[index]) : Promise.resolve()
+          ));
+          if (rollback.some((result) => result.status === 'rejected')) {
+            onError?.('Unable to restore the previous camera for all viewers after the switch failed.');
+          }
+          onError?.(relayErrorMessage(failure.reason, 'Failed to switch the live camera.'));
+          throw failure.reason;
+        }
       })();
       pendingStreamSwitch = { stream, promise: switching };
       try {

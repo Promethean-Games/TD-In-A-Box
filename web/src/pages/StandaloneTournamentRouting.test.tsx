@@ -242,6 +242,9 @@ describe('standalone tournament routing', () => {
       await user.click(screen.getByRole('button', { name: /Broadcast/ }));
     }
     await screen.findByRole('heading', { name: 'Camera Hub' });
+    expect(screen.queryByAltText('Promethean Games')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Broadcast Hub' })).toBeNull();
+    expect(screen.getByText('Advanced broadcast settings').closest('details')?.open).toBe(false);
     if (eventType === 'STANDALONE_MATCH') {
       expect(await screen.findByRole('region', { name: 'Match scoreboard' })).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Show Player Intro' }));
@@ -383,6 +386,8 @@ describe('standalone tournament routing', () => {
     await user.click(screen.getByRole('button', { name: 'Start Broadcast' }));
 
     await screen.findByRole('heading', { name: 'Camera Hub' });
+    expect(screen.queryByAltText('Promethean Games')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Broadcast Hub' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Microphone setup' })).toBeTruthy();
     expect(screen.getByLabelText('Audio Input')).toBeTruthy();
     expect(screen.getByText('Table 1: Alice vs. Bob')).toBeTruthy();
