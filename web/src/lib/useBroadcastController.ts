@@ -4,7 +4,7 @@ import { broadcastHostSession } from '@/lib/broadcastHostSession';
 import {
   cancelTdtvBroadcast, endTdtvBroadcast, getOwnedTdtvBroadcastByTournamentId,
   goLiveTdtvBroadcast, refreshOwnedTdtvBroadcasts, setTdtvBroadcastHeartbeatChannel,
-  setTdtvBroadcastStandby, startTdtvBroadcast, reconcileBroadcastHeartbeat,
+  setTdtvBroadcastStandby, startTdtvBroadcast, reconcileBroadcastHeartbeat, resolveTdtvChannel,
   type TdtvBroadcastDirectoryEntry, type TdtvBroadcastPublishInput
 } from '@/lib/broadcastDirectory';
 import { goLiveStandaloneBroadcast, type StandaloneBroadcastTarget, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
@@ -46,8 +46,11 @@ export function useBroadcastController() {
       if (current && ['ENDED', 'CANCELLED'].includes(current.status)) {
         throw new Error('This broadcast has ended and cannot be restarted.');
       }
-      if (current && current.channelId !== event.target.channelId) {
-        throw new Error('This match is already assigned to a different channel.');
+      if (current) {
+        const channel = await resolveTdtvChannel(event.match.tournamentId, event.target.channelId);
+        if (current.channelId !== channel.channelId || current.channelNumber !== channel.channelNumber) {
+          throw new Error('The channel assignment changed. Refresh the broadcast and try again.');
+        }
       }
       if (current?.status === 'LIVE') {
         setTdtvBroadcastHeartbeatChannel(current.channelId, true, current.broadcastId, current.relaySessionId);

@@ -26,7 +26,14 @@ export function playerRegistrationHandler(env: Environment, fetcher: Fetch) {
         `profiles?select=role,status&id=eq.${encodeURIComponent(caller.id)}`
       );
       const callerProfile = callerProfiles[0];
-      if (!callerProfile || callerProfile.role !== 'TD' || callerProfile.status !== 'ACTIVE') {
+      let directorAccess = callerProfile?.role === 'TD';
+      if (callerProfile?.role === 'USER' && callerProfile.status === 'ACTIVE') {
+        const grants = await database<Array<{ user_id: string }>>(
+          env, fetcher, `director_access_grants?select=user_id&user_id=eq.${encodeURIComponent(caller.id)}`
+        );
+        directorAccess = grants.length > 0;
+      }
+      if (!callerProfile || !directorAccess || callerProfile.status !== 'ACTIVE') {
         throw new HttpError(403, 'Only active TD accounts can register tournament players.');
       }
 

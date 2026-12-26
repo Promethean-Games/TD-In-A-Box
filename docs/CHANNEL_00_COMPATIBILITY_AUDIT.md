@@ -1,8 +1,10 @@
 # Channel 00 backward-compatibility audit
 
-Status: investigation only. The server-authoritative allocation and client
-reconciliation requested for this work are **not implemented**. This document
-is not authorization to apply migrations or deploy.
+This document records the pre-implementation production audit. The forward-only
+`20261226050000_tdtv_channel_identity.sql` migration adds permanent server-side
+identities and allocation; the application must use that server assignment for
+publication and recovery. No migration or deployment is authorized by this
+document.
 
 ## Current behavior
 
@@ -35,14 +37,16 @@ is not authorization to apply migrations or deploy.
   Ended and cancelled broadcast channel IDs can be reused. Recovery and
   termination use broadcast and relay session IDs as well as channel ID.
 
-## Required implementation
+## Reconciliation implementation
 
 The approved direction is a persistent, server-authoritative assignment with
 atomic allocation and numeric uniqueness; preserve existing valid numbers,
 determine type from authoritative records where possible, and use the TD range
 for an unknown legacy type. Explicit Channel 00 requests must remain rejected.
-This needs a new forward-only migration, coordinated application changes and
-real concurrent PostgreSQL tests. It must not alter either applied migration.
+This uses a forward-only migration and coordinated application changes without
+altering either applied migration. A real PostgreSQL concurrency test is included
+but requires a separate, empty local test database and `psql`; PGlite tests alone
+do not establish cross-session behavior.
 
 The existing shared `public.channels` rows use UUID IDs and ownership fields,
 whereas browser-created broadcast channel IDs use local registry identifiers.
@@ -51,7 +55,11 @@ conflicting historical assignments cannot safely be inferred from equal names
 or numbers. A migration must detect unresolved conflicts and stop rather than
 silently renumber. Client reconciliation must also account for an old client
 that continues to display its locally stored number after a server response.
-No new allocator or migration has been written in this audit.
+The migration refuses conflicting historical identifiers or numbers rather than
+silently choosing an assignment. A global transaction-scoped advisory lock and a
+unique numeric key serialize allocation and prevent reusing reserved numbers.
+Existing venue channel records are imported only where their owner and number
+can be established; ambiguous records abort the entire migration.
 
 ## Read-only production observations
 
@@ -72,10 +80,17 @@ browser-only assignments are conflict-free.
 No live stream, write, migration repair, or deployment was performed. Existing
 automated tests do not establish correctness under concurrent allocation against
 real PostgreSQL, nor do they verify legacy clients or real media sessions.
-The compatibility test now records the current rejection of omitted, null,
-blank, defaulted, and zero-valued channel numbers. Its missing/null/default
-expectations must be changed when the compatibility fix is implemented; they
-are observations of the defect, not the desired contract.
+The publication contract resolves omitted, null and blank channel numbers; it
+continues to reject explicit zero. This change has been exercised locally, not
+against production clients or live media sessions.
+
+To run the optional concurrency test, install `psql` and prepare a new, empty
+local PostgreSQL database named `tdtv_channel_identity_test` with existing
+`anon` and `authenticated` roles. Set `TDTV_CONCURRENCY_TEST_DATABASE_URL` to
+that database's localhost connection URL, then run
+`node --test supabase\tests\tdtv-channel-identity.test.mjs` from the repository
+root. The test refuses non-local hosts and non-matching database names, creates
+objects in the test database, and must never be pointed at production.
 
 ## Production migration ledger discrepancies
 

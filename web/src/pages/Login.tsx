@@ -65,8 +65,13 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
         }
         navigate(portalTarget === 'admin' ? '/admin' : portalTarget === 'directors' ? '/' : '/account');
       } else if (mode === 'existing-account') {
-        await registerExistingDirector(email, password, username);
-        navigate(portalTarget === 'directors' ? '/' : '/account');
+        const user = await registerExistingDirector(email, password, username);
+        setSignedIn(true);
+        if (portalTarget === 'directors' && !canAccessDirectorPortal(user)) {
+          setMessage('Director affiliation registered. Your existing account access is unchanged; director portal access requires authorization.');
+        } else {
+          navigate(portalTarget === 'directors' ? '/' : '/account');
+        }
       } else {
         const result = await signUpWithEmail(email, password, username);
         setMessage(

@@ -8,14 +8,15 @@ import { useBroadcastController, type BroadcastStart } from './useBroadcastContr
 const mocks = vi.hoisted(() => ({
   standard: vi.fn(), standalone: vi.fn(), refresh: vi.fn(), current: vi.fn(), start: vi.fn(),
   end: vi.fn(), cancel: vi.fn(), standby: vi.fn(), heartbeat: vi.fn(), publish: vi.fn(),
-  clear: vi.fn(), stopPresence: vi.fn(), relay: vi.fn(), reconcile: vi.fn(), host: { relay: null, stream: null }
+  clear: vi.fn(), stopPresence: vi.fn(), relay: vi.fn(), reconcile: vi.fn(), resolve: vi.fn(),
+  host: { relay: null, stream: null }
 }));
 vi.mock('./broadcastDirectory', () => ({
   goLiveTdtvBroadcast: mocks.standard, refreshOwnedTdtvBroadcasts: mocks.refresh,
   getOwnedTdtvBroadcastByTournamentId: mocks.current, startTdtvBroadcast: mocks.start,
   endTdtvBroadcast: mocks.end, cancelTdtvBroadcast: mocks.cancel,
   setTdtvBroadcastStandby: mocks.standby, setTdtvBroadcastHeartbeatChannel: mocks.heartbeat,
-  reconcileBroadcastHeartbeat: mocks.reconcile
+  reconcileBroadcastHeartbeat: mocks.reconcile, resolveTdtvChannel: mocks.resolve
 }));
 vi.mock('./standaloneMatchApi', () => ({ goLiveStandaloneBroadcast: mocks.standalone }));
 vi.mock('./broadcast', () => ({ clearPublishedBroadcastLiveStream: mocks.clear, publishBroadcastLiveStream: mocks.publish }));
@@ -45,6 +46,7 @@ beforeEach(() => {
   mocks.refresh.mockResolvedValue([]);
   mocks.standard.mockResolvedValue(publication);
   mocks.standalone.mockResolvedValue(publication);
+  mocks.resolve.mockResolvedValue({ channelId: 'channel', channelNumber: '1', channelType: 'TD', ownerId: 'owner' });
   mocks.end.mockResolvedValue({ ...publication, status: 'ENDED' });
   mocks.host.relay = null;
   mocks.host.stream = null;
@@ -98,6 +100,26 @@ it('reuses an existing standalone publication without a new go-live request', as
   const started = await result.current.prepareLive(events[1]);
   expect(started.activated).toBe(false);
   expect(mocks.standalone).not.toHaveBeenCalled();
+});
+
+it('reuses the authoritative standalone assignment even when the browser selection is stale', async () => {
+  mocks.current.mockReturnValue(publication);
+  const { result } = renderHook(() => useBroadcastController());
+  const started = await result.current.prepareLive({
+    eventType: 'STANDALONE_MATCH', match,
+    target: { channelId: 'stale-browser-channel', channelNumber: '9999', timeZone: 'UTC' }
+  });
+  expect(started.publication.channelId).toBe('channel');
+  expect(mocks.resolve).toHaveBeenCalledWith('event', 'stale-browser-channel');
+});
+
+it('does not resume a standalone session if its assignment changed during recovery', async () => {
+  mocks.current.mockReturnValue({ ...publication, status: 'INTERRUPTED' });
+  mocks.resolve.mockResolvedValue({ channelId: 'other', channelNumber: '2', channelType: 'TD', ownerId: 'owner' });
+  const { result } = renderHook(() => useBroadcastController());
+  await expect(result.current.prepareLive(events[1])).rejects.toThrow('assignment changed');
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(mocks.heartbeat).not.toHaveBeenCalled();
 });
 
 it('closes a relay that finishes connecting after its controller unmounts', async () => {

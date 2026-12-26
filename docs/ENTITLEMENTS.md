@@ -45,6 +45,13 @@ Roles describe who the user is in the system. Tiers describe what paid product a
 | VENUE_ADMIN | Venue administrative identity | Must still rely on VENUE-tier customer entitlements for paid product features |
 | PLATFORM_ADMIN | Internal administrative identity | Internal-only access for support, testing, and administration |
 
+Visitor profiles, director affiliations, and the trusted `VENUE_ADMIN` role may coexist for one account.
+An affiliation is a directory record, not an access grant. Explicit director registration for an active
+`USER` creates a separate trusted director-access grant while preserving the account role; the normal
+tier limits still apply. Existing `TD` and `VENUE_ADMIN` access remains role-based. The director portal
+mirrors this grant in trusted app metadata, while server operations check the grant itself. No venue
+relationship or venue ownership is inferred from a subscription tier or directory affiliation.
+
 ## Tournament Features by Tier
 
 ### BASIC
@@ -114,8 +121,10 @@ are implemented and tested.
 The forward migration `20261226030000_preserve_tournament_roster_on_sync.sql`
 sets the database capacity and changes standard snapshot synchronization to
 retain existing player rows. It rejects unexpected limit-trigger or snapshot
-definitions. Review the target database and its migration-history drift before
-deployment; the migration has only been exercised in isolated PGlite tests.
+definitions. The exact replacement and 128-player limit were observed in
+production on 2026-12-26 despite the missing ledger entry; do not replay this
+migration there. Behavioral regression tests have run in isolated PGlite, not
+against live production tournaments.
 
 ## Broadcast Entitlements
 

@@ -49,6 +49,7 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
         permissions text[] not null default '{}',
         td_profile_id text,
         td_channel_id integer,
+        created_at timestamptz not null default now(),
         updated_at timestamptz not null default now()
       );
       create table public.platform_admin_config (
@@ -58,7 +59,16 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
         verified_at timestamptz,
         updated_at timestamptz not null default now()
       );
-      create table public.venues (id uuid primary key default gen_random_uuid());
+      create table public.venues (
+        id uuid primary key default gen_random_uuid(),
+        name text not null,
+        slug text not null unique,
+        contact_email text,
+        status public.account_status not null default 'ACTIVE',
+        region text,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now()
+      );
       create table public.tournaments (
         id text primary key,
         owner_id uuid not null references auth.users(id),
@@ -73,7 +83,7 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
       );
       create table public.broadcast_configs (tournament_id text primary key);
       create table public.sponsors (id uuid primary key default gen_random_uuid());
-      create table public.channels (id text primary key);
+      create table public.channels (id text primary key, number integer, owner_id uuid, owner_type text);
       insert into auth.users (id, email, email_confirmed_at)
         values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'director@example.invalid', now()),
                ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '${environment === 'fresh-staging' ? 'admin@staging.example.invalid' : 'info@promethean-games.com'}', now()),
@@ -81,7 +91,10 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
       insert into public.profiles (id, email, role, tier, status, verified)
         values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'director@example.invalid', 'TD', 'BASIC', 'ACTIVE', false),
                ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'viewer@example.invalid', 'USER', 'BASIC', 'ACTIVE', false);
-      insert into public.channels (id) values ('channel-fixture');
+      insert into public.venues(id, name, slug, region)
+        values ('99999999-9999-4999-8999-999999999999', 'Fixture Hall', 'fixture-hall', 'Midwest');
+      insert into public.channels(id, number, owner_id, owner_type)
+        values ('rls-channel-fixture', 99, '99999999-9999-4999-8999-999999999999', 'VENUE');
       grant usage on schema public, auth to anon, authenticated, service_role;
     `);
 
@@ -99,8 +112,13 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
         await db.exec("delete from public.platform_admin_config where lower(admin_email) = 'info@promethean-games.com'");
         continue;
       }
+      if (environment === 'production-upgrade' && migration === '20261226060000_account_affiliations.sql') {
+        await db.exec('drop function public.get_public_tdtv_event(text)');
+      }
       await db.exec(await readFile(new URL(migration, migrationDirectory), 'utf8'));
     }
+    assert.equal((await db.query("select to_regprocedure('public.get_public_tdtv_event(text)') is not null as present")).rows[0].present,
+      environment === 'fresh-staging');
 
     if (environment === 'production-upgrade') {
       await db.exec(`select set_config('tdiab.staging_ref', 'aaaaaaaaaaaaaaaaaaaa', false),
@@ -209,15 +227,17 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     `);
     await db.exec('reset role');
     assert.equal((await db.query("select role from public.profiles where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'")).rows[0].role, 'USER');
+    await db.exec('set role authenticated');
+    await assert.rejects(db.exec('select public.provision_director(true)'), /explicit director registration/);
     await db.exec(`
-      set role authenticated;
-      select public.provision_director(true);
-      select public.provision_director(true);
+      select public.register_existing_director('existing-director');
+      select public.register_existing_director('existing-director');
       select public.dismiss_director_welcome();
       select public.dismiss_director_welcome();
     `);
     await db.exec('reset role');
-    assert.equal((await db.query("select role from public.profiles where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'")).rows[0].role, 'TD');
+    assert.equal((await db.query("select role from public.profiles where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'")).rows[0].role, 'USER');
+    assert.equal((await db.query("select raw_app_meta_data->>'director_access' as allowed from auth.users where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'")).rows[0].allowed, 'true');
     assert.equal((await db.query("select count(*)::int as count from public.director_welcome where user_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' and dismissed_at is not null")).rows[0].count, 1);
     await db.exec(`
       set role authenticated;
@@ -258,13 +278,22 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
       insert into auth.users (id, email, raw_user_meta_data)
         values ('22222222-2222-4222-8222-222222222222', 'viewer2@example.invalid',
           '{"portal_target":"viewer","name":"Alice","first_name":"Alice","last_name":"Private","location":"Austin"}');
+      insert into public.tdtv_channel_identities(channel_id, channel_number, owner_id, channel_type) values
+        ('viewer-chat-channel', '04', '11111111-1111-4111-8111-111111111111', 'LEGACY'),
+        ('channel-fixture', '01', '11111111-1111-4111-8111-111111111111', 'LEGACY'),
+        ('channel-source', '02', '11111111-1111-4111-8111-111111111111', 'LEGACY');
       insert into public.tdtv_broadcasts
         (broadcast_id, owner_id, tournament_id, channel_id, channel_number, title, scheduled_start_at, status, heartbeat_at)
         values ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111',
-          'viewer-chat', 'viewer-chat-channel', '01', 'Viewer chat', now(), 'LIVE', now());
+          'viewer-chat', 'viewer-chat-channel', '04', 'Viewer chat', now(), 'LIVE', now());
       set role authenticated;
       select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', false);
     `);
+    await db.exec(`select set_config('request.jwt.claim.sub', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', false); begin`);
+    const grantedComment = await db.query(`select display_name from public.post_tdtv_comment(
+      '88888888-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'Fake', 'Hello')`);
+    assert.equal(grantedComment.rows[0].display_name, 'existing-director');
+    await db.exec(`rollback; select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', false)`);
     assert.deepEqual((await db.query('select first_name, last_name, location from public.viewer_profiles')).rows,
       [{ first_name: 'Alice', last_name: 'Private', location: 'Austin' }]);
     await assert.rejects(db.exec("select public.admin_list_visitors()"), /Trusted platform administrator/);
@@ -273,7 +302,19 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
       '33333333-3333-4333-8333-333333333333', 'aaaaaaaa-0000-4000-8000-000000000001', 'Impersonated', 'Hello')`);
     assert.deepEqual(viewerComment.rows, [{ display_name: 'Alice' }]);
     await db.exec("select public.register_existing_director('alice-td')");
-    assert.equal((await db.query("select role from public.profiles where id = auth.uid()")).rows[0].role, 'TD');
+    assert.equal((await db.query("select role from public.profiles where id = auth.uid()")).rows[0].role, 'USER');
+    await db.exec('reset role');
+    assert.equal((await db.query("select public.director_server_entitled(auth.uid(), 'tournament.basic') as allowed")).rows[0].allowed, true);
+    assert.equal((await db.query("select public.director_server_entitled(auth.uid(), 'broadcast.tdtv') as allowed")).rows[0].allowed, false);
+    await db.exec(`begin;
+      update public.profiles set tier = 'PRO_PLUS' where id = auth.uid();
+      set role authenticated`);
+    assert.equal((await db.query("select public.resolve_tdtv_channel() as result")).rows[0].result.channel_type, 'TD');
+    await db.exec('rollback');
+    await db.exec(`grant select, insert, update, delete on public.tournaments to authenticated;
+      set role authenticated;
+      insert into public.tournaments(id, owner_id) values ('registered-user-event', auth.uid());
+      select public.record_director_conversion('welcome_modal_viewed', 'dashboard', 'general', '88888888-8888-4888-8888-888888888888')`);
     assert.equal((await db.query("select count(*)::int as count from public.viewer_profiles")).rows[0].count, 1);
     await db.exec(`select set_config('request.jwt.claims', '{"is_anonymous":true}', false)`);
     await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
@@ -294,15 +335,90 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     assert.equal((await db.query("select public.admin_list_visitors('alice', 'TD') as result")).rows[0].result.total, 1);
     await db.exec(`reset role;
       insert into auth.users (id, email) values ('66666666-6666-4666-8666-666666666666', 'manager@example.invalid');
-      update public.profiles set role = 'VENUE_ADMIN' where id = '66666666-6666-4666-8666-666666666666';
+      insert into auth.users (id, email) values ('88888888-8888-4888-8888-888888888888', 'manager-only@example.invalid');
+      update public.profiles set role = 'VENUE_ADMIN', tier = 'PRO_PLUS' where id = '66666666-6666-4666-8666-666666666666';
+      update public.profiles set role = 'VENUE_ADMIN' where id = '88888888-8888-4888-8888-888888888888';
       set role authenticated;
       select set_config('request.jwt.claim.sub', '66666666-6666-4666-8666-666666666666', false);
-      select public.join_viewer_comments('Venue', 'Manager');
+      select public.join_viewer_comments('Venue', 'Manager');`);
+    await assert.rejects(db.exec("select public.resolve_tdtv_channel()"), /No authoritative channel assignment/);
+    await assert.rejects(db.exec("select public.admin_list_venues()"), /Trusted platform administrator/);
+    await assert.rejects(db.exec("select public.admin_list_venue_managers()"), /Trusted platform administrator/);
+    await db.exec("select public.register_existing_director('venue-manager')");
+    await db.exec('begin');
+    assert.equal((await db.query("select public.resolve_tdtv_channel() as result")).rows[0].result.channel_type, 'TD');
+    await db.exec('rollback');
+    await db.exec(`begin; reset role;
+      update public.profiles set tier = 'BASIC' where id = auth.uid();
+      set role authenticated`);
+    await assert.rejects(db.exec("select public.resolve_tdtv_channel()"), /required TDTV entitlement/);
+    await db.exec(`rollback; reset role;
+      update public.profiles set venue_ids = array['99999999-9999-4999-8999-999999999999', 'missing-venue']
+        where id = '66666666-6666-4666-8666-666666666666';
+      set role authenticated;
       select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
     const managers = (await db.query("select public.admin_list_visitors('', 'VENUE_MANAGER') as result")).rows[0].result;
     assert.equal(managers.total, 1);
     assert.equal(managers.rows[0].is_venue_manager, true);
-    assert.equal(managers.rows[0].is_director, false);
+    assert.equal(managers.rows[0].is_director, true);
+    const venueDirectory = (await db.query("select public.admin_list_venues() as result")).rows[0].result;
+    assert.equal(venueDirectory.total, 1);
+    assert.equal(venueDirectory.rows[0].id, '99999999-9999-4999-8999-999999999999');
+    assert.equal(venueDirectory.rows[0].name, 'Fixture Hall');
+    assert.equal(venueDirectory.rows[0].status, 'ACTIVE');
+    assert.equal(venueDirectory.rows[0].region, 'Midwest');
+    assert.equal((await db.query("select public.admin_list_venues(0, 'fixture') as result")).rows[0].result.total, 1);
+    assert.equal((await db.query("select public.admin_list_venues(0, 'not found') as result")).rows[0].result.total, 0);
+    const managerDirectory = (await db.query("select public.admin_list_venue_managers() as result")).rows[0].result;
+    assert.equal(managerDirectory.total, 2);
+    const multiManager = managerDirectory.rows.find((row) => row.id === '66666666-6666-4666-8666-666666666666');
+    assert.equal(multiManager.is_director, true);
+    assert.equal(multiManager.is_visitor, true);
+    assert.deepEqual(multiManager.venues.map((venue) => venue.id), ['99999999-9999-4999-8999-999999999999']);
+    assert.equal(multiManager.venues[0].name, 'Fixture Hall');
+    const onlyManager = managerDirectory.rows.find((row) => row.id === '88888888-8888-4888-8888-888888888888');
+    assert.equal(onlyManager.is_director, false);
+    assert.equal(onlyManager.is_visitor, false);
+    assert.deepEqual(onlyManager.venues, []);
+    assert.equal((await db.query("select public.admin_list_venue_managers(0, 'manager-only') as result")).rows[0].result.total, 1);
+    assert.equal((await db.query("select public.admin_list_venue_managers(0, '', '88888888-8888-4888-8888-888888888888') as result")).rows[0].result.total, 1);
+    await assert.rejects(db.exec("select public.admin_list_venues(-1, '')"), /Invalid venue filter/);
+    await assert.rejects(db.exec("select public.admin_list_venue_managers(0, repeat('x', 201))"), /Invalid venue manager filter/);
+    assert.equal((await db.query("select has_function_privilege('anon', 'public.admin_list_venue_managers(integer,text,uuid)', 'execute') as allowed")).rows[0].allowed, false);
+    assert.equal((await db.query("select has_function_privilege('anon', 'public.admin_list_venues(integer,text)', 'execute') as allowed")).rows[0].allowed, false);
+    const accountRoles = (await db.query("select * from public.admin_account_roles(array['66666666-6666-4666-8666-666666666666'::uuid])")).rows[0];
+    assert.deepEqual(accountRoles, { user_id: '66666666-6666-4666-8666-666666666666', is_director: true, is_visitor: true, is_venue_manager: true });
+    const registeredTier = (await db.query("select * from public.admin_director_tier_details(array['22222222-2222-4222-8222-222222222222'::uuid])")).rows[0];
+    assert.equal(registeredTier.complimentary_tier, 'BASIC');
+    const directors = (await db.query("select public.admin_list_director_affiliations(0, '', '66666666-6666-4666-8666-666666666666') as result")).rows[0].result;
+    assert.equal(directors.total, 1);
+    assert.equal(directors.rows[0].is_visitor, true);
+    assert.equal(directors.rows[0].is_venue_manager, true);
+    assert.equal(directors.rows[0].managed_director, false);
+    await db.exec(`reset role;
+      insert into auth.users (id, email) values ('77777777-7777-4777-8777-777777777777', 'directory@example.invalid');
+      insert into public.director_affiliations(user_id) values ('77777777-7777-4777-8777-777777777777');
+      update public.profiles set tier = 'PRO_PLUS' where id = '77777777-7777-4777-8777-777777777777';
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', '77777777-7777-4777-8777-777777777777', false);`);
+    await assert.rejects(db.exec("select public.admin_list_director_affiliations()"), /Trusted platform administrator/);
+    await assert.rejects(db.exec("insert into public.director_access_grants(user_id) values (auth.uid())"), /permission denied/);
+    await assert.rejects(db.exec("select public.resolve_tdtv_channel()"), /required TDTV entitlement/);
+    await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
+      '88888888-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', 'Fake', 'Hello')`), /profile is required/);
+    await assert.rejects(db.exec("select public.register_existing_director('alice-td')"), /unique|duplicate/i);
+    await db.exec(`select set_config('request.jwt.claims', '{"is_anonymous":true}', false)`);
+    await assert.rejects(db.exec("select public.register_existing_director('directory-user')"), /active account/);
+    await db.exec(`select set_config('request.jwt.claims', '{}', false)`);
+    await db.exec('reset role');
+    assert.equal((await db.query("select public.director_server_entitled(auth.uid(), 'tournament.basic') as allowed")).rows[0].allowed, false);
+    const managerState = (await db.query(`select p.role, u.raw_app_meta_data->>'role' as metadata_role,
+      (select count(*)::int from public.director_access_grants g where g.user_id = p.id) as grants
+      from public.profiles p join auth.users u on u.id = p.id
+      where p.id = '66666666-6666-4666-8666-666666666666'`)).rows[0];
+    assert.equal(managerState.role, 'VENUE_ADMIN');
+    assert.equal(managerState.grants, 0);
+    await db.exec('set role authenticated');
     await db.exec("select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false)");
     await db.exec("set role anon");
     assert.equal((await db.query("select count(*)::int as count from public.tdtv_comments where tournament_id = 'aaaaaaaa-0000-4000-8000-000000000001'")).rows[0].count, 2);
@@ -325,8 +441,7 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     `);
     await assert.rejects(db.exec(`insert into public.profiles (id, email, role)
       values (auth.uid(), 'viewer2@example.invalid', 'TD')`), /trusted provisioning/);
-    await db.exec('select public.provision_director(false)');
-    assert.equal((await db.query('select role from public.profiles where id = auth.uid()')).rows[0].role, 'TD');
+    await assert.rejects(db.exec('select public.provision_director(false)'), /identity requires review/);
     await assert.rejects(db.exec('select public.reserve_viewer_signup()'), /permission denied/);
     await db.exec('reset role; set role service_role');
     assert.equal((await db.query('select count(*)::int as count from generate_series(1, 30) where public.reserve_viewer_signup()')).rows[0].count, 30);
@@ -403,7 +518,7 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     `);
     const report = (await db.query("select public.director_conversion_report(30) as data")).rows[0].data;
     assert.equal(report.features.find((feature) => feature.feature === 'instant_replay').selections, 1);
-    assert.equal(report.basic_directors >= 1, true);
+    assert.equal(report.basic_directors >= 3, true); // Includes the registered USER with an explicit access grant.
     await db.exec('reset role');
     const paidUser = '11111111-1111-4111-8111-111111111111';
     await db.query("insert into public.stripe_customers(user_id, stripe_customer_id, livemode) values ($1, 'cus_analytics', false)", [paidUser]);
@@ -471,15 +586,20 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
       tournament_id: 'reserved-standard', channel_id: 'channel-fixture', channel_number: '00',
       title: 'Reserved', scheduled_start_at: new Date().toISOString()
     })]), /reserved for the system lobby/);
-    await assert.rejects(db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
-      tournament_id: 'missing-number', channel_id: 'channel-fixture',
-      title: 'Missing channel number', scheduled_start_at: new Date().toISOString()
-    })]), /reserved for the system lobby/);
-    for (const [label, channelNumber] of [['null', null], ['blank', ''], ['numeric-zero', 0], ['padded-zero', '000']]) {
+    for (const [label, channelNumber] of [['numeric-zero', 0], ['padded-zero', '000']]) {
       await assert.rejects(db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
         tournament_id: `channel-number-${label}`, channel_id: 'channel-fixture', channel_number: channelNumber,
         title: `Channel number ${label}`, scheduled_start_at: new Date().toISOString()
       })]), /reserved for the system lobby/);
+    }
+    for (const [label, channelNumber] of [['omitted', undefined], ['null', null], ['blank', '']]) {
+      await db.exec('begin');
+      const resolved = (await db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
+        tournament_id: `channel-number-${label}`, channel_id: 'channel-fixture', channel_number: channelNumber,
+        title: `Channel number ${label}`, scheduled_start_at: new Date().toISOString()
+      })])).rows[0];
+      assert.equal(resolved.channel_number, '01');
+      await db.exec('rollback');
     }
     await db.exec('reset role');
     await assert.rejects(db.exec(`insert into public.tdtv_broadcasts
@@ -489,7 +609,7 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     await assert.rejects(db.exec(`insert into public.tdtv_broadcasts
       (owner_id, tournament_id, channel_id, channel_number, title, scheduled_start_at)
       values ('11111111-1111-4111-8111-111111111111', 'null-number', 'channel-null', null, 'Null number', now())`),
-    /null value in column "channel_number"/);
+    /does not match a permanent owned channel assignment/);
     await db.exec('set role authenticated');
     await publish('broadcast-reuse-old');
     const firstBroadcast = (await db.query(
@@ -597,7 +717,7 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     assert.equal((await db.query(`select has_function_privilege(
       'authenticated', 'public.authorize_tdtv_live_relay(text)', 'execute') as allowed`)).rows[0].allowed, false);
     await db.exec(`select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
-    await assert.rejects(goLive('other-director'), /being used by another director/);
+    await assert.rejects(goLive('other-director'), /belongs to another account/);
     await db.exec(`select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);`);
     assert.equal((await authorize(restarted)).rows[0].allowed, true);
     await postComment('88888888-8888-4888-8888-888888888888', restarted.broadcast_id);

@@ -43,9 +43,12 @@ import {
 import {
   getOwnedTdtvBroadcastByTournamentId,
   getTdtvBroadcastByChannelId,
+  listMyTdtvChannels,
   reconcileBroadcastHeartbeat,
   refreshTdtvBroadcastDirectory,
-  subscribeToTdtvBroadcastDirectory
+  resolveTdtvChannel,
+  subscribeToTdtvBroadcastDirectory,
+  type ResolvedTdtvChannel
 } from '@/lib/broadcastDirectory';
 import {
   formatChannelOptionLabel,
@@ -303,6 +306,14 @@ export default function Tournament() {
   const [isCameraConnecting, setIsCameraConnecting] = useState(false);
   const [isRemotePairConnecting, setIsRemotePairConnecting] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [channelResolution, setChannelResolution] = useState<{
+    key: string; channel: ResolvedTdtvChannel | null; error: string;
+  } | null>(null);
+  const [channelRetry, setChannelRetry] = useState(0);
+  const [channelChoice, setChannelChoice] = useState<{ key: string; id: string } | null>(null);
+  const [channelList, setChannelList] = useState<{
+    key: string; channels: ResolvedTdtvChannel[]; error: string; loading: boolean;
+  } | null>(null);
   const [cameraStatusNote, setCameraStatusNote] = useState<string>('Idle');
   const [cameraPairCode, setCameraPairCode] = useState(() => broadcastHostSession.pairCode);
   const [cameraPairStatus, setCameraPairStatus] = useState('Not paired');
@@ -621,7 +632,7 @@ export default function Tournament() {
   const allowedBroadcastChannels = useMemo(
     () => {
       const user = getCurrentUser();
-      return getBroadcastChannelAccessKey(user) === broadcastChannelAccessKey
+      return !isSupabaseConfigured && getBroadcastChannelAccessKey(user) === broadcastChannelAccessKey
         ? getAllowedBroadcastChannelsForUser(user)
         : [];
     },
@@ -629,6 +640,48 @@ export default function Tournament() {
   );
   const isPayingMember = canAccessEntitlement(currentUser, 'broadcast.local');
   const canUseTdChannelHub = canAccessEntitlement(currentUser, 'broadcast.tdtv');
+  const channelContextKey = JSON.stringify([currentTournament.id, broadcastChannelAccessKey]);
+  const existingChannelId = channelChoice?.key === channelContextKey ? channelChoice.id : undefined;
+  const channelResolutionKey = JSON.stringify([channelContextKey, existingChannelId ?? '']);
+  const currentTdtvPublication = currentTournament?.id
+    ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
+    : null;
+  useEffect(() => {
+    if (!isSupabaseConfigured || !canUseTdChannelHub || !currentTournament.id || workflowTab !== 'BROADCAST') return;
+    let active = true;
+    setChannelList({ key: channelContextKey, channels: [], error: '', loading: true });
+    void listMyTdtvChannels().then((channels) => {
+      if (active) setChannelList({ key: channelContextKey, channels, error: '', loading: false });
+    }).catch((error: unknown) => {
+      if (active) setChannelList({
+        key: channelContextKey, channels: [],
+        error: error instanceof Error ? error.message : 'Unable to load your TDTV channels.', loading: false
+      });
+    });
+    return () => { active = false; };
+  }, [canUseTdChannelHub, channelContextKey, channelRetry, currentTournament.id, workflowTab]);
+  useEffect(() => {
+    if (!isSupabaseConfigured || !canUseTdChannelHub || !currentTournament.id || workflowTab !== 'BROADCAST') return;
+    let active = true;
+    setChannelResolution((previous) => ({
+      key: channelResolutionKey, channel: previous?.key === channelResolutionKey ? previous.channel : null, error: ''
+    }));
+    void resolveTdtvChannel(currentTournament.id, existingChannelId).then((channel) => {
+      if (active) setChannelResolution({ key: channelResolutionKey, channel, error: '' });
+    }).catch((error: unknown) => {
+      if (active) setChannelResolution((previous) => ({
+        key: channelResolutionKey, channel: previous?.key === channelResolutionKey ? previous.channel : null,
+        error: error instanceof Error ? error.message : 'Unable to resolve the TDTV channel.'
+      }));
+    });
+    return () => { active = false; };
+  }, [canUseTdChannelHub, channelResolutionKey, channelRetry, currentTournament.id,
+    currentTdtvPublication?.channelId, currentTdtvPublication?.channelNumber, existingChannelId, workflowTab]);
+  useEffect(() => {
+    const retry = () => setChannelRetry((version) => version + 1);
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, []);
   useEffect(() => {
     if (!isSupabaseConfigured || !canUseTdChannelHub || !currentTournament.id) return;
     let active = true;
@@ -645,29 +698,28 @@ export default function Tournament() {
   const canUseQrCamera = isPayingMember;
   const canUseUsbCamera = isPayingMember;
   const canUseNetworkCamera = canAccessEntitlement(currentUser, 'broadcast.tdtv');
-  const currentTdtvPublication = currentTournament?.id
-    ? getOwnedTdtvBroadcastByTournamentId(currentTournament.id)
-    : null;
   const viewerCount = useBroadcastViewerCount(currentTdtvPublication?.broadcastId);
   const adminAssignedChannel = currentTdtvPublication?.adminAssignedChannel &&
     currentTdtvPublication.status !== 'ENDED' && currentTdtvPublication.status !== 'CANCELLED'
     ? currentTdtvPublication : null;
   const selectedBroadcastChannel = useMemo(() => {
-    if (adminAssignedChannel) {
+    if (isSupabaseConfigured) {
+      const resolved = channelResolution?.key === channelResolutionKey ? channelResolution.channel : null;
+      if (!resolved) return null;
       return {
-        id: adminAssignedChannel.channelId,
-        number: Number(adminAssignedChannel.channelNumber),
-        type: 'TD' as const,
+        id: resolved.channelId,
+        number: Number(resolved.channelNumber),
+        type: resolved.channelType.toUpperCase() === 'VENUE' ? 'VENUE' as const : 'TD' as const,
         status: 'ACTIVE' as const,
-        entityType: 'TD' as const,
-        entityId: currentUser.id,
+        entityType: resolved.channelType.toUpperCase() === 'VENUE' ? 'VENUE' as const : 'TD' as const,
+        entityId: resolved.ownerId,
         entityName: 'Assigned by TDTV',
-        createdAt: adminAssignedChannel.updatedAt
+        createdAt: ''
       };
     }
     return allowedBroadcastChannels.find((channel) => channel.id === broadcastConfig.channelId) ??
       allowedBroadcastChannels[0] ?? null;
-  }, [adminAssignedChannel, allowedBroadcastChannels, broadcastConfig.channelId, currentUser.id]);
+  }, [allowedBroadcastChannels, broadcastConfig.channelId, channelResolution, channelResolutionKey]);
   const canUsePlayerIdentity = canAccessEntitlement(currentUser, 'players.universal_id');
   const maxCameraFeeds = getTierLimit(accessTier, 'cameraFeeds');
   const canUseInstantReplay = canAccessEntitlement(currentUser, 'broadcast.instant_replay');
@@ -1217,6 +1269,7 @@ export default function Tournament() {
     return () => matchCarouselScrollTracker.cancel();
   }, [matchCarouselScrollTracker]);
   useEffect(() => {
+    if (isSupabaseConfigured) return;
     const latest = getBroadcastRuntimeConfig();
     const validChannel = allowedBroadcastChannels.some((channel) => channel.id === latest.channelId)
       ? latest.channelId
@@ -1421,8 +1474,8 @@ export default function Tournament() {
         ? `${nextMatch ? 'Up next • ' : ''}Round ${displayedMatch.round} • Match ${displayedMatch.slot + 1}`
         : tableLabel;
     const streamUrl = selectedCameraSource?.streamUrl?.trim() || undefined;
-    const channelNumber = adminAssignedChannel?.channelId === selectedChannel.id
-      ? adminAssignedChannel.channelNumber
+    const resolved = channelResolution?.key === channelResolutionKey ? channelResolution.channel : null;
+    const channelNumber = resolved?.channelId === selectedChannel.id ? resolved.channelNumber
       : padChannelNumberForDisplay(selectedChannel.number);
     const publicationPlayers = getBroadcastMatchPlayers(displayedMatch, players);
     return {
@@ -1450,11 +1503,12 @@ export default function Tournament() {
     };
   }, [
     accessTier,
-    adminAssignedChannel,
     activeCameraTable,
     actionableMatches,
     allowedBroadcastChannels,
     broadcastConfig,
+    channelResolution,
+    channelResolutionKey,
     currentTournament,
     players,
     selectedBroadcastChannel,
@@ -1655,10 +1709,7 @@ export default function Tournament() {
     activePreviewStream,
     closeBroadcastRelay,
     broadcastConfig.streamStatus,
-    currentTdtvPublication?.broadcastId,
-    currentTdtvPublication?.channelId,
-    currentTdtvPublication?.relaySessionId,
-    currentTdtvPublication?.status,
+    currentTdtvPublication,
     hostRelaySessionId,
     isReplayAiring,
     openBroadcastRelay,
@@ -1777,7 +1828,7 @@ export default function Tournament() {
 
   const hasEligibleBroadcastChannel = Boolean(
     selectedBroadcastChannel &&
-      (adminAssignedChannel || allowedBroadcastChannels.some((channel) => channel.id === selectedBroadcastChannel.id))
+      (isSupabaseConfigured || allowedBroadcastChannels.some((channel) => channel.id === selectedBroadcastChannel.id))
   );
   const hasLivePreviewTrack = Boolean(activePreviewStream?.getVideoTracks().some((track) => track.readyState === 'live'));
   const hasConnectedCameraFeed =
@@ -3455,7 +3506,7 @@ export default function Tournament() {
         scheduledStart: new Date().toISOString(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         status: 'LIVE',
-        publicInfo: { now: publication.now, next: publication.next, round: publication.round, location: publication.location }
+        publicInfo: { now: publication.now, next: publication.next, round: publication.round, location: publication.location },
       } as const;
       const start = isStandalone
         ? { eventType: 'STANDALONE_MATCH' as const, match: await getStandaloneMatch(currentTournament.id), target: {
@@ -3464,6 +3515,10 @@ export default function Tournament() {
           } }
         : { eventType: 'STANDARD' as const, input: standardInput };
       const { publication: livePublication, activated } = await broadcastController.prepareLive(start);
+      setChannelResolution((previous) => previous?.key === channelResolutionKey && previous.channel
+        ? { ...previous, channel: { ...previous.channel, channelId: livePublication.channelId,
+          channelNumber: livePublication.channelNumber } }
+        : previous);
       const oldRelay = broadcastHostSession.relay;
       let cleanupWarning = '';
       if (oldRelay && oldRelay.relaySessionId !== livePublication.relaySessionId) {
@@ -3492,7 +3547,7 @@ export default function Tournament() {
       setCameraError(null);
       setIsGoLiveConfirmOpen(false);
       playBroadcastSound('start');
-      setCameraStatusNote(`Live on ${formatChannelOptionLabel(selectedBroadcastChannel)}. TDTV viewers are connecting to the live feed.${cleanupWarning}`);
+      setCameraStatusNote(`Live on channel ${livePublication.channelNumber}. TDTV viewers are connecting to the live feed.${cleanupWarning}`);
     } catch (error) {
       let message = error instanceof Error ? error.message : 'Unable to start the TDTV broadcast.';
       if (message.includes('channel already has an active broadcast')) {
@@ -4346,7 +4401,10 @@ export default function Tournament() {
                     </div>
                     <div className="broadcast-preview-meta">
                       <span>
-                        Channel: {selectedBroadcastChannel ? formatChannelOptionLabel(selectedBroadcastChannel) : 'No eligible channel'}
+                        Channel: {isSupabaseConfigured
+                          ? (channelResolution?.key === channelResolutionKey && channelResolution.channel
+                            ? channelResolution.channel.channelNumber : 'Not resolved')
+                          : selectedBroadcastChannel ? formatChannelOptionLabel(selectedBroadcastChannel) : 'No eligible channel'}
                       </span>
                       <span>Camera table: {activeCameraTable ? `Table ${activeCameraTable}` : 'Not mapped'}</span>
                       <span title={viewerCount.error || undefined}>
@@ -5025,7 +5083,60 @@ export default function Tournament() {
                             ))}
                           </ul>
                         </div>
-                        {adminAssignedChannel && selectedBroadcastChannel ? (
+                        {isSupabaseConfigured ? (
+                          <div className="broadcast-copy">
+                            {selectedBroadcastChannel ? (
+                              <p>This tournament uses channel {channelResolution?.channel?.channelNumber}, assigned by TDTV.</p>
+                            ) : !(channelResolution?.key === channelResolutionKey && channelResolution.error) &&
+                              <p>Resolving your TDTV channel…</p>}
+                            {channelResolution?.key === channelResolutionKey && channelResolution.error && (
+                              <>
+                                <p role="alert">{channelResolution.error}</p>
+                                <button type="button" className="secondary-action"
+                                  onClick={() => setChannelRetry((version) => version + 1)}>Retry channel lookup</button>
+                              </>
+                            )}
+                            {channelList?.key === channelContextKey && channelList.loading &&
+                              <p>Loading your assigned channels…</p>}
+                            {channelList?.key === channelContextKey && channelList.error && (
+                              <>
+                                <p role="alert">{channelList.error}</p>
+                                <button type="button" className="secondary-action"
+                                  onClick={() => setChannelRetry((version) => version + 1)}>Retry channel list</button>
+                              </>
+                            )}
+                            {channelList?.key === channelContextKey && !channelList.loading &&
+                              channelList.channels.length > 0 &&
+                              (channelList.channels.length > 1 || Boolean(channelResolution?.error)) && (
+                              <label className="control-group">
+                                <span>Choose an assigned channel</span>
+                                <select
+                                  value={channelList.channels.some((channel) => channel.channelId === selectedBroadcastChannel?.id)
+                                    ? selectedBroadcastChannel?.id : ''}
+                                  onChange={(event) => {
+                                    if (event.target.value) {
+                                      setChannelChoice({ key: channelContextKey, id: event.target.value });
+                                      if (event.target.value === existingChannelId) {
+                                        setChannelRetry((version) => version + 1);
+                                      }
+                                    }
+                                  }}
+                                >
+                                  <option value="" disabled>Select a channel</option>
+                                  {channelList.channels.map((channel) => (
+                                    <option key={channel.channelId} value={channel.channelId}>
+                                      Channel {channel.channelNumber} ({channel.channelType}) — {channel.channelId}
+                                    </option>
+                                  ))}
+                                </select>
+                                <small>Existing tournament assignments take precedence over a new selection.</small>
+                              </label>
+                            )}
+                            {channelList?.key === channelContextKey && !channelList.loading && !channelList.error &&
+                              channelList.channels.length === 0 && channelResolution?.error &&
+                              <p>No assigned channels are available for this account.</p>}
+                          </div>
+                        ) : adminAssignedChannel && selectedBroadcastChannel ? (
                           <p className="broadcast-copy">
                             This tournament is assigned to channel {adminAssignedChannel.channelNumber} by the platform administrator.
                           </p>

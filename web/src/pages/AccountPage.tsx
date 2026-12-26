@@ -300,7 +300,7 @@ export default function AccountPage() {
         )}
 
         {currentSection === 'profile' && user.id !== 'guest-user' &&
-          (user.role === 'TD' || user.role === 'VENUE_ADMIN' || isPlatformAdmin) && (
+          (user.role === 'TD' || (user.role === 'USER' && user.directorAccess) || user.role === 'VENUE_ADMIN' || isPlatformAdmin) && (
           <TdLogoManager ownerId={user.id} />
         )}
 

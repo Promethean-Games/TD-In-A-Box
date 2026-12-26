@@ -22,7 +22,9 @@ describe('admin visitor directory', () => {
     const roles = within(screen.getByLabelText('Account roles'));
     expect(roles.getByText('Visitor')).toBeTruthy();
     expect(roles.getByText('TD')).toBeTruthy();
+    expect(roles.getByRole('link', { name: 'TD' }).getAttribute('href')).toBe('/admin/directors?account=user-1');
     expect(roles.getByText('Venue Manager')).toBeTruthy();
+    expect(roles.getByRole('link', { name: 'Venue Manager' }).getAttribute('href')).toBe('/admin/venue-managers?account=user-1');
     expect(screen.getByText('alice@example.invalid')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await waitFor(() => expect(listVisitors).toHaveBeenLastCalledWith(0, '', '', false, 'user-1'));

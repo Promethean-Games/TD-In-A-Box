@@ -44,6 +44,66 @@ export interface TdtvBroadcastPublishInput {
   expectedUpdatedAt?: string;
 }
 
+export interface ResolvedTdtvChannel {
+  channelId: string;
+  channelNumber: string;
+  channelType: string;
+  ownerId: string;
+}
+
+function readTdtvChannel(data: unknown): ResolvedTdtvChannel {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('The TDTV channel service returned an invalid assignment.');
+  }
+  const channel = data as Record<string, unknown>;
+  if (typeof channel.channel_id !== 'string' || !channel.channel_id.trim() ||
+    typeof channel.channel_number !== 'string' || !/^\d+$/.test(channel.channel_number) ||
+    /^0+$/.test(channel.channel_number) ||
+    typeof channel.channel_type !== 'string' || !channel.channel_type.trim() ||
+    channel.channel_type.toUpperCase() === 'NETWORK' ||
+    typeof channel.owner_id !== 'string' || !channel.owner_id.trim()) {
+    throw new Error('The TDTV channel service returned an invalid assignment.');
+  }
+  return {
+    channelId: channel.channel_id,
+    channelNumber: channel.channel_number,
+    channelType: channel.channel_type,
+    ownerId: channel.owner_id
+  };
+}
+
+export async function listMyTdtvChannels(): Promise<ResolvedTdtvChannel[]> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase authentication is required to list TDTV channels.');
+  }
+  const { data, error } = await supabase.rpc('list_my_tdtv_channels');
+  if (error) throw new Error(`Unable to load your TDTV channels: ${error.message}`);
+  if (!Array.isArray(data)) throw new Error('The TDTV channel service returned an invalid channel list.');
+  const channels = data.map(readTdtvChannel);
+  if (new Set(channels.map((channel) => channel.channelId)).size !== channels.length) {
+    throw new Error('The TDTV channel service returned a duplicate channel.');
+  }
+  return channels;
+}
+
+export async function resolveTdtvChannel(tournamentId: string, existingChannelId?: string): Promise<ResolvedTdtvChannel> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase authentication is required to resolve a TDTV channel.');
+  }
+  if (!tournamentId.trim()) throw new Error('A tournament is required to resolve a TDTV channel.');
+  const { data, error } = await supabase.rpc('resolve_tdtv_channel', {
+    p_channel_id: existingChannelId?.trim() || null,
+    p_channel_number: null,
+    p_tournament_id: tournamentId
+  });
+  if (error) throw new Error(`Unable to resolve the TDTV channel: ${error.message}`);
+  return readTdtvChannel(data);
+}
+
+async function resolveSelectedChannel(input: TdtvBroadcastPublishInput): Promise<ResolvedTdtvChannel> {
+  if (!input.channelId.trim()) throw new Error('Select a TDTV channel before publishing.');
+  return resolveTdtvChannel(input.tournamentId, input.channelId);
+}
 const DIRECTORY_CHANGED_EVENT = 'tdiab:tdtv-directory-changed';
 const DIRECTORY_REFRESHED_EVENT = 'tdiab:tdtv-directory-refreshed';
 const REFRESH_INTERVAL_MS = 45_000;
@@ -83,7 +143,7 @@ function mapBroadcastRow(row: DatabaseBroadcastRow): TdtvBroadcastDirectoryEntry
     relaySessionId: row.relay_session_id ?? '',
     tournamentId: row.tournament_id ?? row.channel_id,
     channelId: row.channel_id,
-    channelNumber: String(row.channel_number ?? '00'),
+    channelNumber: String(row.channel_number ?? ''),
     tournamentName: row.title,
     venueName: row.venue_name ?? '',
     format: row.format ?? 'Tournament',
@@ -211,11 +271,12 @@ export async function publishTdtvBroadcast(input: TdtvBroadcastPublishInput): Pr
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase is required to publish a broadcast to TDTV.');
   }
+  const channel = await resolveSelectedChannel(input);
   const { data, error } = await supabase.rpc('publish_tdtv_broadcast', {
     p_payload: {
       tournament_id: input.tournamentId,
-      channel_id: input.channelId,
-      channel_number: input.channelNumber,
+      channel_id: channel.channelId,
+      channel_number: channel.channelNumber,
       title: input.tournamentName,
       venue_name: input.venueName,
       format: input.format,
@@ -242,11 +303,12 @@ export async function goLiveTdtvBroadcast(
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase is required to publish a broadcast to TDTV.');
   }
+  const channel = await resolveSelectedChannel(input);
   const { data, error } = await supabase.rpc(options?.reuseStandaloneSession ? 'go_live_standalone_match' : 'go_live_tdtv_broadcast', {
     p_payload: {
       tournament_id: input.tournamentId,
-      channel_id: input.channelId,
-      channel_number: input.channelNumber,
+      channel_id: channel.channelId,
+      channel_number: channel.channelNumber,
       title: input.tournamentName,
       venue_name: input.venueName,
       format: input.format,

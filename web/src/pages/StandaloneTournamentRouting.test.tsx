@@ -16,6 +16,7 @@ import { prepareStandaloneTournament } from '@/lib/standaloneTournament';
 import type { TdtvBroadcastDirectoryEntry } from '@/lib/broadcastDirectory';
 
 const server = vi.hoisted(() => ({
+  configured: false,
   row: null as null | { id: string; event_type: string; sync_revision: number; sync_snapshot: unknown; sync_deleted_at: null },
   match: null as null | StoredStandaloneMatch,
   rpc: vi.fn(),
@@ -32,7 +33,7 @@ const server = vi.hoisted(() => ({
   phoneSessions: [] as import('@/lib/remoteCameraPairing').RemotePhoneCameraSession[]
 }));
 vi.mock('@/lib/supabase', () => ({
-  isSupabaseConfigured: false,
+  get isSupabaseConfigured() { return server.configured; },
   supabase: { rpc: server.rpc, from: server.from, auth: { getSession: server.getSession } }
 }));
 vi.mock('@/lib/broadcastDirectory', async (importOriginal) => {
@@ -59,6 +60,11 @@ vi.mock('@/lib/remoteCameraPairing', async (importOriginal) => ({
   getRemotePhoneCameraSessions: () => server.phoneSessions,
   subscribeToRemotePhoneCameraSessions: () => () => {}
 }));
+vi.mock('@/lib/platformBroadcastOverlays', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/platformBroadcastOverlays')>(),
+  listPlatformBroadcastOverlays: async () => [],
+  subscribeToPlatformBroadcastOverlays: () => () => {}
+}));
 vi.mock('@/lib/instantReplay', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/instantReplay')>(),
   isReplayCaptureSupported: () => server.replayEnabled,
@@ -79,6 +85,7 @@ function Location() {
 }
 
 beforeEach(() => {
+  server.configured = false;
   vi.stubGlobal('Request', class {
     url: string;
     signal?: AbortSignal;
@@ -146,6 +153,108 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); Reflect.deleteProperty(navigator, 'mediaDevices'); });
 
 describe('standalone tournament routing', () => {
+  it('offers authenticated assignments when resolution is ambiguous and refreshes on reconnect', async () => {
+    server.configured = true;
+    const tournament = db.create('Online event', 'SINGLE_ELIMINATION');
+    localStorage.setItem('tdiab_channel_registry', JSON.stringify([{
+      id: 'stale-local', number: 1000, type: 'TD', status: 'ACTIVE', entityType: 'TD',
+      entityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', entityName: 'Local', createdAt: '2027-01-01'
+    }]));
+    const baseRpc = server.rpc.getMockImplementation()!;
+    let serverNumber = '0017';
+    server.rpc.mockImplementation(async (name: string, args: Record<string, unknown> = {}) => {
+      if (name === 'resolve_tdtv_channel') {
+        return args.p_channel_id === 'known-id'
+          ? { data: { channel_id: 'known-id', channel_number: serverNumber, channel_type: 'LEGACY', owner_id: 'owner' }, error: null }
+          : { data: null, error: { message: 'ambiguous ownership' } };
+      }
+      if (name === 'list_my_tdtv_channels') return { data: [
+        { channel_id: 'known-id', channel_number: '0017', channel_type: 'LEGACY', owner_id: 'owner' },
+        { channel_id: 'other-id', channel_number: '1002', channel_type: 'TD', owner_id: 'owner' }
+      ], error: null };
+      if (name === 'get_my_event_schedule') return { data: null, error: null };
+      return baseRpc(name, args);
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={[`/tournament/${tournament.id}`]}>
+      <Routes><Route path="/tournament/:id" element={<Tournament />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText('Online event');
+    await user.click(screen.getByRole('button', { name: /Broadcast/ }));
+    await user.click(screen.getByText('Advanced broadcast settings'));
+    expect(await screen.findByText(/ambiguous ownership/)).toBeTruthy();
+    expect(server.rpc).toHaveBeenCalledWith('resolve_tdtv_channel', {
+      p_channel_id: null, p_channel_number: null, p_tournament_id: tournament.id
+    });
+    await user.selectOptions(await screen.findByRole('combobox', { name: /Choose an assigned channel/ }), 'known-id');
+    expect(await screen.findByText(/This tournament uses channel 0017/)).toBeTruthy();
+    expect(server.rpc).toHaveBeenCalledWith('resolve_tdtv_channel', {
+      p_channel_id: 'known-id', p_channel_number: null, p_tournament_id: tournament.id
+    });
+    expect(screen.queryByRole('option', { name: /Local/ })).toBeNull();
+    serverNumber = '0018';
+    fireEvent(window, new Event('online'));
+    expect(await screen.findByText(/This tournament uses channel 0018/)).toBeTruthy();
+  });
+
+  it('offers multiple channels after automatic resolution and respects the tournament assignment', async () => {
+    server.configured = true;
+    const tournament = db.create('Assigned event', 'SINGLE_ELIMINATION');
+    const baseRpc = server.rpc.getMockImplementation()!;
+    server.rpc.mockImplementation(async (name: string, args: Record<string, unknown> = {}) => {
+      if (name === 'resolve_tdtv_channel') return {
+        data: { channel_id: 'assigned', channel_number: '0017', channel_type: 'LEGACY', owner_id: 'owner' }, error: null
+      };
+      if (name === 'list_my_tdtv_channels') return { data: [
+        { channel_id: 'assigned', channel_number: '0017', channel_type: 'LEGACY', owner_id: 'owner' },
+        { channel_id: 'other', channel_number: '1002', channel_type: 'TD', owner_id: 'owner' }
+      ], error: null };
+      if (name === 'get_my_event_schedule') return { data: null, error: null };
+      return baseRpc(name, args);
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={[`/tournament/${tournament.id}`]}>
+      <Routes><Route path="/tournament/:id" element={<Tournament />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText('Assigned event');
+    await user.click(screen.getByRole('button', { name: /Broadcast/ }));
+    await user.click(screen.getByText('Advanced broadcast settings'));
+    const picker = await screen.findByRole('combobox', { name: /Choose an assigned channel/ });
+    await user.selectOptions(picker, 'other');
+    await waitFor(() => expect(server.rpc).toHaveBeenCalledWith('resolve_tdtv_channel', {
+      p_channel_id: 'other', p_channel_number: null, p_tournament_id: tournament.id
+    }));
+    expect(await screen.findByText(/This tournament uses channel 0017/)).toBeTruthy();
+    await waitFor(() => expect((picker as HTMLSelectElement).value).toBe('assigned'));
+  });
+
+  it('surfaces list failures and retries without falling back to browser channels', async () => {
+    server.configured = true;
+    const tournament = db.create('Retry event', 'SINGLE_ELIMINATION');
+    const baseRpc = server.rpc.getMockImplementation()!;
+    let unavailable = true;
+    server.rpc.mockImplementation(async (name: string, args: Record<string, unknown> = {}) => {
+      if (name === 'resolve_tdtv_channel') return { data: null, error: { message: 'ambiguous ownership' } };
+      if (name === 'list_my_tdtv_channels') return unavailable
+        ? { data: null, error: { message: 'offline' } }
+        : { data: [{ channel_id: 'known', channel_number: '1001', channel_type: 'TD', owner_id: 'owner' }], error: null };
+      if (name === 'get_my_event_schedule') return { data: null, error: null };
+      return baseRpc(name, args);
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={[`/tournament/${tournament.id}`]}>
+      <Routes><Route path="/tournament/:id" element={<Tournament />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText('Retry event');
+    await user.click(screen.getByRole('button', { name: /Broadcast/ }));
+    await user.click(screen.getByText('Advanced broadcast settings'));
+    expect(await screen.findByText(/Unable to load your TDTV channels: offline/)).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: /Choose an assigned channel/ })).toBeNull();
+    unavailable = false;
+    await user.click(screen.getByRole('button', { name: 'Retry channel list' }));
+    expect(await screen.findByRole('option', { name: /Channel 1001/ })).toBeTruthy();
+  });
+
   it.each(['STANDARD', 'STANDALONE_MATCH'] as const)('sends microphone audio over the existing relay for %s and restores it after replay', async (eventType) => {
     const details: StoredStandaloneMatch['details'] = {
       title: 'Cash match', venue: 'Hall', city: '', state: '', scheduledStart: '2027-01-01T12:00:00Z',

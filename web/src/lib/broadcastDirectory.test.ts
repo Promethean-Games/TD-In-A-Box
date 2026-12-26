@@ -13,6 +13,9 @@ import {
   getOwnedTdtvBroadcastByTournamentId,
   getTdtvBroadcastByChannelId,
   goLiveTdtvBroadcast,
+  listMyTdtvChannels,
+  publishTdtvBroadcast,
+  resolveTdtvChannel,
   refreshOwnedTdtvBroadcasts,
   refreshTdtvBroadcastDirectory,
   sendTdtvBroadcastHeartbeat,
@@ -25,10 +28,18 @@ const row = (tournament: string, status: string, id: string, session: string) =>
   relay_session_id: session,
   tournament_id: tournament,
   channel_id: 'channel-1',
+  channel_number: '1001',
   title: tournament,
   status,
   updated_at: '2026-12-19T12:00:00Z'
 });
+
+const resolved = { channel_id: 'channel-1', channel_number: '1001', channel_type: 'TD', owner_id: 'owner' };
+const input = {
+  tournamentId: 'new', channelId: 'browser-channel', channelNumber: '1000',
+  tournamentName: 'new', venueName: '', format: 'Tournament', scheduledStart: null,
+  timeZone: 'UTC', status: 'LIVE' as const, publicInfo: {}
+};
 
 describe('TDTV directory refresh notifications', () => {
   it('only signals recovery after a successful public directory refresh', async () => {
@@ -133,23 +144,153 @@ describe('TDTV channel handoff', () => {
   it('marks a replaced owned broadcast ended and retains the returned live session', async () => {
     mocks.rpc.mockResolvedValueOnce({ data: [row('old', 'LIVE', 'old-id', 'old-session')], error: null });
     await refreshOwnedTdtvBroadcasts();
+    mocks.rpc.mockResolvedValueOnce({ data: resolved, error: null });
     mocks.rpc.mockResolvedValueOnce({ data: [row('new', 'LIVE', 'new-id', 'new-session')], error: null });
-    const live = await goLiveTdtvBroadcast({
-      tournamentId: 'new',
-      channelId: 'channel-1',
-      channelNumber: '1',
-      tournamentName: 'new',
-      venueName: '',
-      format: 'Tournament',
-      scheduledStart: '2026-12-19T12:00:00Z',
-      timeZone: 'UTC',
-      status: 'LIVE',
-      publicInfo: {}
-    });
+    const live = await goLiveTdtvBroadcast(input);
     expect(live.relaySessionId).toBe('new-session');
     expect(getOwnedTdtvBroadcastByTournamentId('old')?.status).toBe('ENDED');
     expect(getOwnedTdtvBroadcastByTournamentId('new')?.broadcastId).toBe('new-id');
-    expect(mocks.rpc).toHaveBeenLastCalledWith('go_live_tdtv_broadcast', expect.any(Object));
+    expect(mocks.rpc).toHaveBeenCalledWith('resolve_tdtv_channel', {
+      p_channel_id: 'browser-channel', p_channel_number: null, p_tournament_id: 'new'
+    });
+    expect(mocks.rpc).toHaveBeenLastCalledWith('go_live_tdtv_broadcast', {
+      p_payload: expect.objectContaining({ channel_id: 'channel-1', channel_number: '1001' })
+    });
+  });
+
+  it.each([
+    ['standard', undefined],
+    ['standalone', { reuseStandaloneSession: true }]
+  ] as const)('uses the server assignment for %s go-live', async (_label, options) => {
+    mocks.rpc.mockResolvedValueOnce({ data: resolved, error: null });
+    mocks.rpc.mockResolvedValueOnce({ data: row('new', 'LIVE', 'new-id', 'new-session'), error: null });
+    await goLiveTdtvBroadcast(input, options);
+    expect(mocks.rpc).toHaveBeenLastCalledWith(
+      options ? 'go_live_standalone_match' : 'go_live_tdtv_broadcast',
+      { p_payload: expect.objectContaining({ channel_id: 'channel-1', channel_number: '1001' }) }
+    );
+  });
+
+  it('resolves a scheduled publication before publishing and retains server-returned identity', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: resolved, error: null });
+    mocks.rpc.mockResolvedValueOnce({ data: row('new', 'SCHEDULED', 'new-id', 'new-session'), error: null });
+    mocks.rpc.mockResolvedValueOnce({ data: [row('new', 'SCHEDULED', 'new-id', 'new-session')], error: null });
+    const result = await publishTdtvBroadcast(input);
+    expect(result.channelId).toBe('channel-1');
+    expect(mocks.rpc).toHaveBeenCalledWith('publish_tdtv_broadcast', {
+      p_payload: expect.objectContaining({ channel_id: 'channel-1', channel_number: '1001' })
+    });
+  });
+
+  it.each([
+    null, [], {}, { ...resolved, channel_number: '00' }, { ...resolved, channel_number: 'bad' },
+    { ...resolved, channel_type: 'NETWORK' }, { ...resolved, owner_id: '' }
+  ])('refuses invalid resolver results and never publishes: %j', async (data) => {
+    mocks.rpc.mockResolvedValueOnce({ data, error: null });
+    await expect(goLiveTdtvBroadcast(input)).rejects.toThrow('invalid assignment');
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed on resolver errors and supports retry without browser hints', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'ambiguous ownership' } });
+    await expect(resolveTdtvChannel('new')).rejects.toThrow('ambiguous ownership');
+    mocks.rpc.mockResolvedValueOnce({ data: resolved, error: null });
+    await expect(resolveTdtvChannel('new')).resolves.toMatchObject({ channelId: 'channel-1' });
+    expect(mocks.rpc).toHaveBeenLastCalledWith('resolve_tdtv_channel', {
+      p_channel_id: null, p_channel_number: null, p_tournament_id: 'new'
+    });
+  });
+
+  it('passes an explicitly chosen existing ID only, and preserves legacy/admin-assigned numbers', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: { channel_id: 'assigned', channel_number: '0017', channel_type: 'LEGACY', owner_id: 'owner' }, error: null
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: { ...row('new', 'LIVE', 'new-id', 'new-session'), channel_id: 'assigned', channel_number: '0017' },
+      error: null
+    });
+    await goLiveTdtvBroadcast({ ...input, channelId: 'assigned' });
+    expect(mocks.rpc).toHaveBeenNthCalledWith(1, 'resolve_tdtv_channel', {
+      p_channel_id: 'assigned', p_channel_number: null, p_tournament_id: 'new'
+    });
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, 'go_live_tdtv_broadcast', {
+      p_payload: expect.objectContaining({ channel_id: 'assigned', channel_number: '0017' })
+    });
+  });
+
+  it('lists only valid authenticated channel assignments with their original text numbers', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [resolved, {
+      channel_id: 'legacy', channel_number: '0017', channel_type: 'LEGACY', owner_id: 'owner'
+    }], error: null });
+    await expect(listMyTdtvChannels()).resolves.toEqual([
+      { channelId: 'channel-1', channelNumber: '1001', channelType: 'TD', ownerId: 'owner' },
+      { channelId: 'legacy', channelNumber: '0017', channelType: 'LEGACY', ownerId: 'owner' }
+    ]);
+    expect(mocks.rpc).toHaveBeenCalledWith('list_my_tdtv_channels');
+  });
+
+  it.each([null, {}, [{ ...resolved, channel_number: '00' }], [resolved, resolved]])(
+    'rejects malformed or duplicate channel lists: %j', async (data) => {
+      mocks.rpc.mockResolvedValueOnce({ data, error: null });
+      await expect(listMyTdtvChannels()).rejects.toThrow();
+    }
+  );
+
+  it('surfaces channel-list authorization and network errors', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'not authorized' } });
+    await expect(listMyTdtvChannels()).rejects.toThrow('not authorized');
+  });
+
+  it.each(['publish', 'live', 'standalone'] as const)(
+    'revalidates the selected channel ID for %s publication', async (kind) => {
+      mocks.rpc.mockResolvedValueOnce({ data: resolved, error: null });
+      mocks.rpc.mockResolvedValueOnce({ data: row('new', kind === 'publish' ? 'SCHEDULED' : 'LIVE', 'id', 'session'), error: null });
+      if (kind === 'publish') {
+        mocks.rpc.mockResolvedValueOnce({ data: [row('new', 'SCHEDULED', 'id', 'session')], error: null });
+        await publishTdtvBroadcast({ ...input, channelId: 'channel-1' });
+      } else {
+        await goLiveTdtvBroadcast({ ...input, channelId: 'channel-1' }, { reuseStandaloneSession: kind === 'standalone' });
+      }
+      expect(mocks.rpc).toHaveBeenNthCalledWith(1, 'resolve_tdtv_channel', {
+        p_channel_id: 'channel-1', p_channel_number: null, p_tournament_id: 'new'
+      });
+    }
+  );
+
+  it('uses the authoritative tournament assignment when it supersedes the selected ID', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: resolved, error: null });
+    mocks.rpc.mockResolvedValueOnce({ data: row('new', 'LIVE', 'id', 'session'), error: null });
+    await goLiveTdtvBroadcast({ ...input, channelId: 'other-assigned-channel' });
+    expect(mocks.rpc).toHaveBeenNthCalledWith(1, 'resolve_tdtv_channel', {
+      p_channel_id: 'other-assigned-channel', p_channel_number: null, p_tournament_id: 'new'
+    });
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, 'go_live_tdtv_broadcast', {
+      p_payload: expect.objectContaining({ channel_id: 'channel-1', channel_number: '1001' })
+    });
+  });
+
+  it.each(['publish', 'live'] as const)('rejects a missing selected ID before %s', async (kind) => {
+    await expect(kind === 'publish'
+      ? publishTdtvBroadcast({ ...input, channelId: '' })
+      : goLiveTdtvBroadcast({ ...input, channelId: '' })).rejects.toThrow('Select a TDTV channel');
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each(['publish', 'live'] as const)('stops %s when selected channel revalidation fails', async (kind) => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'not authorized' } });
+    await expect(kind === 'publish' ? publishTdtvBroadcast(input) : goLiveTdtvBroadcast(input))
+      .rejects.toThrow('not authorized');
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith('resolve_tdtv_channel', {
+      p_channel_id: 'browser-channel', p_channel_number: null, p_tournament_id: 'new'
+    });
+  });
+
+  it('does not present a missing public channel number as the lobby', async () => {
+    const listing = row('event', 'LIVE', 'event-id', 'event-session');
+    mocks.rpc.mockResolvedValueOnce({ data: [{ ...listing, channel_number: undefined }], error: null });
+    await refreshTdtvBroadcastDirectory();
+    expect(getTdtvBroadcastByChannelId('channel-1')?.channelNumber).toBe('');
   });
 
   it('refreshes an owner’s assignment when the public directory changes', async () => {

@@ -7,6 +7,8 @@ const adminPages = [
   ['overview', 'Platform overview'],
   ['directors', 'Directors'],
   ['visitors', 'Visitors'],
+  ['venues', 'Venues'],
+  ['venue-managers', 'Venue Managers'],
   ['channels', 'Channels'],
   ['tournaments', 'Tournaments'],
   ['players', 'Player Directory'],
@@ -34,7 +36,7 @@ describe('platform administration navigation', () => {
 
   it('places Visitors immediately after Directors and opens the existing editor within Channels', () => {
     const navigation = renderToStaticMarkup(<StaticRouter location="/admin/visitors"><AdminConsole /></StaticRouter>);
-    expect(navigation).toMatch(/<span>Directors<\/span>[\s\S]*?<span>Visitors<\/span>[\s\S]*?<span>Channels<\/span>/);
+    expect(navigation).toMatch(/<span>Directors<\/span>[\s\S]*?<span>Visitors<\/span>[\s\S]*?<span>Venues<\/span>[\s\S]*?<span>Venue Managers<\/span>[\s\S]*?<span>Channels<\/span>/);
     const editor = renderToStaticMarkup(<StaticRouter location="/admin/channels?lobby=1"><AdminConsole /></StaticRouter>);
     expect(editor).toContain('Close Lobby');
     expect(editor).toContain('Loading lobby');

@@ -5,7 +5,8 @@ const supabaseMock = vi.hoisted(() => ({
   auth: {
     getUser: vi.fn(),
     getSession: vi.fn(),
-    refreshSession: vi.fn()
+    refreshSession: vi.fn(),
+    signInWithPassword: vi.fn()
   }
 }));
 
@@ -14,7 +15,7 @@ vi.mock('@/lib/supabase', () => ({
   supabase: supabaseMock
 }));
 
-import { canAccessDirectorPortal, getDirectorPortalUser } from './auth';
+import { canAccessDirectorPortal, canAccessTournament, getDirectorPortalUser, hasPermission, registerExistingDirector } from './auth';
 
 function account(role: string, status = 'ACTIVE') {
   return {
@@ -47,6 +48,21 @@ describe('director portal session provisioning', () => {
 
     expect(supabaseMock.rpc).not.toHaveBeenCalled();
     expect(canAccessDirectorPortal(user)).toBe(false);
+  });
+
+  it('registers an existing USER without changing role and activates only the explicit access grant', async () => {
+    const registered = { ...account('USER'), app_metadata: { ...account('USER').app_metadata, director_access: true } };
+    supabaseMock.auth.signInWithPassword.mockResolvedValue({ data: { user: account('USER') }, error: null });
+    supabaseMock.auth.getUser.mockResolvedValue({ data: { user: registered }, error: null });
+    const user = await registerExistingDirector('director@example.com', 'password', 'Director.Name');
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('register_existing_director', { p_username: 'director.name' });
+    expect(supabaseMock.auth.refreshSession).toHaveBeenCalledOnce();
+    expect(user.role).toBe('USER');
+    expect(canAccessDirectorPortal(user)).toBe(true);
+    expect(canAccessTournament(user, user.id)).toBe(true);
+    expect(hasPermission(user, 'tournament.create')).toBe(true);
+    expect(hasPermission(user, 'admin.users.manage')).toBe(false);
+    expect(canAccessDirectorPortal(await getDirectorPortalUser())).toBe(true);
   });
 
   it('repairs existing director profiles without re-onboarding them', async () => {

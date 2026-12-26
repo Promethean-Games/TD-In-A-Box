@@ -12,9 +12,15 @@ export interface AdminDirector {
   paidTier: SubscriptionTier | null;
   billingReady: boolean;
   isVisitor: boolean;
+  isVenueManager: boolean;
+  managedDirector: boolean;
 }
 
-type DirectorRow = Omit<AdminDirector, 'complimentaryTier' | 'paidTier' | 'billingReady' | 'isVisitor'>;
+type DirectorRow = Omit<AdminDirector, 'complimentaryTier' | 'paidTier' | 'billingReady' | 'isVisitor' | 'isVenueManager' | 'managedDirector'> & {
+  managed_director: boolean;
+  is_visitor: boolean;
+  is_venue_manager: boolean;
+};
 interface DirectorTierDetails {
   user_id: string;
   complimentary_tier: SubscriptionTier;
@@ -27,34 +33,30 @@ function client() {
   return supabase;
 }
 
-export async function listDirectors(page: number, search: string): Promise<{ rows: AdminDirector[]; total: number }> {
-  let query = client().from('profiles').select('id,name,email,username,status,tier', { count: 'exact' })
-    .eq('role', 'TD').order('name').order('id').range(page * 25, page * 25 + 24);
-  if (search.trim()) query = query.ilike('name', `%${search.trim()}%`);
-  const { data, error, count } = await query;
+export async function listDirectors(page: number, search: string, userId?: string): Promise<{ rows: AdminDirector[]; total: number }> {
+  const { data, error } = await client().rpc('admin_list_director_affiliations', {
+    p_page: page, p_search: search, p_user_id: userId ?? null
+  });
   if (error) throw new Error(`Unable to load directors: ${error.message}`);
-  const rows = (data ?? []) as DirectorRow[];
-  if (rows.length === 0) return { rows: [], total: count ?? 0 };
+  if (!data || !Array.isArray(data.rows) || typeof data.total !== 'number') throw new Error('Invalid director directory response.');
+  const rows = data.rows as DirectorRow[];
+  const managed = rows.filter((row) => row.managed_director);
+  if (managed.length === 0) return {
+    rows: rows.map((row) => ({ ...row, complimentaryTier: 'BASIC', paidTier: null, billingReady: false, isVisitor: row.is_visitor, isVenueManager: row.is_venue_manager, managedDirector: false })),
+    total: data.total
+  };
   const { data: details, error: detailError } = await client().rpc('admin_director_tier_details', {
-    p_user_ids: rows.map((row) => row.id)
+    p_user_ids: managed.map((row) => row.id)
   });
   if (detailError) throw new Error(`Unable to load director access tiers: ${detailError.message}`);
-  const { data: roles, error: roleError } = await client().rpc('admin_account_roles', {
-    p_user_ids: rows.map((row) => row.id)
-  });
-  if (roleError) throw new Error(`Unable to load director account roles: ${roleError.message}`);
-  if (!Array.isArray(roles)) throw new Error('Invalid director account roles response.');
-  const rolesById = new Map((roles as Array<{ user_id: string; is_visitor: boolean }>).map((role) => [role.user_id, role]));
   const byId = new Map(((details ?? []) as DirectorTierDetails[]).map((detail) => [detail.user_id, detail]));
   return {
     rows: rows.map((row) => {
       const detail = byId.get(row.id);
-      if (!detail) throw new Error('Unable to verify director access tiers. Refresh and try again.');
-      const role = rolesById.get(row.id);
-      if (!role) throw new Error('Unable to verify director account roles. Refresh and try again.');
-      return { ...row, complimentaryTier: detail.complimentary_tier, paidTier: detail.paid_tier, billingReady: detail.billing_ready, isVisitor: role.is_visitor };
+      if (row.managed_director && !detail) throw new Error('Unable to verify director access tiers. Refresh and try again.');
+      return { ...row, complimentaryTier: detail?.complimentary_tier ?? 'BASIC', paidTier: detail?.paid_tier ?? null, billingReady: detail?.billing_ready ?? false, isVisitor: row.is_visitor, isVenueManager: row.is_venue_manager, managedDirector: row.managed_director };
     }),
-    total: count ?? 0
+    total: data.total
   };
 }
 

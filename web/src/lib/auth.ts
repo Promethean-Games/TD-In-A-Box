@@ -63,6 +63,7 @@ export interface AppUser {
   username?: string;
   email: string;
   role: UserRole;
+  directorAccess?: boolean;
   tier: SubscriptionTier;
   status: AccountStatus;
   verified: boolean;
@@ -232,7 +233,7 @@ const DEFAULT_USER: AppUser = {
 
 export function canAccessDirectorPortal(user: AppUser | null): boolean {
   if (!user || user.id === 'guest-user' || user.status !== 'ACTIVE') return false;
-  return user.role === 'TD' || user.role === 'VENUE_ADMIN' ||
+  return user.role === 'TD' || user.role === 'VENUE_ADMIN' || (user.role === 'USER' && user.directorAccess === true) ||
     (user.role === 'PLATFORM_ADMIN' && user.verified);
 }
 
@@ -299,6 +300,7 @@ function fromStoredUser(user: Partial<AppUser>): AppUser {
     username: typeof user.username === 'string' ? user.username : undefined,
     email: typeof user.email === 'string' ? user.email : DEFAULT_USER.email,
     role,
+    directorAccess: user.directorAccess === true,
     tier: isSubscriptionTier(user.tier) ? user.tier : 'BASIC',
     status: isValidStatus(user.status) ? user.status : 'ACTIVE',
     verified: Boolean(user.verified),
@@ -327,6 +329,7 @@ function mapSupabaseUser(user: SupabaseUser): AppUser {
     username: typeof userMetadata.username === 'string' ? userMetadata.username : undefined,
     email,
     role,
+    directorAccess: role === 'USER' && appMetadata.director_access === true,
     tier: resolveSubscriptionTier(appMetadata.tier, getCachedUserTier(user.id)),
     status: isValidStatus(appMetadata.status) ? appMetadata.status : 'ACTIVE',
     verified: Boolean(appMetadata.verified),
@@ -339,7 +342,8 @@ function mapSupabaseUser(user: SupabaseUser): AppUser {
 }
 
 function hasDirectPermission(user: AppUser, permission: PermissionName): boolean {
-  return Boolean(user.permissions?.includes(permission) || ROLE_PERMISSIONS[user.role].includes(permission));
+  return Boolean(user.permissions?.includes(permission) || ROLE_PERMISSIONS[user.role].includes(permission) ||
+    (user.role === 'USER' && user.directorAccess && ROLE_PERMISSIONS.TD.includes(permission)));
 }
 
 export function getCurrentUser(): AppUser {
@@ -437,7 +441,7 @@ export function canAccessVenue(user: AppUser | null | undefined, venueId: string
 export function canAccessTournament(user: AppUser | null | undefined, ownerId?: string): boolean {
   if (!user || user.status !== 'ACTIVE') return false;
   if (hasInternalAccess(user)) return true;
-  if (user.role === 'TD') {
+  if (user.role === 'TD' || (user.role === 'USER' && user.directorAccess)) {
     return !ownerId || ownerId === user.id || ownerId === user.tdProfileId || user.venueIds.length > 0;
   }
   if (user.role === 'VENUE_ADMIN') {
@@ -447,7 +451,7 @@ export function canAccessTournament(user: AppUser | null | undefined, ownerId?: 
 }
 
 export function isProPlusTd(user: AppUser | null | undefined): boolean {
-  return Boolean(user && user.role === 'TD' && canAccessEntitlement(user, 'broadcast.tdtv'));
+  return Boolean(user && (user.role === 'TD' || (user.role === 'USER' && user.directorAccess)) && canAccessEntitlement(user, 'broadcast.tdtv'));
 }
 
 export function getUserTierLabel(user: AppUser | null | undefined): string {
@@ -587,7 +591,11 @@ export async function registerExistingDirector(email: string, password: string, 
   await signInWithEmail(email, password);
   const { error } = await supabase.rpc('register_existing_director', { p_username: username.trim().toLowerCase() });
   if (error) throw new Error(`Unable to register as a director: ${error.message}`);
-  return provisionDirector(false);
+  const { error: refreshError } = await supabase.auth.refreshSession();
+  if (refreshError) throw new Error(`Registration succeeded, but your session could not be refreshed: ${refreshError.message}`);
+  const user = await getAuthenticatedAppUser();
+  if (!user || user.id === 'guest-user') throw new Error('Your session has expired. Please sign in again.');
+  return user;
 }
 
 export async function signUpWithEmail(email: string, password: string, username: string): Promise<AuthSignUpResult> {

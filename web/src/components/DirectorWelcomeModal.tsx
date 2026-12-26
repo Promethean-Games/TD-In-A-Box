@@ -8,14 +8,14 @@ import './DirectorWelcomeModal.css';
 export default function DirectorWelcomeModal({ user }: { user: AppUser }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
-  const { id, role, tier } = user;
+  const { id, role, tier, directorAccess } = user;
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
-    if (!supabase || role !== 'TD' || tier !== 'BASIC') return;
+    if (!supabase || (role !== 'TD' && !(role === 'USER' && directorAccess)) || tier !== 'BASIC') return;
     void supabase.from('director_welcome').select('dismissed_at').eq('user_id', id).maybeSingle()
       .then(({ data, error: loadError }) => {
         if (loadError) console.error('Unable to load director welcome state.', loadError);
@@ -25,7 +25,7 @@ export default function DirectorWelcomeModal({ user }: { user: AppUser }) {
         }
       });
     return () => { active = false; };
-  }, [id, role, tier]);
+  }, [id, role, tier, directorAccess]);
 
   useEffect(() => {
     if (visible && dialog.current && !dialog.current.open) dialog.current.showModal();

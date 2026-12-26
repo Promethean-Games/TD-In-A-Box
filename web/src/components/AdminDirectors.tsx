@@ -2,8 +2,16 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { inviteDirector, listDirectors, reconcileDirectorBilling, sendDirectorPasswordReset, setDirectorComplimentaryTier, updateDirector, type AdminDirector } from '@/lib/adminDirectors';
 import { isSubscriptionTier, type SubscriptionTier } from '@/lib/subscription';
 import AccountRolePills from '@/components/AccountRolePills';
+import { useSearchParams } from 'react-router-dom';
+
+function roles(director: AdminDirector) {
+  return ['TD' as const, ...(director.isVisitor ? ['VISITOR' as const] : []),
+    ...(director.isVenueManager ? ['VENUE_MANAGER' as const] : [])];
+}
 
 export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
+  const [params, setParams] = useSearchParams();
+  const accountId = params.get('account');
   const [directors, setDirectors] = useState<AdminDirector[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -31,13 +39,13 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
     let active = true;
     setLoading(true);
     setError('');
-    void listDirectors(page, query).then((result) => {
+    void listDirectors(accountId ? 0 : page, accountId ? '' : query, accountId ?? undefined).then((result) => {
       if (active) { setDirectors(result.rows); setTotal(result.total); }
     }).catch((failure: unknown) => {
       if (active) setError(failure instanceof Error ? failure.message : 'Unable to load directors.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [page, query, version, refreshKey]);
+  }, [page, query, version, refreshKey, accountId]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -62,7 +70,7 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
     const deactivate = director.status === 'ACTIVE';
     if (director.status === 'SUSPENDED') return;
     if (!window.confirm(deactivate
-      ? `Deactivate ${director.name}? They will lose access, but their account, tournaments, and billing records will remain. This does not cancel subscriptions.`
+      ? `Deactivate ${director.name}? They will lose access to their entire account, including other affiliations, but their account, tournaments, and billing records will remain. This does not cancel subscriptions.`
       : `Reactivate ${director.name}?`)) return;
     setBusy(true);
     setError('');
@@ -124,10 +132,11 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
 
   return (
     <div className="admin-page-content">
-      <p className="admin-data-note">Deactivation preserves account and tournament records and does not cancel billing subscriptions.</p>
+      <p className="admin-data-note">Deactivation preserves account and tournament records and does not cancel billing subscriptions. Affiliation alone does not grant director access.</p>
       {error && <div className="admin-alert admin-alert--error" role="alert">{error}</div>}
       {message && <div className="admin-alert admin-alert--warning" role="status">{message}</div>}
       <div className="admin-toolbar">
+        {accountId && <button type="button" className="admin-button admin-button--secondary" onClick={() => setParams({})}>Back to directors</button>}
         <label className="admin-search"><span>Search directors</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name" /></label>
         <button type="button" className="admin-button admin-button--primary" disabled={busy} onClick={() => {
           setName(''); setEmail(''); setUsername(''); setSelected(null); setMode('invite'); setError(''); setMessage('');
@@ -135,7 +144,7 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
       </div>
       {mode && (
         <form className="admin-card admin-director-form" onSubmit={(event) => void submit(event)}>
-          <h2>{mode === 'invite' ? 'Invite director' : <>Edit director {selected && <AccountRolePills roles={selected.isVisitor ? ['TD', 'VISITOR'] : ['TD']} userId={selected.id} current="TD" />}</>}</h2>
+          <h2>{mode === 'invite' ? 'Invite director' : <>Edit director {selected && <AccountRolePills roles={roles(selected)} userId={selected.id} current="TD" />}</>}</h2>
           <label className="admin-dialog__field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required /></label>
           {mode === 'invite' &&
             <label className="admin-dialog__field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required /></label>
@@ -173,9 +182,10 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
           <div className="admin-table-scroll"><table className="admin-table">
             <thead><tr><th>Director</th><th>Username</th><th>Plan</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>{directors.map((director) => <tr key={director.id}>
-              <td><div className="admin-account-name"><strong>{director.name}</strong><AccountRolePills roles={director.isVisitor ? ['TD', 'VISITOR'] : ['TD']} userId={director.id} current="TD" /></div><small>{director.email}</small></td>
-              <td>{director.username ?? 'Not set'}</td><td>{director.tier}<small>Complimentary: {director.complimentaryTier}</small><small>Paid: {director.paidTier ?? 'Sync required'}</small></td><td>{director.status}</td>
+              <td><div className="admin-account-name"><strong>{director.name}</strong><AccountRolePills roles={roles(director)} userId={director.id} current="TD" /></div><small>{director.email}</small></td>
+              <td>{director.username ?? 'Not set'}</td><td>{director.managedDirector ? <>{director.tier}<small>Complimentary: {director.complimentaryTier}</small><small>Paid: {director.paidTier ?? 'Sync required'}</small></> : 'Managed through existing account'}</td><td>{director.status}</td>
               <td>
+                {!director.managedDirector ? 'Managed through existing account' : <>
                 <button type="button" className="admin-button admin-button--outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => {
                   setSelected(director); setName(director.name); setUsername(director.username ?? ''); setMode('edit'); setError(''); setMessage('');
                 }}>Edit</button>{' '}
@@ -191,6 +201,7 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
                 <button type="button" className="admin-button admin-button--danger-outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => void changeStatus(director)}>
                   {director.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
                 </button>
+                </>}
               </td>
             </tr>)}</tbody>
           </table></div>

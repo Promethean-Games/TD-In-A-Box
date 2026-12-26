@@ -27,6 +27,7 @@ import { listAdminViewers, type AdminViewer } from '@/lib/viewerPresence';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
 import AdminDirectors from '@/components/AdminDirectors';
 import AdminVisitors from '@/components/AdminVisitors';
+import AdminVenueDirectories from '@/components/AdminVenueDirectories';
 import AdminBroadcastChannels from '@/components/AdminBroadcastChannels';
 import AdminRevenue from '@/components/AdminRevenue';
 import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
@@ -36,7 +37,7 @@ import { getPublicAssetPath } from '@/lib/appPaths';
 import './AdminConsole.css';
 
 type AdminPage =
-  | 'overview' | 'directors' | 'visitors' | 'channels' | 'tournaments' | 'players'
+  | 'overview' | 'directors' | 'visitors' | 'venues' | 'venue-managers' | 'channels' | 'tournaments' | 'players'
   | 'revenue' | 'subscriptions' | 'advertisements'
   | 'moderation' | 'audit-logs' | 'settings';
 type ModerationReason =
@@ -54,6 +55,8 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'directors', label: 'Directors', icon: Users },
       { id: 'visitors', label: 'Visitors', icon: Users },
+      { id: 'venues', label: 'Venues', icon: Users },
+      { id: 'venue-managers', label: 'Venue Managers', icon: Users },
       { id: 'channels', label: 'Channels', icon: Radio },
       { id: 'tournaments', label: 'Tournaments', icon: Trophy },
       { id: 'players', label: 'Player Directory', icon: Users }
@@ -81,6 +84,8 @@ const pageTitles: Record<AdminPage, { title: string; subtitle: string }> = {
   overview: { title: 'Platform overview', subtitle: 'Live Billiards Tournaments' },
   directors: { title: 'Directors', subtitle: 'Invite and manage director accounts.' },
   visitors: { title: 'Visitors', subtitle: 'Registered viewer accounts.' },
+  venues: { title: 'Venues', subtitle: 'Read-only shared venue records.' },
+  'venue-managers': { title: 'Venue Managers', subtitle: 'Read-only venue administrator accounts.' },
   channels: { title: 'Channels', subtitle: 'Inspect TDTV broadcasts and shared channel records.' },
   tournaments: { title: 'Tournaments', subtitle: 'Global tournament records and progression status.' },
   players: { title: 'Player Directory', subtitle: 'Tournament participant records; these are not verified global identities.' },
@@ -850,6 +855,10 @@ export default function AdminConsole() {
         {page === 'directors' && <AdminDirectors refreshKey={refreshKey} />}
 
         {page === 'visitors' && <AdminVisitors refreshKey={refreshKey} />}
+
+        {page === 'venues' && <AdminVenueDirectories kind="venues" refreshKey={refreshKey} />}
+
+        {page === 'venue-managers' && <AdminVenueDirectories kind="managers" refreshKey={refreshKey} />}
 
         {page === 'channels' && (
           <div className="admin-page-content">
