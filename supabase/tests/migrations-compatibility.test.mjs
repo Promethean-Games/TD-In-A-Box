@@ -292,6 +292,17 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     assert.equal(visitors.rows.find((row) => row.first_name === 'Alice').is_director, true);
     assert.equal(visitors.rows.find((row) => row.first_name === 'Director').comment_count, 1);
     assert.equal((await db.query("select public.admin_list_visitors('alice', 'TD') as result")).rows[0].result.total, 1);
+    await db.exec(`reset role;
+      insert into auth.users (id, email) values ('66666666-6666-4666-8666-666666666666', 'manager@example.invalid');
+      update public.profiles set role = 'VENUE_ADMIN' where id = '66666666-6666-4666-8666-666666666666';
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', '66666666-6666-4666-8666-666666666666', false);
+      select public.join_viewer_comments('Venue', 'Manager');
+      select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false);`);
+    const managers = (await db.query("select public.admin_list_visitors('', 'VENUE_MANAGER') as result")).rows[0].result;
+    assert.equal(managers.total, 1);
+    assert.equal(managers.rows[0].is_venue_manager, true);
+    assert.equal(managers.rows[0].is_director, false);
     await db.exec("select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false)");
     await db.exec("set role anon");
     assert.equal((await db.query("select count(*)::int as count from public.tdtv_comments where tournament_id = 'aaaaaaaa-0000-4000-8000-000000000001'")).rows[0].count, 2);

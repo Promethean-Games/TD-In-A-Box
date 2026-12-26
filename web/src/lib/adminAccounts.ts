@@ -11,6 +11,7 @@ export interface AdminVisitor {
   created_at: string;
   last_sign_in: string | null;
   is_director: boolean;
+  is_venue_manager: boolean;
   comment_count: number;
 }
 

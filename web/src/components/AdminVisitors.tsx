@@ -44,6 +44,7 @@ export default function AdminVisitors({ refreshKey }: { refreshKey: number }) {
         <label className="admin-search"><span>Search visitors</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name or email" /></label>
         <label className="admin-select-label"><span>Role</span><select value={role} onChange={(event) => { setRole(event.target.value); setPage(0); }}>
           <option value="">All roles</option><option value="VISITOR">Visitor</option><option value="TD">TD</option>
+          <option value="VENUE_MANAGER">Venue Manager</option>
         </select></label>
         <label className="admin-select-label"><span>Sort by name</span><select value={descending ? 'desc' : 'asc'} onChange={(event) => { setDescending(event.target.value === 'desc'); setPage(0); }}>
           <option value="asc">A–Z</option><option value="desc">Z–A</option>
@@ -57,7 +58,11 @@ export default function AdminVisitors({ refreshKey }: { refreshKey: number }) {
         <tbody>{rows.map((visitor) => <tr key={visitor.user_id}>
           <td><div className="admin-account-name"><span className="admin-avatar" aria-hidden="true">{(visitor.first_name[0] + visitor.last_name[0]).toUpperCase()}</span>
             <strong>{visitor.first_name} {visitor.last_name}</strong>
-            <AccountRolePills roles={visitor.is_director ? ['VISITOR', 'TD'] : ['VISITOR']} userId={visitor.user_id} current="VISITOR" /></div>
+            <AccountRolePills roles={[
+              'VISITOR',
+              ...(visitor.is_director ? ['TD' as const] : []),
+              ...(visitor.is_venue_manager ? ['VENUE_MANAGER' as const] : [])
+            ]} userId={visitor.user_id} current="VISITOR" /></div>
             <small>{visitor.email}</small>{accountId && <small>Account ID: {visitor.user_id}</small>}</td>
           <td>{visitor.status}</td><td>{date(visitor.created_at)}</td><td>{date(visitor.last_sign_in)}</td><td>{visitor.comment_count}</td>
           <td>{!accountId && <button className="admin-button admin-button--secondary" type="button" onClick={() => setParams({ account: visitor.user_id })}>View details</button>}</td>

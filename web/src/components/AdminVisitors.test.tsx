@@ -15,13 +15,14 @@ describe('admin visitor directory', () => {
     listVisitors.mockResolvedValue({ total: 1, rows: [{
       user_id: 'user-1', first_name: 'Alice', last_name: 'Example', email: 'alice@example.invalid',
       status: 'ACTIVE', created_at: '2026-01-01T00:00:00Z', last_sign_in: null,
-      is_director: true, comment_count: 0
+      is_director: true, is_venue_manager: true, comment_count: 0
     }] });
     render(<MemoryRouter><AdminVisitors refreshKey={0} /></MemoryRouter>);
     expect(await screen.findByText('Alice Example')).toBeTruthy();
     const roles = within(screen.getByLabelText('Account roles'));
     expect(roles.getByText('Visitor')).toBeTruthy();
     expect(roles.getByText('TD')).toBeTruthy();
+    expect(roles.getByText('Venue Manager')).toBeTruthy();
     expect(screen.getByText('alice@example.invalid')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await waitFor(() => expect(listVisitors).toHaveBeenLastCalledWith(0, '', '', false, 'user-1'));
@@ -29,6 +30,8 @@ describe('admin visitor directory', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to visitors' }));
     fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'TD' } });
     await waitFor(() => expect(listVisitors).toHaveBeenLastCalledWith(0, '', 'TD', false, undefined));
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'VENUE_MANAGER' } });
+    await waitFor(() => expect(listVisitors).toHaveBeenLastCalledWith(0, '', 'VENUE_MANAGER', false, undefined));
   });
 
   it('surfaces directory authorization failures', async () => {
