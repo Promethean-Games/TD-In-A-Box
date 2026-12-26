@@ -833,6 +833,10 @@ class TournamentEngine {
                     DomainResult.Failure(DomainError.TournamentConfigurationLocked())
                 } else if (tournament.players.any { it.id == command.player.id }) {
                     DomainResult.Failure(DomainError.PlayerAlreadyAssigned())
+                } else if (tournament.playerCapacity > 0 && tournament.players.size >= tournament.playerCapacity) {
+                    DomainResult.Failure(
+                        DomainError.InvalidTournamentConfiguration("Tournament player capacity (${tournament.playerCapacity}) has been reached.")
+                    )
                 } else {
                     val entry = TournamentEntry(
                         id = "entry_${tournament.id}_${command.player.id}",

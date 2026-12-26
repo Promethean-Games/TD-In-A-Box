@@ -25,6 +25,7 @@ class TournamentSimulationTest {
             TournamentFormat.CHIP_TOURNAMENT
         )
         formatsWithByes.forEach { format -> sizes.forEach { simulateTournament(format, it) } }
+        (101..128).forEach { simulateTournament(TournamentFormat.SINGLE_ELIMINATION, it) }
         (2..64).forEach { simulateTournament(TournamentFormat.DOUBLE_ELIMINATION, it) }
     }
 
@@ -48,6 +49,12 @@ class TournamentSimulationTest {
 
         state = engine.process(state, TournamentCommand.GenerateBracket).success()
         assertTrue(state.tournament.bracketGenerated, "$format with $playerCount players")
+        if (format == TournamentFormat.SINGLE_ELIMINATION && playerCount in 101..128) {
+            val opening = state.tournament.matches.filter { it.round == 1 }
+            assertEquals(64, opening.size)
+            assertEquals(128 - playerCount, opening.count { it.result?.score == "BYE" })
+            assertEquals(playerCount, opening.flatMap { it.entrants }.distinct().size)
+        }
         if (format != TournamentFormat.DOUBLE_ELIMINATION && playerCount and (playerCount - 1) != 0) {
             assertTrue(state.tournament.matches.any { it.state == MatchState.COMPLETE }, "Expected byes for $format with $playerCount players")
         }
@@ -71,10 +78,15 @@ class TournamentSimulationTest {
                 state,
                 TournamentCommand.CompleteMatch(match.id, match.entrants.first(), score = "5-3")
             ).success()
+            assertEquals("5-3", state.tournament.matches.first { it.id == match.id }.result?.score)
             completedMatches += 1
         }
 
         assertEquals(TournamentStatus.COMPLETED, state.tournament.status, "$format with $playerCount players")
+        if (format == TournamentFormat.SINGLE_ELIMINATION) {
+            assertEquals(playerCount - 1, completedMatches)
+            assertEquals(playerCount - 1, state.tournament.players.count { it.eliminated })
+        }
         assertNotNull(state.tournament.result.winnerId, "$format with $playerCount players")
         assertEquals(playerCount, state.tournament.result.standings.size, "$format with $playerCount players")
         assertEquals(

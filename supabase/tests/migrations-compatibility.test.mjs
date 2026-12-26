@@ -464,6 +464,22 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
       tournament_id: 'missing-number', channel_id: 'channel-fixture',
       title: 'Missing channel number', scheduled_start_at: new Date().toISOString()
     })]), /reserved for the system lobby/);
+    for (const [label, channelNumber] of [['null', null], ['blank', ''], ['numeric-zero', 0], ['padded-zero', '000']]) {
+      await assert.rejects(db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
+        tournament_id: `channel-number-${label}`, channel_id: 'channel-fixture', channel_number: channelNumber,
+        title: `Channel number ${label}`, scheduled_start_at: new Date().toISOString()
+      })]), /reserved for the system lobby/);
+    }
+    await db.exec('reset role');
+    await assert.rejects(db.exec(`insert into public.tdtv_broadcasts
+      (owner_id, tournament_id, channel_id, title, scheduled_start_at)
+      values ('11111111-1111-4111-8111-111111111111', 'default-number', 'channel-default', 'Default number', now())`),
+    /reserved for the system lobby/);
+    await assert.rejects(db.exec(`insert into public.tdtv_broadcasts
+      (owner_id, tournament_id, channel_id, channel_number, title, scheduled_start_at)
+      values ('11111111-1111-4111-8111-111111111111', 'null-number', 'channel-null', null, 'Null number', now())`),
+    /null value in column "channel_number"/);
+    await db.exec('set role authenticated');
     await publish('broadcast-reuse-old');
     const firstBroadcast = (await db.query(
       `select * from public.get_my_tdtv_broadcasts() where tournament_id = 'broadcast-reuse-old'`

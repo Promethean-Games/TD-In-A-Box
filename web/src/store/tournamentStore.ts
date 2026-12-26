@@ -199,6 +199,16 @@ export const useTournamentStore = create<TournamentStore>()(
             const tournament = db.getById(tournamentId);
             if (!tournament) throw new Error('Tournament not found');
 
+            if (updates.players) {
+              const limit = getTournamentPlayerLimit(getEffectiveTier(getCurrentUser()));
+              const existingIds = new Set(tournament.players.map((player) => player.id));
+              if (limit !== null && updates.players.length > limit &&
+                  (updates.players.length > tournament.players.length ||
+                   updates.players.some((player) => !existingIds.has(player.id)))) {
+                throw new Error(`Tournament player limit reached for your tier (${limit}).`);
+              }
+            }
+
             if (updates.payoutPositions !== undefined) {
               const limit = getTournamentPayoutPositionLimit(getEffectiveTier(getCurrentUser()));
               if (!Number.isInteger(updates.payoutPositions) || updates.payoutPositions < 1 ||

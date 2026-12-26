@@ -197,6 +197,27 @@ describe('tournament participant tier capacity', () => {
     }
   });
 
+  it('rejects roster additions through updates but preserves scoring edits after a downgrade', () => {
+    storage.setItem('tdiab_current_user', JSON.stringify({
+      id: 'downgrade-test', name: 'Capacity Test', email: 'capacity@example.test',
+      role: 'USER', tier: 'BASIC', status: 'ACTIVE', verified: false, venueIds: [], permissions: []
+    }));
+    let tournament = tournamentModule.db.create('Existing large field', 'SINGLE_ELIMINATION');
+    for (let index = 0; index < 17; index += 1) {
+      tournament = tournamentModule.TournamentEngine.addPlayer(tournament, `Existing ${index}`);
+    }
+    const store = storeModule.useTournamentStore.getState();
+    const updatedPlayers = tournament.players.map((player, index) => index === 0 ? { ...player, wins: 1 } : player);
+    store.updateTournament(tournament.id, { players: updatedPlayers });
+    expect(storeModule.useTournamentStore.getState().error).toBeNull();
+    expect(tournamentModule.db.getById(tournament.id)?.players[0].wins).toBe(1);
+    store.updateTournament(tournament.id, {
+      players: [...updatedPlayers, { ...updatedPlayers[0], id: 'new-player' }]
+    });
+    expect(storeModule.useTournamentStore.getState().error).toContain('player limit reached');
+    expect(tournamentModule.db.getById(tournament.id)?.players).toHaveLength(17);
+  });
+
   it('enforces Venue payout limits without restricting internal administrators', async () => {
     const user = {
       id: 'payout-limit-test',

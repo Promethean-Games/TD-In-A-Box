@@ -240,6 +240,38 @@ describe('tournament payout calculations', () => {
     expect(simulations).toBe(508);
   }, 180_000);
 
+  it('completes every single-elimination field from 101 through 128 with only necessary byes', () => {
+    for (let size = 101; size <= 128; size += 1) {
+      let tournament = TournamentEngine.generateBracket(createTournamentFixture({
+        id: `single-large-${size}`, format: 'SINGLE_ELIMINATION', players: makePlayers(size)
+      }));
+      const opening = tournament.matches.filter((match) => match.round === 1);
+      expect(opening).toHaveLength(64);
+      expect(opening.filter((match) => match.state === 'BYE')).toHaveLength(128 - size);
+      expect(opening.flatMap((match) => match.entrants)).toHaveLength(size);
+      expect(new Set(opening.flatMap((match) => match.entrants)).size).toBe(size);
+      tournament = TournamentEngine.startTournament(tournament);
+      let played = 0;
+      while (tournament.status !== 'COMPLETED' && played < size) {
+        const match = tournament.matches.find((entry) =>
+          entry.entrants.length === 2 && (entry.state === 'READY' || entry.state === 'PENDING'));
+        expect(match, `stalled at ${size} players after ${played} matches`).toBeDefined();
+        const winnerId = match!.entrants[0];
+        tournament = TournamentEngine.completeMatch(tournament, match!.id, winnerId, '5-3');
+        expect(tournament.matches.find((entry) => entry.id === match!.id)?.result?.score).toBe('5-3');
+        played += 1;
+      }
+      expect(tournament.status).toBe('COMPLETED');
+      expect(played).toBe(size - 1);
+      expect(tournament.players.filter((player) => player.eliminated)).toHaveLength(size - 1);
+      expect(tournament.players.filter((player) => player.losses === 0)).toHaveLength(1);
+      expect(tournament.players.filter((player) => player.losses === 1)).toHaveLength(size - 1);
+      const final = tournament.matches.find((match) => match.round === 7 && match.slot === 0);
+      expect(final?.winnerId).toBe(tournament.players.find((player) => !player.eliminated)?.id);
+      expect(final?.state).toBe('COMPLETE');
+    }
+  }, 180_000);
+
   it('rejects scoring or scheduling unresolved and automatic-bye matches', () => {
     const tournament = TournamentEngine.generateBracket(
       createTournamentFixture({ format: 'DOUBLE_ELIMINATION', players: makePlayers(5) })

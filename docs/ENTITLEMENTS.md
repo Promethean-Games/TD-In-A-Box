@@ -104,6 +104,19 @@ Tournament participant limits are 16 for BASIC, 32 for PRO, 48 for PRO_PLUS,
 and 128 for VENUE. Internal platform administrators are not subject to these
 customer-tier participant limits.
 
+Web registration and the database participant trigger use these limits.
+The Android workspace does not yet authenticate users or verify their
+subscription tier; its configured capacity is not subscription enforcement.
+Do not treat Android as enforcing customer-tier limits until native sign-in,
+server entitlement verification, and expiring offline entitlement caching
+are implemented and tested.
+
+The forward migration `20261226030000_preserve_tournament_roster_on_sync.sql`
+sets the database capacity and changes standard snapshot synchronization to
+retain existing player rows. It rejects unexpected limit-trigger or snapshot
+definitions. Review the target database and its migration-history drift before
+deployment; the migration has only been exercised in isolated PGlite tests.
+
 ## Broadcast Entitlements
 
 ### BASIC

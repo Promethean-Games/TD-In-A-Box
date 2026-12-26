@@ -299,6 +299,24 @@ class SharedBusinessRulesTest {
     }
 
     @Test
+    fun tournamentEngineEnforcesConfiguredCapacityForEverySubscriptionTier() {
+        val engine = TournamentEngine()
+        for (tier in SubscriptionTier.entries) {
+            val limit = SubscriptionCatalog.participantLimit(tier)
+            val tournament = Tournament(
+                id = "capacity-$tier", name = "Capacity", playerCapacity = limit,
+                players = (1 until limit).map { Player("p$it", "Player $it", it) }
+            )
+            val last = engine.process(TournamentState(tournament), TournamentCommand.AddPlayer(Player("last", "Last", limit)))
+            assertIs<DomainResult.Success<TournamentState>>(last)
+            assertEquals(limit, last.value.tournament.players.size)
+            val extra = engine.process(last.value, TournamentCommand.AddPlayer(Player("extra", "Extra", limit + 1)))
+            assertIs<DomainResult.Failure>(extra)
+            assertEquals(limit, last.value.tournament.players.size)
+        }
+    }
+
+    @Test
     fun featuredTableScoringTapsIncrementOnlyTheFeaturedMatch() {
         val state = FeaturedTableScoringService.enable(
             currentTableId = "table-1",
