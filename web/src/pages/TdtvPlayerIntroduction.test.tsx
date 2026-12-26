@@ -55,7 +55,7 @@ describe('viewer introductions', () => {
     act(() => relay.callbacks.get('a')?.({ mode: 'LIVE', speed: 1, metadata: null, intro: null }));
     expect(screen.getByLabelText('Alice score 3')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Player introduction' })).toBeNull();
-    expect(screen.getByRole('region', { name: 'Match scoreboard' }).textContent).not.toContain('Fargo');
+    expect(screen.getByRole('region', { name: 'Match scoreboard' }).textContent).toContain('Fargo 503');
     act(() => relay.callbacks.get('a')?.({ mode: 'LIVE', speed: 1, metadata: null, intro }));
     act(() => relay.callbacks.get('a')?.({ mode: 'REPLAY', speed: 1, metadata: null, intro }));
     expect(screen.queryByRole('region', { name: 'Player introduction' })).toBeNull();

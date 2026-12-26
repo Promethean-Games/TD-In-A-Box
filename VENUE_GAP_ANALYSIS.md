@@ -1,6 +1,12 @@
 # Venue Management Portal — architecture and gap analysis
 
-**Audit date:** 2026-12-26. **Scope:** repository analysis and planning only. No application, schema, billing, infrastructure, or production changes were made. References are to this checkout, not a claim that every migration is deployed.
+**Audit date:** 2026-12-26. **Original audit scope:** repository analysis and planning only. The later read-only production verification below is separately identified.
+
+**Account model update:** A Venue is a business entity that owns its subscription, channel and resources. A Venue Manager is an individual authorized to manage that venue; there is no separate Venue Owner role. Visitors, TDs and Venue Managers may overlap on one authenticated user ID, while platform administration remains a separate internal authorization mechanism. The visitor profile and TD registration remain independent. Existing individual `owner_id` columns described below are legacy resource ownership, not a proposed Venue Owner role.
+
+**Administrative directory verification (2026-12-26):** Production catalog reads confirm the lobby singleton, three seeded slides, `admin_save_tdtv_lobby`, the visitor profile table and the four visitor/account RPCs. Lobby read grants and visitor profile owner-only RLS were present; the privileged RPC bodies matched their current migration files. Neither migration version was present in the production migration ledger at verification. These observations do not establish that the ledger may safely be repaired or that the entire database matches the repository.
+
+The applied visitor migration adds a broadcast insert/update guard reserving zero channel numbers, while the existing broadcast table and publication function still default an omitted number to `00`. A legacy client that omits its number will therefore be rejected; the current web broadcaster selects a nonzero channel. Production contained no zero-number broadcast rows at the time checked, but real-client behavior was not tested. Do not edit or replay the already-applied migration: review affected clients and plan a separate forward-only compatibility fix if required. Production `publish_tdtv_broadcast`, `go_live_tdtv_broadcast`, `update_tdtv_broadcast_session` and `admin_assign_tdtv_broadcast` definitions match the available December 24 catalog. The two completion-trigger function bodies match the standalone migration; an immediately pre-reconciliation snapshot was unavailable to prove their unchanged history.
 
 ## 1. Executive summary
 
@@ -78,11 +84,11 @@ Evidence IDs below are used in every matrix row. “Local” means browser/devic
 | 3 | Responsive accessible shell | REUSABLE | E17, E18: shared styles and Admin/Director shells; — | Build venue dashboard/nav with keyboard, screen-reader, mobile and contrast tests. | P1, P2 | M / M |
 | 4 | Venue business profile | PARTIAL | E1: `venues(name,slug,contact_email,region,status)`; admin-only policy | Add authorized structured address, logo, contact, social, hours and public description; separate public/private fields and storage. | P1 | M / H |
 | 5 | Venue dashboard summary and actions | MISSING | E18: admin summary is platform-scoped, not venue-scoped; — | Compose only authorized venue-specific queries and truthful unavailable states. | P1–P4 | M / M |
-| 6 | Venue identity and ownership | PARTIAL | E1: venue UUID exists but no owning user or organization membership | Add durable venue owner and lifecycle; retain personal ownership paths. | P0, P1 | H / H |
-| 7 | Owner / manager / director permissions | MISSING | E3 global `VENUE_ADMIN`; E23 Kotlin roles; no scoped server membership table | Add per-venue roles, capabilities, RLS/RPC checks; retain trusted admin semantics. | P1 | H / H |
+| 6 | Venue identity and ownership | PARTIAL | E1: venue UUID exists but no organization membership | Make the venue entity the durable business/resource owner; retain personal ownership paths. | P0, P1 | H / H |
+| 7 | Manager / director permissions | MISSING | E3 global `VENUE_ADMIN`; E23 Kotlin roles; no scoped server membership table | Add venue-manager memberships, scoped director permissions, RLS/RPC checks; retain trusted admin semantics. | P1 | H / H |
 | 8 | Invite existing / new users | MISSING | E3, E23; existing director onboarding is not a venue invitation; — | Trusted one-time invitation flow bound to venue, actor, role, recipient, expiry and acceptance. | P1 | H / H |
 | 9 | Accept / decline / revoke | MISSING | E1 `venue_ids` array is not membership lifecycle; — | Add server-side membership states, audit and immediate authorization checks. | P1 | H / H |
-| 10 | Ownership transfer | MISSING | E1 has no owner relationship; — | Explicit consent, atomic last-owner invariant, audit and recovery controls. | P1 | H / H |
+| 10 | Venue management handoff | MISSING | E1 has no manager membership; — | Explicit consent, authorized manager handoff, audit and recovery controls; no separate owner role. | P1 | H / H |
 | 11 | Multi-venue affiliation and context switch | MISSING | E1 `venue_ids` and E4 local channel scoping are not authoritative membership | Add many-to-many memberships and explicit per-request context; personal remains default. | P1, P2 | H / H |
 | 12 | Venue-scoped subscription delegation | MISSING | E5/E6 read caller or tournament owner's profile tier; E16 billing belongs to user | Resolve entitled venue, membership and resource in server transaction, without elevating personal tier. | P0, P1 | H / H |
 | 13 | Venue-owned tournaments | PARTIAL | E1 `tournaments.owner_id` user and optional `venue_id`; E7 owner-only save | Add explicit ownership discriminator/venue owner with compatibility wrapper and audited assigned directors. | P1, P3 | H / H |
@@ -132,20 +138,20 @@ Evidence IDs below are used in every matrix row. “Local” means browser/devic
 
 ### Proposed compatible model
 
-1. Extend `public.venues` with business profile fields and a durable venue lifecycle; keep existing IDs and slug constraints. Model users through a new relational `venue_memberships(venue_id,user_id,role,status,...)` with a unique current membership, audited invitation and ownership-transfer records. Avoid overloading `profiles.venue_ids` as authority.
+1. Extend `public.venues` with business profile fields and a durable venue lifecycle; keep existing IDs and slug constraints. Model users through a new relational `venue_memberships(venue_id,user_id,role,status,...)` with a unique current membership, audited invitation and management-handoff records. A Venue Manager is an individual; no Venue Owner role is proposed. Avoid overloading `profiles.venue_ids` as authority.
 2. Introduce explicit resource ownership: e.g. a checked personal-vs-venue owner discriminator plus nullable `venue_owner_id` while retaining `owner_id` for legacy personal resources/attribution, or a separately reviewed equivalent. Enforce exactly one logical owner; store immutable creator and an independently changeable assigned operator. `venue_id` used merely as a location cannot imply ownership. Assess all triggers/FKs before choosing a representation; do not silently repurpose `owner_id`.
 3. Make scoped access helpers check `auth.uid()`, active account, active membership, venue state, permission, resource ownership, event assignment where required, and current effective venue entitlement **server-side**. Use trusted RPCs with fixed `search_path`, explicit grants and transactional locks; protect updates from owner reassignment and forged tenant IDs. Keep RLS for direct reads/writes and independently inspect `SECURITY DEFINER` functions that bypass RLS.
 4. Update the complete graph: tournament/standalone save and mutation, roster/capacity triggers, sync reads, schedule and public projections, publication/start/heartbeat/end, relay authorization, camera presence, logo metadata and Storage, channel assignment, viewer-count access, admin moderation, history and future recordings. Preserve existing independent user behavior and public projection privacy.
 5. Add persistent venue table inventory and event reservations with concurrency-safe unique constraints or time-range exclusion plus locks. Define time semantics, handoff and release. A table label is not an identity. Make inventory removal disable/archive if referenced by history.
 6. Add venue asset/recording storage ownership only with explicit public/private separation, upload and size/type limits, authorized deletion, retention, privacy, and cleanup. Avoid `ON DELETE CASCADE` on an employee's identity for venue-owned history; decide anonymization vs historical attribution.
 
-**Migration/backfill:** additive nullable fields and policies first, old user-owned rows remain personal. Only create venue ownership for newly created venue-scoped resources or explicit, auditable, consented transfers; same name/address or old `venue_id` is insufficient. Preserve old URLs, channel IDs, event IDs and snapshots. Test mixed old/new records, rollback compatibility, storage/object retention, user deletion, and owner transfer. Migration of local-only records requires explicit owner action and conflict handling, not a database backfill.
+**Migration/backfill:** additive nullable fields and policies first, old user-owned rows remain personal. Only create venue ownership for newly created venue-scoped resources or explicit, auditable, consented transfers; same name/address or old `venue_id` is insufficient. Preserve old URLs, channel IDs, event IDs and snapshots. Test mixed old/new records, rollback compatibility, storage/object retention, user deletion, and manager handoff. Migration of local-only records requires explicit resource-owner action and conflict handling, not a database backfill.
 
 ## 6. Authentication and permissions
 
-Supabase Auth and current profile synchronization can be reused; the portal guard is UX, while database/Edge Function checks must remain authoritative (E3/E6/E17). Global `VENUE_ADMIN` and the client `ROLE_PERMISSIONS` cannot represent a user who is an owner at one venue, a director at another, and a private TD elsewhere. Do not issue elevated global profile tier/role merely to unlock venue tools.
+Supabase Auth and current profile synchronization can be reused; the portal guard is UX, while database/Edge Function checks must remain authoritative (E3/E6/E17). Global `VENUE_ADMIN` and the client `ROLE_PERMISSIONS` cannot represent a user who is a manager at one venue, a director at another, and a private TD elsewhere. Do not issue elevated global profile tier/role merely to unlock venue tools.
 
-Suggested policy boundary: `can_venue(actor, venue, action, resource)` derives scope from the stored resource, never from an untrusted client selection. Use explicit venue context in API requests as a routing hint and verify it against stored ownership. Recheck membership and billing at each write, sensitive read, publication, heartbeat, token/relay authorization and refresh. Invitations need recipient binding, expiry, replay protection, acceptance by the intended authenticated user and transactional single use. Ownership transfer requires acceptance and a last-owner invariant.
+Suggested policy boundary: `can_venue(actor, venue, action, resource)` derives scope from the stored resource, never from an untrusted client selection. Use explicit venue context in API requests as a routing hint and verify it against stored ownership. Recheck membership and billing at each write, sensitive read, publication, heartbeat, token/relay authorization and refresh. Invitations need recipient binding, expiry, replay protection, acceptance by the intended authenticated user and transactional single use. Manager handoff needs authorized acceptance and a recovery policy.
 
 **Revocation:** reject new access and operations immediately at the server; decide whether a compliant active broadcaster must stop immediately or can hand off. Existing WebRTC peer connections may continue if a client ignores authorization polling (E12), so do not promise a hard media kill switch without a server-controlled media path. Design explicit handoff, expiration and audit behavior; revocation must not delete venue assets or the director's personal assets.
 
@@ -175,7 +181,7 @@ For venue delegation, attach a separately verified subscription relationship to 
 
 ## 9. Missing components
 
-Server-backed venue owner/membership/invitations and transfer, venue-scoped entitlement resolver, durable scoped resource ownership and collaborator assignments, venue-specific dashboard/portal target, complete profile and table inventory/reservations, reliable permanent venue channel mapping, hosted recording/VoD library, reliable historical audience aggregates, and tests for tenant isolation/lifecycle. Existing local channel settings/requests and simulated metrics must not be presented as authoritative (E4).
+Server-backed venue manager membership/invitations and handoff, venue-scoped entitlement resolver, durable scoped resource ownership and collaborator assignments, venue-specific dashboard/portal target, complete profile and table inventory/reservations, reliable permanent venue channel mapping, hosted recording/VoD library, reliable historical audience aggregates, and tests for tenant isolation/lifecycle. Existing local channel settings/requests and simulated metrics must not be presented as authoritative (E4).
 
 ## 10. Architectural recommendations
 
@@ -190,11 +196,11 @@ Server-backed venue owner/membership/invitations and transfer, venue-scoped enti
 
 ## 11. Security and regression risks
 
-- Cross-tenant reads/writes, confused-deputy `SECURITY DEFINER` functions, membership invitation abuse, last-owner loss, forged resource assignment, stale offline writes, account deletion cascades and privileged storage paths are the central risks. Validate auth subject, membership, resource owner, action and entitlement together under database locks.
+- Cross-tenant reads/writes, confused-deputy `SECURITY DEFINER` functions, membership invitation abuse, loss of all authorized managers, forged resource assignment, stale offline writes, account deletion cascades and privileged storage paths are the central risks. Validate auth subject, membership, resource owner, action and entitlement together under database locks.
 - Public projections must not leak membership, private contact, billing, payouts, internal notes, recording keys or unapproved assets. Public logos are already public objects (E14). Keep website ad management separate from sponsorship controls.
 - Revocation and payment failure can race with scoring, publication, heartbeat, replay, object upload or multi-user edits; define safe handoff and access/retention semantics. Existing P2P cannot guarantee forced disconnection (E12).
 - Keep independent director signup/auth, subscriptions, tournament setup, all bracket formats and dynamic table operations, standalone scoring, snapshots, conflict resolution, broadcasts, replay, camera/mic, Guide/status recovery, TDTV viewing/comments/fullscreen, Admin moderation, public channel links and Android camera sender working. Preserve database IDs and existing users; do not infer production migration state.
-- Existing tests E19–E21/E24 provide a starting point. Add a real Supabase integration matrix for two venues, multiple owners/managers/TDs, one independent TD, suspended/revoked members, unauthorized direct table access and Storage paths; concurrent seating/table assignment, permissions/entitlements after cancellation, owner transfer, event sync conflicts, stale tokens, active handoff, standalone projections, historical ownership and old/new clients. Browser/device E2E and real multi-peer tests are also necessary.
+- Existing tests E19–E21/E24 provide a starting point. Add a real Supabase integration matrix for two venues, multiple managers/TDs, one independent TD, suspended/revoked members, unauthorized direct table access and Storage paths; concurrent seating/table assignment, permissions/entitlements after cancellation, manager handoff, event sync conflicts, stale tokens, active handoff, standalone projections, historical ownership and old/new clients. Browser/device E2E and real multi-peer tests are also necessary.
 
 ## 12. Proposed implementation roadmap
 
@@ -210,8 +216,8 @@ Phases are dependency-ordered proposals, not authorization to deploy. Each phase
 ### P1 — Venue identity, membership and entitlement boundary
 
 - **Objective/reuse:** extend `venues`, Supabase Auth, trusted RPC and Stripe reconciliation patterns (E1/E3/E6/E16).
-- **Changes/dependencies/migrations:** after P0, additive profile fields, venue owner/membership/invitation/transfer and venue billing association, scoped authorization helpers and audit; preserve legacy profiles and personal paths.
-- **Security/acceptance:** least privilege, last-owner invariant, transactional invite acceptance/revocation and explicit owner/actor separation. Acceptance: users may belong to multiple venues, access only authorized ones and retain personal capabilities without tier leakage.
+- **Changes/dependencies/migrations:** after P0, additive profile fields, venue-manager membership/invitation/handoff and venue billing association, scoped authorization helpers and audit; preserve legacy profiles and personal paths.
+- **Security/acceptance:** least privilege, manager continuity, transactional invite acceptance/revocation and explicit resource-owner/actor separation. Acceptance: users may belong to multiple venues, access only authorized ones and retain personal capabilities without tier leakage.
 - **Automated/manual:** RLS/definer-function two-tenant and direct API tests, expiry/replay/transfer races, billing and stale-session tests; manually invite existing/new users, decline, revoke, transfer and switch contexts. **Complexity:** H. **Rollback:** disable venue routes/features; retain memberships/audit and old personal paths.
 
 ### P2 — Portal shell, business profile and dashboard
@@ -267,8 +273,8 @@ Phases are dependency-ordered proposals, not authorization to deploy. Each phase
 
 | ID | Decision needed before implementation |
 |---|---|
-| D1 | Who creates/verifies venues; can an account own several; how are ownership transfers and last-owner recovery approved? |
-| D2 | Exact owner/manager/director permissions, event-level assignments, invitation expiry, seat count and whether directors may affiliate with unlimited venues? Current web says 3 seats, shared Kotlin differs. |
+| D1 | Who creates/verifies venue entities; which managers may administer each venue; how are manager handoff and recovery approved? |
+| D2 | Exact manager/director permissions, event-level assignments, invitation expiry, seat count and whether directors may affiliate with unlimited venues? Current web says 3 seats, shared Kotlin differs. |
 | D3 | Can any existing director content be transferred, by whom and with what explicit consent? Default is no transfer. How long are departing directors' names and venue records retained? |
 | D4 | Is Pro “no live broadcasting” intended to prohibit its currently documented local broadcast, or only TDTV publishing? What specific non-streaming recording does Pro include? |
 | D5 | Venue billing payer, existing Venue-tier subscriber migration, complimentary tiers, trial/grace period, payment failure and downgrade effects on live broadcasts, staff and stored recordings? |

@@ -5,6 +5,8 @@ import AdminConsole from './AdminConsole';
 
 const adminPages = [
   ['overview', 'Platform overview'],
+  ['directors', 'Directors'],
+  ['visitors', 'Visitors'],
   ['channels', 'Channels'],
   ['tournaments', 'Tournaments'],
   ['players', 'Player Directory'],
@@ -23,6 +25,19 @@ describe('platform administration navigation', () => {
     );
     expect(markup).toContain('TDTV broadcast channels');
     expect(markup).toContain('Shared channel records');
+    expect(markup).toContain('Channel 00');
+    expect(markup).toContain('System channel');
+    expect(markup).toContain('Manage Lobby');
+    expect(markup.indexOf('Channel 00')).toBeLessThan(markup.indexOf('TDTV broadcast channels'));
+    expect(markup).not.toContain('<span>Channel 00 Lobby</span>');
+  });
+
+  it('places Visitors immediately after Directors and opens the existing editor within Channels', () => {
+    const navigation = renderToStaticMarkup(<StaticRouter location="/admin/visitors"><AdminConsole /></StaticRouter>);
+    expect(navigation).toMatch(/<span>Directors<\/span>[\s\S]*?<span>Visitors<\/span>[\s\S]*?<span>Channels<\/span>/);
+    const editor = renderToStaticMarkup(<StaticRouter location="/admin/channels?lobby=1"><AdminConsole /></StaticRouter>);
+    expect(editor).toContain('Close Lobby');
+    expect(editor).toContain('Loading lobby');
   });
 
   it.each(adminPages)('renders the %s deep link as %s', (path, title) => {

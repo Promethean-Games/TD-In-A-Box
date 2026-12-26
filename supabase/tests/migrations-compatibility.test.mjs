@@ -259,9 +259,9 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
         values ('22222222-2222-4222-8222-222222222222', 'viewer2@example.invalid',
           '{"portal_target":"viewer","name":"Alice","first_name":"Alice","last_name":"Private","location":"Austin"}');
       insert into public.tdtv_broadcasts
-        (broadcast_id, owner_id, tournament_id, channel_id, title, scheduled_start_at, status, heartbeat_at)
+        (broadcast_id, owner_id, tournament_id, channel_id, channel_number, title, scheduled_start_at, status, heartbeat_at)
         values ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111',
-          'viewer-chat', 'viewer-chat-channel', 'Viewer chat', now(), 'LIVE', now());
+          'viewer-chat', 'viewer-chat-channel', '01', 'Viewer chat', now(), 'LIVE', now());
       set role authenticated;
       select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', false);
     `);
@@ -456,6 +456,14 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
         scheduled_start_at: new Date().toISOString()
       })]
     );
+    await assert.rejects(db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
+      tournament_id: 'reserved-standard', channel_id: 'channel-fixture', channel_number: '00',
+      title: 'Reserved', scheduled_start_at: new Date().toISOString()
+    })]), /reserved for the system lobby/);
+    await assert.rejects(db.query('select * from public.publish_tdtv_broadcast($1::jsonb)', [JSON.stringify({
+      tournament_id: 'missing-number', channel_id: 'channel-fixture',
+      title: 'Missing channel number', scheduled_start_at: new Date().toISOString()
+    })]), /reserved for the system lobby/);
     await publish('broadcast-reuse-old');
     const firstBroadcast = (await db.query(
       `select * from public.get_my_tdtv_broadcasts() where tournament_id = 'broadcast-reuse-old'`
@@ -612,6 +620,7 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     await assert.rejects(assign('other-channel', '1'), /channel number is already in use/);
     await assert.rejects(assign('channel-target', '03', "'2000-01-01'::timestamptz"), /changed elsewhere/);
     await assert.rejects(assign('channel-00-loop', '03'), /valid broadcast channel/);
+    await assert.rejects(assign('channel-target', '00'), /valid broadcast channel/);
     await assign('channel-target', '03');
     const directoryEntry = (await db.query(`select channel_id, channel_number from public.get_tdtv_broadcast_directory()
       where broadcast_id = $1`, [assignment.broadcast_id])).rows[0];
@@ -665,6 +674,11 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
       title: 'Alice vs. Bob', venue_name: 'Hall', format: '9-Ball',
       scheduled_start_at: matchDetails.scheduledStart, public_info: { now: 'Alice vs. Bob' }
     });
+    await assert.rejects(db.query('select * from public.go_live_standalone_match($1::jsonb)', [JSON.stringify({
+      tournament_id: standaloneId, channel_id: 'channel-fixture', channel_number: '00',
+      title: 'Alice vs. Bob', venue_name: 'Hall', format: '9-Ball',
+      scheduled_start_at: matchDetails.scheduledStart
+    })]), /reserved for the system lobby/);
     const startStandalone = () => db.query('select * from public.go_live_standalone_match($1::jsonb)', [standalonePayload]);
     const standaloneLive = (await startStandalone()).rows[0];
     const retryLive = (await startStandalone()).rows[0];
