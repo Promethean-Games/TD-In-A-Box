@@ -517,8 +517,7 @@ export async function getDirectorPortalUser(): Promise<AppUser | null> {
   }
   const user = await getAuthenticatedAppUser();
   if (user && user.id !== 'guest-user' && user.status === 'ACTIVE') {
-    const director = user.role === 'USER' ? await provisionDirector(true)
-      : user.role === 'TD' ? await provisionDirector(false) : user;
+    const director = user.role === 'TD' ? await provisionDirector(false) : user;
     if (director.role === 'PLATFORM_ADMIN' && !(await hasTrustedPlatformAdminSession())) return null;
     if (typeof window !== 'undefined' && canAccessDirectorPortal(director)) {
       window.localStorage.setItem(OFFLINE_DIRECTOR_KEY, director.id);
@@ -581,6 +580,14 @@ export async function signInWithEmail(email: string, password: string, directorO
 
   if (directorOnboarding) return provisionDirector(true);
   return persistCurrentUser(mapSupabaseUser(data.user));
+}
+
+export async function registerExistingDirector(email: string, password: string, username: string): Promise<AppUser> {
+  if (!supabase) throw new Error('Supabase authentication is not configured.');
+  await signInWithEmail(email, password);
+  const { error } = await supabase.rpc('register_existing_director', { p_username: username.trim().toLowerCase() });
+  if (error) throw new Error(`Unable to register as a director: ${error.message}`);
+  return provisionDirector(false);
 }
 
 export async function signUpWithEmail(email: string, password: string, username: string): Promise<AuthSignUpResult> {

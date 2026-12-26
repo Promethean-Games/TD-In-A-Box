@@ -1598,3 +1598,33 @@ button.admin-stat:hover {
   border: 1px solid #66758a;
   border-radius: 4px;
 }
+.admin-account-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.account-role-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  vertical-align: middle;
+}
+
+.account-role-pill {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.account-role-pill--td { background: #193d70; color: #e6f1ff; }
+.account-role-pill--visitor { background: #145438; color: #e5fff0; }
+.account-role-pill--venue-manager { background: #503574; color: #f5eaff; }
+.account-role-pill--venue { background: #753b0a; color: #fff0dc; }
+.account-role-pill:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.admin-system-channel { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }

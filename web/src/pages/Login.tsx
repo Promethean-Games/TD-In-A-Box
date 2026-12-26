@@ -6,6 +6,7 @@ import {
   canAccessDirectorPortal,
   getCurrentUser,
   hasTrustedPlatformAdminSession,
+  registerExistingDirector,
   signInWithEmail,
   signOutCurrentUser,
   signUpWithEmail
@@ -19,7 +20,7 @@ interface LoginProps {
 export default function Login({ portalTarget = 'app' }: LoginProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [mode, setMode] = useState<'sign-in' | 'create-account'>('sign-in');
+  const [mode, setMode] = useState<'sign-in' | 'create-account' | 'existing-account'>('sign-in');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -43,7 +44,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
 
     try {
       if (mode === 'sign-in') {
-        const user = await signInWithEmail(email, password, portalTarget === 'directors');
+        const user = await signInWithEmail(email, password);
         setSignedIn(true);
         if (portalTarget === 'directors' && (!canAccessDirectorPortal(user) ||
           (user.role === 'PLATFORM_ADMIN' && !(await hasTrustedPlatformAdminSession())))) {
@@ -63,6 +64,9 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
           throw new Error('This account is not authorized to access the Admin portal.');
         }
         navigate(portalTarget === 'admin' ? '/admin' : portalTarget === 'directors' ? '/' : '/account');
+      } else if (mode === 'existing-account') {
+        await registerExistingDirector(email, password, username);
+        navigate(portalTarget === 'directors' ? '/' : '/account');
       } else {
         const result = await signUpWithEmail(email, password, username);
         setMessage(
@@ -123,7 +127,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
         {message && <div className="login-notice login-notice--success">{message}</div>}
 
         <form className="login-form" onSubmit={handleSubmit}>
-          {mode === 'create-account' && portalTarget !== 'admin' && (
+          {mode !== 'sign-in' && portalTarget !== 'admin' && (
             <div className="login-field">
               <label htmlFor="username">TD username</label>
               <input
@@ -163,13 +167,13 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
               onChange={(event) => setPassword(event.target.value)}
               placeholder="Password"
               minLength={6}
-              autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
+              autoComplete={mode === 'create-account' ? 'new-password' : 'current-password'}
               required
             />
           </div>
 
           <button type="submit" className="login-submit" disabled={!isSupabaseConfigured || submitting}>
-            {submitting ? 'Please wait...' : mode === 'sign-in' ? 'Sign In' : 'Create Account'}
+            {submitting ? 'Please wait...' : mode === 'sign-in' ? 'Sign In' : mode === 'existing-account' ? 'Register as a director' : 'Create Account'}
           </button>
         </form>
 
@@ -190,6 +194,11 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
               }}
             >
               {mode === 'sign-in' ? 'Need a TD profile? Create one' : 'Already registered? Sign in'}
+            </button>
+          )}
+          {portalTarget !== 'admin' && mode === 'create-account' && (
+            <button type="button" className="login-switch" onClick={() => { setMode('existing-account'); setError(null); setMessage(null); }}>
+              Use an existing platform account
             </button>
           )}
           {portalTarget === 'app' ? (

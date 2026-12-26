@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { inviteDirector, listDirectors, reconcileDirectorBilling, sendDirectorPasswordReset, setDirectorComplimentaryTier, updateDirector, type AdminDirector } from '@/lib/adminDirectors';
 import { isSubscriptionTier, type SubscriptionTier } from '@/lib/subscription';
+import AccountRolePills from '@/components/AccountRolePills';
 
 export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
   const [directors, setDirectors] = useState<AdminDirector[]>([]);
@@ -134,7 +135,7 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
       </div>
       {mode && (
         <form className="admin-card admin-director-form" onSubmit={(event) => void submit(event)}>
-          <h2>{mode === 'invite' ? 'Invite director' : 'Edit director'}</h2>
+          <h2>{mode === 'invite' ? 'Invite director' : <>Edit director {selected && <AccountRolePills roles={selected.isVisitor ? ['TD', 'VISITOR'] : ['TD']} userId={selected.id} current="TD" />}</>}</h2>
           <label className="admin-dialog__field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required /></label>
           {mode === 'invite' &&
             <label className="admin-dialog__field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required /></label>
@@ -172,7 +173,7 @@ export default function AdminDirectors({ refreshKey }: { refreshKey: number }) {
           <div className="admin-table-scroll"><table className="admin-table">
             <thead><tr><th>Director</th><th>Username</th><th>Plan</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>{directors.map((director) => <tr key={director.id}>
-              <td><strong>{director.name}</strong><small>{director.email}</small></td>
+              <td><div className="admin-account-name"><strong>{director.name}</strong><AccountRolePills roles={director.isVisitor ? ['TD', 'VISITOR'] : ['TD']} userId={director.id} current="TD" /></div><small>{director.email}</small></td>
               <td>{director.username ?? 'Not set'}</td><td>{director.tier}<small>Complimentary: {director.complimentaryTier}</small><small>Paid: {director.paidTier ?? 'Sync required'}</small></td><td>{director.status}</td>
               <td>
                 <button type="button" className="admin-button admin-button--outline" disabled={busy || director.status === 'SUSPENDED'} onClick={() => {

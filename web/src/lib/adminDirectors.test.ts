@@ -8,7 +8,7 @@ import { sendDirectorPasswordReset, setDirectorComplimentaryTier, type AdminDire
 
 const director: AdminDirector = {
   id: 'director-id', name: 'Director', email: 'td@example.com', username: 'director',
-  status: 'ACTIVE', tier: 'PRO_PLUS', complimentaryTier: 'PRO', paidTier: 'PRO_PLUS', billingReady: true
+  status: 'ACTIVE', tier: 'PRO_PLUS', complimentaryTier: 'PRO', paidTier: 'PRO_PLUS', billingReady: true, isVisitor: false
 };
 
 describe('director complimentary access changes', () => {

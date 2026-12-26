@@ -4,6 +4,50 @@ begin;
 drop trigger if exists prevent_viewer_role_change on public.profiles;
 drop function if exists public.prevent_viewer_role_change();
 
+create or replace function public.prevent_self_service_profile_privilege_changes()
+returns trigger language plpgsql security invoker set search_path = public, auth, pg_temp as $$
+begin
+  if current_user = 'authenticated' and auth.uid() is not null and auth.uid() = new.id then
+    if tg_op = 'INSERT' then
+      if new.role <> 'USER' or new.tier <> 'BASIC' or new.status <> 'ACTIVE'
+        or new.verified or cardinality(new.venue_ids) <> 0 or cardinality(new.permissions) <> 0
+        or new.td_profile_id is not null or new.td_channel_id is not null then
+        raise exception 'Account access fields can only be assigned by trusted provisioning.';
+      end if;
+    elsif new.role is distinct from old.role or new.tier is distinct from old.tier
+      or new.status is distinct from old.status or new.verified is distinct from old.verified
+      or new.venue_ids is distinct from old.venue_ids or new.permissions is distinct from old.permissions
+      or new.td_profile_id is distinct from old.td_profile_id
+      or new.td_channel_id is distinct from old.td_channel_id then
+      raise exception 'Account access fields can only be changed by an administrator.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+-- Channel 00 is a system lobby, never a destination for a tournament broadcast.
+create function public.guard_lobby_broadcast_assignment()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if tg_op = 'UPDATE' and lower(btrim(old.channel_id)) = 'channel-00-loop'
+    and (new.channel_id is distinct from old.channel_id or new.channel_number is distinct from old.channel_number) then
+    raise exception 'The lobby system channel cannot be reassigned or renumbered.';
+  end if;
+  if tg_op = 'INSERT' or new.channel_id is distinct from old.channel_id
+    or new.channel_number is distinct from old.channel_number then
+    if lower(btrim(new.channel_id)) in ('channel-00-loop', 'channel-tdtv')
+      or btrim(new.channel_number) ~ '^0+$' then
+      raise exception 'Channel 00 is reserved for the system lobby.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+create trigger guard_lobby_broadcast_assignment before insert or update of channel_id, channel_number
+  on public.tdtv_broadcasts for each row execute function public.guard_lobby_broadcast_assignment();
+revoke all on function public.guard_lobby_broadcast_assignment() from public, anon, authenticated;
+
 create function public.join_viewer_comments(p_first_name text, p_last_name text)
 returns void language plpgsql security definer set search_path = public, auth, pg_temp as $$
 declare
@@ -34,7 +78,7 @@ begin
   if clean_username is null or clean_username !~ '^[a-z0-9][a-z0-9._-]{2,29}$' then
     raise exception 'Enter a valid director username.';
   end if;
-  if auth.uid() is null or not exists (
+  if auth.uid() is null or coalesce(auth.jwt()->>'is_anonymous', 'false') = 'true' or not exists (
     select 1 from public.profiles where id = auth.uid() and role = 'USER' and status = 'ACTIVE'
   ) then raise exception 'An active non-director account is required.'; end if;
   perform public.provision_director(true);

@@ -11,9 +11,10 @@ export interface AdminDirector {
   complimentaryTier: SubscriptionTier;
   paidTier: SubscriptionTier | null;
   billingReady: boolean;
+  isVisitor: boolean;
 }
 
-type DirectorRow = Omit<AdminDirector, 'complimentaryTier' | 'paidTier' | 'billingReady'>;
+type DirectorRow = Omit<AdminDirector, 'complimentaryTier' | 'paidTier' | 'billingReady' | 'isVisitor'>;
 interface DirectorTierDetails {
   user_id: string;
   complimentary_tier: SubscriptionTier;
@@ -38,12 +39,20 @@ export async function listDirectors(page: number, search: string): Promise<{ row
     p_user_ids: rows.map((row) => row.id)
   });
   if (detailError) throw new Error(`Unable to load director access tiers: ${detailError.message}`);
+  const { data: roles, error: roleError } = await client().rpc('admin_account_roles', {
+    p_user_ids: rows.map((row) => row.id)
+  });
+  if (roleError) throw new Error(`Unable to load director account roles: ${roleError.message}`);
+  if (!Array.isArray(roles)) throw new Error('Invalid director account roles response.');
+  const rolesById = new Map((roles as Array<{ user_id: string; is_visitor: boolean }>).map((role) => [role.user_id, role]));
   const byId = new Map(((details ?? []) as DirectorTierDetails[]).map((detail) => [detail.user_id, detail]));
   return {
     rows: rows.map((row) => {
       const detail = byId.get(row.id);
       if (!detail) throw new Error('Unable to verify director access tiers. Refresh and try again.');
-      return { ...row, complimentaryTier: detail.complimentary_tier, paidTier: detail.paid_tier, billingReady: detail.billing_ready };
+      const role = rolesById.get(row.id);
+      if (!role) throw new Error('Unable to verify director account roles. Refresh and try again.');
+      return { ...row, complimentaryTier: detail.complimentary_tier, paidTier: detail.paid_tier, billingReady: detail.billing_ready, isVisitor: role.is_visitor };
     }),
     total: count ?? 0
   };

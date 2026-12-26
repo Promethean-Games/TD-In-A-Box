@@ -26,6 +26,7 @@ import { isSupabaseConfigured } from '@/lib/supabase';
 import { listAdminViewers, type AdminViewer } from '@/lib/viewerPresence';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
 import AdminDirectors from '@/components/AdminDirectors';
+import AdminVisitors from '@/components/AdminVisitors';
 import AdminBroadcastChannels from '@/components/AdminBroadcastChannels';
 import AdminRevenue from '@/components/AdminRevenue';
 import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
@@ -35,7 +36,7 @@ import { getPublicAssetPath } from '@/lib/appPaths';
 import './AdminConsole.css';
 
 type AdminPage =
-  | 'overview' | 'directors' | 'channels' | 'lobby' | 'tournaments' | 'players'
+  | 'overview' | 'directors' | 'visitors' | 'channels' | 'tournaments' | 'players'
   | 'revenue' | 'subscriptions' | 'advertisements'
   | 'moderation' | 'audit-logs' | 'settings';
 type ModerationReason =
@@ -52,8 +53,8 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
     pages: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'directors', label: 'Directors', icon: Users },
+      { id: 'visitors', label: 'Visitors', icon: Users },
       { id: 'channels', label: 'Channels', icon: Radio },
-      { id: 'lobby', label: 'Channel 00 Lobby', icon: Megaphone },
       { id: 'tournaments', label: 'Tournaments', icon: Trophy },
       { id: 'players', label: 'Player Directory', icon: Users }
     ]
@@ -79,8 +80,8 @@ const pageGroups: Array<{ label: string; pages: Array<{ id: AdminPage; label: st
 const pageTitles: Record<AdminPage, { title: string; subtitle: string }> = {
   overview: { title: 'Platform overview', subtitle: 'Live Billiards Tournaments' },
   directors: { title: 'Directors', subtitle: 'Invite and manage director accounts.' },
+  visitors: { title: 'Visitors', subtitle: 'Registered viewer accounts.' },
   channels: { title: 'Channels', subtitle: 'Inspect TDTV broadcasts and shared channel records.' },
-  lobby: { title: 'Channel 00 Lobby', subtitle: 'Manage the rotating lobby slides and custom messages.' },
   tournaments: { title: 'Tournaments', subtitle: 'Global tournament records and progression status.' },
   players: { title: 'Player Directory', subtitle: 'Tournament participant records; these are not verified global identities.' },
   revenue: { title: 'Revenue', subtitle: 'Verified collections and recurring revenue reporting.' },
@@ -362,6 +363,8 @@ export default function AdminConsole() {
   useEffect(() => {
     if (location.pathname === '/admin' || location.pathname === '/admin/') {
       navigate('/admin/overview', { replace: true });
+    } else if (location.pathname === '/admin/lobby' || location.pathname === '/admin/lobby/') {
+      navigate('/admin/channels?lobby=1', { replace: true });
     } else if (location.pathname.startsWith('/admin/') && !isAdminPage(location.pathname.split('/')[2] ?? '')) {
       navigate('/admin/overview', { replace: true });
     }
@@ -429,7 +432,7 @@ export default function AdminConsole() {
     let active = true;
     setError('');
     setPartialErrors([]);
-    if (page === 'advertisements' || page === 'settings' || page === 'directors' || page === 'revenue') {
+    if (page === 'advertisements' || page === 'settings' || page === 'directors' || page === 'visitors' || page === 'revenue') {
       setLoading(false);
       return () => { active = false; };
     }
@@ -846,10 +849,19 @@ export default function AdminConsole() {
 
         {page === 'directors' && <AdminDirectors refreshKey={refreshKey} />}
 
-        {page === 'lobby' && <AdminLobby />}
+        {page === 'visitors' && <AdminVisitors refreshKey={refreshKey} />}
 
         {page === 'channels' && (
           <div className="admin-page-content">
+            <section className="admin-card admin-system-channel" aria-label="Channel 00 system channel">
+              <div><h2>Channel 00</h2><p>Lobby <span className="admin-status admin-status--neutral">System channel</span></p></div>
+              <button type="button" className="admin-button admin-button--secondary"
+                aria-expanded={new URLSearchParams(location.search).get('lobby') === '1'}
+                onClick={() => navigate(new URLSearchParams(location.search).get('lobby') === '1' ? '/admin/channels' : '/admin/channels?lobby=1')}>
+                {new URLSearchParams(location.search).get('lobby') === '1' ? 'Close Lobby' : 'Manage Lobby'}
+              </button>
+            </section>
+            {new URLSearchParams(location.search).get('lobby') === '1' && <AdminLobby />}
             <AdminBroadcastChannels broadcasts={broadcasts} loaded={broadcastDirectoryLoaded} error={broadcastDirectoryError} />
             <div className="admin-data-note">
               <AlertTriangle size={17} />Channel inventory is read-only: the shared schema has no safe administrator mutation API or complete TD/venue ownership model. Local demo channel assignments are intentionally excluded.
@@ -1159,7 +1171,7 @@ export default function AdminConsole() {
 
         {page === 'settings' && (
           <div className="admin-page-content">
-            <div className="admin-alert admin-alert--warning"><AlertTriangle size={18} />Broadcast logos are managed in Broadcast Overlays, and Channel 00 messages are managed in Channel 00 Lobby.</div>
+            <div className="admin-alert admin-alert--warning"><AlertTriangle size={18} />Broadcast logos are managed in Broadcast Overlays, and Channel 00 messages are managed in Channels.</div>
             <section className="admin-card admin-settings-card">
               <div className="admin-card__heading"><div><h2>Service and integration status</h2><p>Only status observable by this application is shown.</p></div></div>
               <dl className="admin-settings-list">

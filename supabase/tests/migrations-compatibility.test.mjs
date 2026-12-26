@@ -267,11 +267,14 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     `);
     assert.deepEqual((await db.query('select first_name, last_name, location from public.viewer_profiles')).rows,
       [{ first_name: 'Alice', last_name: 'Private', location: 'Austin' }]);
-    await assert.rejects(db.exec("select public.provision_director(true)"), /Viewer accounts cannot/);
+    await assert.rejects(db.exec("select public.admin_list_visitors()"), /Trusted platform administrator/);
     await assert.rejects(db.exec("update public.viewer_profiles set first_name = 'Changed'"), /permission denied/);
     const viewerComment = await db.query(`select display_name from public.post_tdtv_comment(
       '33333333-3333-4333-8333-333333333333', 'aaaaaaaa-0000-4000-8000-000000000001', 'Impersonated', 'Hello')`);
     assert.deepEqual(viewerComment.rows, [{ display_name: 'Alice' }]);
+    await db.exec("select public.register_existing_director('alice-td')");
+    assert.equal((await db.query("select role from public.profiles where id = auth.uid()")).rows[0].role, 'TD');
+    assert.equal((await db.query("select count(*)::int as count from public.viewer_profiles")).rows[0].count, 1);
     await db.exec(`select set_config('request.jwt.claims', '{"is_anonymous":true}', false)`);
     await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
       '44444444-4444-4444-8444-444444444444', 'aaaaaaaa-0000-4000-8000-000000000001', 'Guest', 'Hello')`), /Sign in/);
@@ -281,6 +284,15 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     assert.deepEqual((await db.query(`select display_name from public.post_tdtv_comment(
       '44444444-4444-4444-8444-444444444444', 'aaaaaaaa-0000-4000-8000-000000000001', 'Fake', 'Hello')`)).rows,
       [{ display_name: 'new-director' }]);
+    await db.exec("select public.join_viewer_comments('Director', 'Example')");
+    assert.equal((await db.query("select count(*)::int as count from public.viewer_profiles")).rows[0].count, 1);
+    await db.exec("select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', false)");
+    const visitors = (await db.query("select public.admin_list_visitors() as result")).rows[0].result;
+    assert.equal(visitors.total, 2);
+    assert.equal(visitors.rows.find((row) => row.first_name === 'Alice').is_director, true);
+    assert.equal(visitors.rows.find((row) => row.first_name === 'Director').comment_count, 1);
+    assert.equal((await db.query("select public.admin_list_visitors('alice', 'TD') as result")).rows[0].result.total, 1);
+    await db.exec("select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false)");
     await db.exec("set role anon");
     assert.equal((await db.query("select count(*)::int as count from public.tdtv_comments where tournament_id = 'aaaaaaaa-0000-4000-8000-000000000001'")).rows[0].count, 2);
     await assert.rejects(db.exec(`select * from public.post_tdtv_comment(
@@ -301,8 +313,9 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
       delete from public.profiles where id = auth.uid();
     `);
     await assert.rejects(db.exec(`insert into public.profiles (id, email, role)
-      values (auth.uid(), 'viewer2@example.invalid', 'TD')`), /Viewer accounts cannot/);
-    await assert.rejects(db.exec('select public.provision_director(true)'), /Viewer accounts cannot/);
+      values (auth.uid(), 'viewer2@example.invalid', 'TD')`), /trusted provisioning/);
+    await db.exec('select public.provision_director(false)');
+    assert.equal((await db.query('select role from public.profiles where id = auth.uid()')).rows[0].role, 'TD');
     await assert.rejects(db.exec('select public.reserve_viewer_signup()'), /permission denied/);
     await db.exec('reset role; set role service_role');
     assert.equal((await db.query('select count(*)::int as count from generate_series(1, 30) where public.reserve_viewer_signup()')).rows[0].count, 30);

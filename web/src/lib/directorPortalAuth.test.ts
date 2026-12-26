@@ -39,16 +39,14 @@ describe('director portal session provisioning', () => {
     supabaseMock.auth.refreshSession.mockResolvedValue({ error: null });
   });
 
-  it('provisions an active existing session without administrator verification', async () => {
+  it('does not automatically register an existing viewer as a director', async () => {
     supabaseMock.auth.getUser
-      .mockResolvedValueOnce({ data: { user: account('USER') }, error: null })
-      .mockResolvedValueOnce({ data: { user: account('TD') }, error: null });
+      .mockResolvedValueOnce({ data: { user: account('USER') }, error: null });
 
     const user = await getDirectorPortalUser();
 
-    expect(supabaseMock.rpc).toHaveBeenCalledWith('provision_director', { p_onboarding: true });
-    expect(user?.verified).toBe(false);
-    expect(canAccessDirectorPortal(user)).toBe(true);
+    expect(supabaseMock.rpc).not.toHaveBeenCalled();
+    expect(canAccessDirectorPortal(user)).toBe(false);
   });
 
   it('repairs existing director profiles without re-onboarding them', async () => {
@@ -69,7 +67,7 @@ describe('director portal session provisioning', () => {
   });
 
   it('surfaces provisioning errors instead of granting portal access', async () => {
-    supabaseMock.auth.getUser.mockResolvedValue({ data: { user: account('USER') }, error: null });
+    supabaseMock.auth.getUser.mockResolvedValue({ data: { user: account('TD') }, error: null });
     supabaseMock.rpc.mockResolvedValue({ error: { message: 'This account is not active' } });
 
     await expect(getDirectorPortalUser()).rejects.toThrow('This account is not active');
@@ -88,7 +86,7 @@ describe('director portal session provisioning', () => {
 
   it('refreshes a session with stale role metadata after provisioning', async () => {
     supabaseMock.auth.getUser
-      .mockResolvedValueOnce({ data: { user: account('USER') }, error: null })
+      .mockResolvedValueOnce({ data: { user: account('TD') }, error: null })
       .mockResolvedValueOnce({ data: { user: account('TD') }, error: null });
     supabaseMock.auth.getSession.mockResolvedValue({
       data: { session: { user: account('USER') } },
