@@ -4551,7 +4551,7 @@ export default function Tournament() {
                             <div className="camera-pairing-row">
                               <button
                                 type="button"
-                                className="secondary-action"
+                                className="secondary-action camera-pairing-generate"
                                 onClick={() => void handleStartRemotePairing()}
                                 disabled={
                                   isRemotePairConnecting ||

@@ -2856,6 +2856,16 @@
   flex-wrap: wrap;
 }
 
+.camera-pairing-row .camera-pairing-generate {
+  background: #f5c451;
+  border-color: #f5c451;
+  color: #000;
+}
+
+.camera-pairing-row .camera-pairing-generate:hover:not(:disabled) {
+  background: #ffd875;
+}
+
 .camera-pairing-active {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
