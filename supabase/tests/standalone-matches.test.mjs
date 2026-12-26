@@ -433,6 +433,35 @@ test('standalone matches are private, versioned and retain a completed live broa
     const publicBracket = (await db.query('select public.get_tdtv_public_bracket($1) as data', [liveId])).rows[0].data;
     assert.equal(publicBracket.matches[0].score, '2-0');
     assert.ok(!JSON.stringify(publicBracket).includes('private $500'));
+
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL('../migrations/20261226070000_delete_standalone_match.sql', import.meta.url), 'utf8'));
+    assert.equal((await db.query("select has_function_privilege('anon','public.delete_director_standalone_match(uuid,bigint)','execute') as allowed")).rows[0].allowed, false);
+    await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${other}', false)`);
+    await assert.rejects(db.query('select public.delete_director_standalone_match($1, 0)', [newId]), /not available/);
+    await db.exec(`select set_config('request.jwt.claim.sub', '${owner}', false)`);
+    await assert.rejects(db.query('select public.delete_director_standalone_match($1, 0)', [standardId]), /not available/);
+    const deletionRevision = Number((await db.query('select sync_revision from public.tournaments where id = $1', [newId])).rows[0].sync_revision);
+    const conflict = (await db.query('select public.delete_director_standalone_match($1, 0) as result', [newId])).rows[0].result;
+    assert.equal(conflict.status, 'conflict');
+    await assert.rejects(db.query('select public.delete_director_standalone_match($1, $2)', [newId, deletionRevision]), /End or cancel/);
+    await db.exec('reset role');
+    await db.query("update public.tdtv_broadcasts set status = 'ENDED' where broadcast_id = $1", [liveId]);
+    await db.exec('set role authenticated');
+    const deleted = (await db.query('select public.delete_director_standalone_match($1, $2) as result', [newId, deletionRevision])).rows[0].result;
+    assert.equal(deleted.status, 'saved');
+    assert.equal(deleted.deleted, true);
+    assert.equal(Number(deleted.revision), deletionRevision + 1);
+    assert.equal((await db.query('select public.delete_director_standalone_match($1, $2) as result', [newId, deletionRevision])).rows[0].result.status, 'saved');
+    await assert.rejects(db.query('select public.get_standalone_match($1)', [newId]), /not found/);
+    await assert.rejects(scoreNew(final.version, { action: 'UNDO' }), /not found/);
+    assert.equal((await db.query('select * from public.get_standalone_match_history()')).rows
+      .some((item) => item.get_standalone_match_history.tournamentId === newId), false);
+    assert.equal((await db.query('select * from public.get_my_open_standalone_matches()')).rows
+      .some((item) => item.get_my_open_standalone_matches.tournamentId === newId), false);
+    await db.exec('reset role');
+    await assert.rejects(db.query("update public.tdtv_broadcasts set status = 'LIVE' where broadcast_id = $1", [liveId]), /deleted/);
+    assert.equal((await db.query('select count(*)::int as n from public.tournament_players where tournament_id = $1', [newId])).rows[0].n, 2);
   } finally {
     await db.close();
   }

@@ -57,8 +57,19 @@ beforeEach(() => {
     };
     return query;
   });
-  mocks.rpc.mockImplementation(async (_name, args) => {
+  mocks.rpc.mockImplementation(async (name, args) => {
     const existing = remote.get(args.p_id);
+    if (name === 'delete_director_standalone_match') {
+      if (!existing || existing.sync_deleted_at) {
+        return { data: { status: 'saved', revision: existing?.sync_revision ?? 0, deleted: true }, error: null };
+      }
+      if (existing.sync_revision !== args.p_expected_revision) {
+        return { data: { status: 'conflict', revision: existing.sync_revision, snapshot: existing.sync_snapshot, deleted: false }, error: null };
+      }
+      existing.sync_revision += 1;
+      existing.sync_deleted_at = 'deleted';
+      return { data: { status: 'saved', revision: existing.sync_revision, deleted: true }, error: null };
+    }
     if (existing && existing.sync_revision !== args.p_expected_revision) {
       return { data: {
         status: 'conflict', revision: existing.sync_revision, snapshot: existing.sync_snapshot,
@@ -127,15 +138,66 @@ describe('shared tournament synchronization', () => {
     expect(tournament.db.getById(created.id)?.sync?.conflict?.snapshot?.status).toBe('COMPLETED');
   });
 
-  it('does not send standalone deletion through the standard save RPC', async () => {
+  it('routes standalone deletions through the standalone workflow and continues syncing', async () => {
+    const created = tournament.db.create('Match', 'SINGLE_ELIMINATION');
+    const standalone = tournament.db.update({ ...created, eventType: 'STANDALONE_MATCH' });
+    remote.set(created.id, { id: created.id, sync_revision: 0, sync_snapshot: standalone, sync_deleted_at: null });
+    tournament.db.delete(created.id);
+    const regular = tournament.db.create('Regular tournament', 'SINGLE_ELIMINATION');
+    await sync.syncTournaments();
+    expect(mocks.rpc).toHaveBeenCalledWith('delete_director_standalone_match', {
+      p_id: created.id, p_expected_revision: 0
+    });
+    expect(mocks.rpc).not.toHaveBeenCalledWith('save_director_tournament', expect.objectContaining({ p_id: created.id }));
+    expect(remote.get(created.id)?.sync_deleted_at).toBe('deleted');
+    expect(tournament.db.getSyncRecords(mocks.userId).some((entry) => entry.id === created.id)).toBe(false);
+    expect(remote.has(regular.id)).toBe(true);
+    expect(sync.getTournamentSyncStatus().error).toBeNull();
+  });
+
+  it('removes obsolete standalone tombstones and reloads any server copy', async () => {
+    const created = tournament.db.create('Legacy match', 'SINGLE_ELIMINATION');
+    const standalone = tournament.db.update({ ...created, eventType: 'STANDALONE_MATCH' });
+    remote.set(created.id, { id: created.id, sync_revision: 3, sync_snapshot: standalone, sync_deleted_at: null });
+    tournament.db.delete(created.id);
+    const obsolete = tournament.db.getSyncRecords(mocks.userId)[0];
+    const legacySync = { ...obsolete.sync! };
+    delete legacySync.deletionWorkflow;
+    tournament.db.setSyncRecord(mocks.userId, { ...obsolete, sync: legacySync }, created.id);
+    await sync.syncTournaments();
+    expect(mocks.rpc).not.toHaveBeenCalledWith('delete_director_standalone_match', expect.anything());
+    expect(tournament.db.getById(created.id)?.sync).toMatchObject({ deleted: false, dirty: false, revision: 3 });
+    expect(sync.getTournamentSyncStatus().error).toBeNull();
+  });
+
+  it('retains failed standalone deletions for retry', async () => {
     const created = tournament.db.create('Match', 'SINGLE_ELIMINATION');
     tournament.db.update({ ...created, eventType: 'STANDALONE_MATCH' });
     tournament.db.delete(created.id);
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'Network unavailable' } });
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await sync.syncTournaments();
     log.mockRestore();
-    expect(mocks.rpc).not.toHaveBeenCalled();
-    expect(sync.getTournamentSyncStatus().error).toContain('cannot be deleted');
+    expect(sync.getTournamentSyncStatus().error).toContain('Network unavailable');
+    expect(tournament.db.getSyncRecords(mocks.userId)[0].sync?.deleted).toBe(true);
+    await sync.syncTournaments();
+    expect(sync.getTournamentSyncStatus().error).toBeNull();
+    expect(tournament.db.getSyncRecords(mocks.userId)).toHaveLength(0);
+  });
+
+  it('requires confirmation when the standalone match changed before deletion', async () => {
+    const created = tournament.db.create('Changed match', 'SINGLE_ELIMINATION');
+    const standalone = tournament.db.update({ ...created, eventType: 'STANDALONE_MATCH' });
+    remote.set(created.id, { id: created.id, sync_revision: 3, sync_snapshot: standalone, sync_deleted_at: null });
+    tournament.db.delete(created.id);
+    await sync.syncTournaments();
+    expect(tournament.db.getSyncRecords(mocks.userId)[0].sync?.conflict?.revision).toBe(3);
+    expect(remote.get(created.id)?.sync_deleted_at).toBeNull();
+    sync.resolveTournamentConflict(created.id, 'local');
+    await sync.syncTournaments();
+    expect(remote.get(created.id)?.sync_deleted_at).toBe('deleted');
+    expect(tournament.db.getSyncRecords(mocks.userId)).toHaveLength(0);
+    expect(sync.getTournamentSyncStatus().error).toBeNull();
   });
 
   it('uploads new records and later edits while keeping pre-existing local records local', async () => {
@@ -234,6 +296,9 @@ describe('shared tournament synchronization', () => {
     tournament.db.delete(created.id);
     expect(tournament.db.getById(created.id)).toBeUndefined();
     await sync.syncTournaments();
+    expect(mocks.rpc).toHaveBeenCalledWith('save_director_tournament', expect.objectContaining({
+      p_id: created.id, p_delete: true
+    }));
     expect(remote.get(created.id)?.sync_deleted_at).toBe('deleted');
     expect(tournament.db.getSyncRecords(owner)).toHaveLength(0);
   });

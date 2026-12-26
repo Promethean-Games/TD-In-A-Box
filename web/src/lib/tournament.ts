@@ -148,6 +148,7 @@ export interface TournamentSync {
   generation: number;
   dirty: boolean;
   deleted: boolean;
+  deletionWorkflow?: 'standalone';
   conflict?: { revision: number; snapshot: Tournament | null; deleted: boolean };
 }
 
@@ -778,7 +779,8 @@ export class TournamentDatabase {
     if (existing?.sync) {
       if (existing.sync.ownerId !== getCurrentUser().id) throw new Error('Tournament is not available to this account.');
       nextTournaments.set(id, { ...existing, sync: {
-        ...existing.sync, dirty: true, deleted: true, generation: existing.sync.generation + 1
+        ...existing.sync, dirty: true, deleted: true, generation: existing.sync.generation + 1,
+        ...(existing.eventType === 'STANDALONE_MATCH' ? { deletionWorkflow: 'standalone' as const } : {})
       } });
     } else {
       nextTournaments.delete(id);

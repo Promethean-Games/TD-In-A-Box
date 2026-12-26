@@ -48,6 +48,12 @@ directory RPCs. Manager assignments show only `venue_ids` that match existing
 venue records. It also extends comment eligibility to separately granted
 director access, without making directory affiliation an authorization grant.
 
+For the standalone deletion fix, verify the existing standalone match functions
+and broadcast infrastructure are present. Deploy the deletion migration before
+publishing its web client. Old standalone deletion requests are discarded from
+the browser queue on the next sync; an existing server copy is then reloaded.
+Directors must explicitly delete it again if deletion is still intended.
+
 ## Approved targeted execution
 
 After approval and successful staging/preflight, run these individually in order.
@@ -58,6 +64,13 @@ the actual state rather than assuming the ledger tells the whole story.
 ```powershell
 .\node_modules\.bin\supabase.cmd db query --linked --file .\supabase\migrations\20261226050000_tdtv_channel_identity.sql
 .\node_modules\.bin\supabase.cmd db query --linked --file .\supabase\migrations\20261226060000_account_affiliations.sql
+```
+
+If those two migrations are already applied, do not replay them. After approval,
+apply the additional standalone deletion migration separately:
+
+```powershell
+.\node_modules\.bin\supabase.cmd db query --linked --file .\supabase\migrations\20261226070000_delete_standalone_match.sql
 ```
 
 These commands execute only the named SQL and do not reconcile the migration

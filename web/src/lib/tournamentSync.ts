@@ -150,13 +150,23 @@ async function performSync(ownerId: string): Promise<void> {
 
   for (const tournament of db.getSyncRecords(ownerId)) {
     const sent = tournament.sync!;
+    if (tournament.eventType === 'STANDALONE_MATCH' && sent.deleted && sent.deletionWorkflow !== 'standalone') {
+      replace(ownerId, null, tournament.id);
+      continue;
+    }
     if (!sent.dirty || sent.conflict) continue;
     let result: { status?: string; revision?: number; snapshot?: unknown; deleted?: boolean } | null;
     if (tournament.eventType === 'STANDALONE_MATCH') {
       if (sent.deleted) {
-        throw new Error('Standalone matches cannot be deleted through tournament synchronization.');
+        const { data, error } = await supabase.rpc('delete_director_standalone_match', {
+          p_id: tournament.id,
+          p_expected_revision: sent.revision
+        });
+        if (error) throw new Error(`Unable to delete "${tournament.name}": ${error.message}`);
+        result = data as typeof result;
+      } else {
+        result = await saveStandaloneTournamentSnapshot(tournament, sent.revision);
       }
-      result = await saveStandaloneTournamentSnapshot(tournament, sent.revision);
     } else {
       const { data, error } = await supabase.rpc('save_director_tournament', {
         p_owner_id: ownerId,
