@@ -849,6 +849,20 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
             tournamentId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
             isLive={isChatLive}
           />
+          <a
+            className="viewer-ad-08"
+            href="https://play.google.com/store/apps/details?id=com.parforthecourse.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Advertisement: Par for the Course on Google Play (opens in a new tab)"
+          >
+            <picture>
+              <source media="(max-width: 600px)" srcSet={getPublicAssetPath('images/par-for-the-course-mobile.png')}
+                width="320" height="50" />
+              <img src={getPublicAssetPath('images/par-for-the-course-desktop.png')} width="970" height="90"
+                alt="Par for the Course: play 18 holes on your pool table. Get it on Google Play." loading="lazy" />
+            </picture>
+          </a>
           {!standalone.record && <TdtvBracket
             key={`bracket-${activePublication?.broadcastId ?? 'inactive'}`}
             broadcastId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}

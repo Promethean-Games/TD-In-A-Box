@@ -65,6 +65,22 @@ describe('TDTV viewer branding', () => {
     expect(markup).toContain('Comments are only available during live broadcasts');
   });
 
+  it('places the responsive location 08 advertisement after comments with a secure new-tab link', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: 'watchtdtv.com' },
+      localStorage: { getItem: () => null, setItem: () => undefined }
+    });
+    const markup = renderToStaticMarkup(<StaticRouter location="/"><TdtvViewer /></StaticRouter>);
+    expect(markup).toContain('href="https://play.google.com/store/apps/details?id=com.parforthecourse.app"');
+    expect(markup).toContain('target="_blank" rel="noopener noreferrer"');
+    expect(markup).toContain('media="(max-width: 600px)"');
+    expect(markup).toContain('images/par-for-the-course-mobile.png');
+    expect(markup).toContain('images/par-for-the-course-desktop.png');
+    expect(markup.indexOf('Tournament comments')).toBeLessThan(markup.indexOf('class="viewer-ad-08"'));
+    expect(markup.indexOf('class="viewer-ad-08"')).toBeLessThan(markup.indexOf('class="viewer-info"'));
+    expect(markup.match(/class="viewer-ad-08"/g)).toHaveLength(1);
+  });
+
   it.each(['LIVE', 'STANDBY'] as const)('shows one comments panel for a %s broadcast', (status) => {
     vi.stubGlobal('window', {
       location: { hostname: 'watchtdtv.com' },

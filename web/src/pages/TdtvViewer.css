@@ -490,6 +490,24 @@
   border: 0;
 }
 
+.viewer-ad-08 {
+  display: block;
+  width: min(100%, 970px);
+  justify-self: center;
+}
+
+.viewer-ad-08 img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 600px) {
+  .viewer-ad-08 {
+    width: min(100%, 320px);
+  }
+}
+
 .viewer-player {
   min-height: 0;
   container-type: inline-size;

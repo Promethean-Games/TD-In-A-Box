@@ -1,5 +1,9 @@
 # TDTV responsive advertising placement audit
 
+**Implementation update:** TDTV-08 is occupied by a fixed Par for the Course
+advertisement below comments, using the supplied desktop and mobile creatives.
+It links to Google Play in a new tab. Other placements remain proposals.
+
 **Scope:** public TDTV viewer and integrated Guide, assessed 2026-12-26. No advertising code, tracking, live broadcast, or production changes were made. The commercial values below are relative judgments, not forecasts or measured viewability.
 
 ## Executive recommendation
@@ -38,7 +42,7 @@ The viewer uses a fluid 2.2:1 player/rail grid, switches to a 280px rail at ≤1
 
 ## Placement comparison and permanent identifiers
 
-All proposed slots are currently **unoccupied or nonexistent**, not permanently reserved. Available widths below refer to the baseline table; available height for a new row is created by the proposed slot. `D/T/M` means desktop/tablet/mobile. Fold/scroll notes assume an initial top-of-page view without additional ads, use the empty-schedule fixture as a baseline, and are not guarantees.
+Except for the implemented TDTV-08 placement noted above, proposed slots are **unoccupied or nonexistent**, not permanently reserved. Available widths below refer to the baseline table; available height for a new row is created by the proposed slot. `D/T/M` means desktop/tablet/mobile. Fold/scroll notes assume an initial top-of-page view without additional ads, use the empty-schedule fixture as a baseline, and are not guarantees.
 
 | ID / placement | Page, component and exact proposed location | Available width / height and recommended creative; aspect ratio; standard formats | D / T / M; fold and scrolling | Complexity; UX impact; value; layout change |
 |---|---|---|---|---|
