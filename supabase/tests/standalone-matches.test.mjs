@@ -32,6 +32,7 @@ test('standalone matches are private, versioned and retain a completed live broa
     await db.exec(`
       create role anon; create role authenticated;
       create schema auth;
+      create table auth.users (id uuid primary key);
       create publication supabase_realtime;
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
@@ -75,8 +76,6 @@ test('standalone matches are private, versioned and retain a completed live broa
       create table public.tournament_camera_presence (
         owner_id uuid, tournament_id text, camera_count integer, updated_at timestamptz
       );
-      create table public.tdtv_lobby_config (id boolean primary key);
-      insert into public.tdtv_lobby_config values (true);
       create table public.tdtv_channel_moderation (channel_id text primary key, state text, changed_at timestamptz default now());
       create table public.tdtv_director_moderation (director_id uuid primary key, revoked boolean, changed_at timestamptz default now());
       create table public.tdtv_moderation_audit (
@@ -115,6 +114,22 @@ test('standalone matches are private, versioned and retain a completed live broa
     await db.exec(compatibility);
     assert.equal((await db.query(`select count(*)::int as n from pg_trigger
       where not tgisinternal and tgname in ('end_completed_tournament_broadcast', 'reject_completed_tournament_broadcast')`)).rows[0].n, 2);
+    const lifecycleSnapshot = async () => ({
+      functions: (await db.query(`select p.proname, pg_get_functiondef(p.oid) as definition,
+        p.proowner::text as owner, p.proacl::text as acl from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname in
+          ('end_completed_tournament_broadcast', 'reject_completed_tournament_broadcast', 'is_platform_admin_user')
+        order by p.proname`)).rows,
+      triggers: (await db.query(`select tgname, tgenabled, pg_get_triggerdef(oid) as definition
+        from pg_trigger where not tgisinternal and tgname in
+          ('end_completed_tournament_broadcast', 'reject_completed_tournament_broadcast') order by tgname`)).rows
+    });
+    const lifecycleBefore = await lifecycleSnapshot();
+    const lobbyReconciliation = await readFile(new URL('../migrations/20261226010000_tdtv_lobby_reconciliation.sql', import.meta.url), 'utf8');
+    await db.exec(lobbyReconciliation);
+    await db.exec(lobbyReconciliation);
+    assert.deepEqual(await lifecycleSnapshot(), lifecycleBefore);
     await db.exec(await readFile(new URL('../migrations/20261223030000_standalone_match_listing.sql', import.meta.url), 'utf8'));
     assert.deepEqual((await db.query("select tablename from pg_publication_tables where pubname = 'supabase_realtime'")).rows,
       [{ tablename: 'standalone_match_public' }]);
