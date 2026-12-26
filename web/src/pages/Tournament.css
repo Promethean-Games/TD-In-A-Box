@@ -799,6 +799,11 @@
   padding: 10px 14px;
 }
 
+.payout-override .payout-save-notice {
+  color: #a7f3c7;
+  font-weight: 600;
+}
+
 .bracket-tab {
   display: grid;
   gap: 14px;

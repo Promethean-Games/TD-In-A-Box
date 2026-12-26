@@ -153,6 +153,27 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); Reflect.deleteProperty(navigator, 'mediaDevices'); });
 
 describe('standalone tournament routing', () => {
+  it('confirms saved share overrides and clears the notice when the draft changes', async () => {
+    let tournament = db.create('Payout confirmation', 'SINGLE_ELIMINATION');
+    tournament = db.update({ ...tournament, players: [
+      { id: 'one', displayName: 'One', entryOrder: 1, seed: 1, status: 'REGISTERED',
+        wins: 0, losses: 0, eliminated: false, identityMode: 'UNRESOLVED', universalProfileId: null },
+      { id: 'two', displayName: 'Two', entryOrder: 2, seed: 2, status: 'REGISTERED',
+        wins: 0, losses: 0, eliminated: false, identityMode: 'UNRESOLVED', universalProfileId: null }
+    ] });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={[`/tournament/${tournament.id}`]}>
+      <Routes><Route path="/tournament/:id" element={<Tournament />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText('Payout confirmation');
+    await user.click(screen.getByRole('button', { name: /Payouts/ }));
+    await user.click(screen.getByRole('button', { name: /Payout Structure Override/ }));
+    await user.click(screen.getByRole('button', { name: 'Apply Share Overrides' }));
+    expect(await screen.findByText('Share overrides saved on this device.')).toHaveProperty('role', 'status');
+    fireEvent.change(screen.getByLabelText('Payout share for place 1'), { target: { value: '70' } });
+    expect(screen.queryByText('Share overrides saved on this device.')).toBeNull();
+  });
+
   it('offers authenticated assignments when resolution is ambiguous and refreshes on reconnect', async () => {
     server.configured = true;
     const tournament = db.create('Online event', 'SINGLE_ELIMINATION');

@@ -291,6 +291,7 @@ export default function Tournament() {
   const [broadcastHubOpened, setBroadcastHubOpened] = useState(false);
   const [payoutPositionsInput, setPayoutPositionsInput] = useState<number>(3);
   const [payoutShareDraft, setPayoutShareDraft] = useState<number[]>([]);
+  const [payoutSaveNotice, setPayoutSaveNotice] = useState('');
   const [isPayoutOverrideOpen, setIsPayoutOverrideOpen] = useState(false);
   const [isBracketExpanded, setIsBracketExpanded] = useState(false);
   const [broadcastConfig, setBroadcastConfig] = useState<BroadcastRuntimeConfig>(() => getBroadcastRuntimeConfig());
@@ -554,6 +555,10 @@ export default function Tournament() {
     }
     return () => { active = false; };
   }, [clearError, fetchTournament, id, setCurrentTournament, standaloneRoute]);
+
+  useEffect(() => {
+    setPayoutSaveNotice('');
+  }, [id]);
 
   useEffect(() => {
     setSeedingMode(currentTournament.seedingMethod ?? 'ENTERED');
@@ -2175,6 +2180,7 @@ export default function Tournament() {
   };
 
   const handleApplyPayoutOverride = () => {
+    setPayoutSaveNotice('');
     const maxPayoutSlots = Math.max(1, Math.min(players.length || 1, getTournamentPayoutPositionLimit(accessTier) ?? Infinity));
     const nextPositions = Math.max(1, Math.min(maxPayoutSlots, Number(payoutPositionsInput) || 1));
     if (nextPositions === currentTournament.payoutPositions) return;
@@ -2196,6 +2202,7 @@ export default function Tournament() {
   };
 
   const updateShareAtIndex = (index: number, requestedPercent: number) => {
+    setPayoutSaveNotice('');
     setPayoutShareDraft((current) => {
       if (!Array.isArray(current) || current.length === 0) return current;
       if (current.length === 1) return [100];
@@ -2242,6 +2249,7 @@ export default function Tournament() {
   };
 
   const handleApplyShareOverride = () => {
+    setPayoutSaveNotice('');
     const maxPayoutSlots = Math.max(1, Math.min(players.length || 1, getTournamentPayoutPositionLimit(accessTier) ?? Infinity));
     const nextPositions = Math.max(1, Math.min(maxPayoutSlots, Number(payoutPositionsInput) || 1));
     const normalizedShares = normalizePayoutPercentages(payoutShareDraft, nextPositions);
@@ -2259,6 +2267,12 @@ export default function Tournament() {
       payoutPositions: nextPositions,
       payoutPercentages: normalizedShares
     });
+    const savedState = useTournamentStore.getState();
+    if (!savedState.error && savedState.currentTournament?.id === currentTournament.id) {
+      setPayoutSaveNotice(savedState.currentTournament.sync
+        ? 'Share overrides saved on this device. Shared synchronization may still be pending.'
+        : 'Share overrides saved on this device.');
+    }
   };
 
   const updateBroadcastConfig = useCallback((updater: (current: BroadcastRuntimeConfig) => BroadcastRuntimeConfig) => {
@@ -4203,13 +4217,16 @@ export default function Tournament() {
                           min={1}
                           max={Math.max(1, Math.min(players.length || 1, getTournamentPayoutPositionLimit(accessTier) ?? Infinity))}
                           value={payoutPositionsInput}
-                          onChange={(event) => setPayoutPositionsInput(
-                            Math.max(1, Math.min(
-                              players.length || 1,
-                              getTournamentPayoutPositionLimit(accessTier) ?? Infinity,
-                              Math.floor(Number(event.target.value) || 1)
-                            ))
-                          )}
+                          onChange={(event) => {
+                            setPayoutSaveNotice('');
+                            setPayoutPositionsInput(
+                              Math.max(1, Math.min(
+                                players.length || 1,
+                                getTournamentPayoutPositionLimit(accessTier) ?? Infinity,
+                                Math.floor(Number(event.target.value) || 1)
+                              ))
+                            );
+                          }}
                           disabled={players.length === 0}
                         />
                       </label>
@@ -4259,6 +4276,7 @@ export default function Tournament() {
                       <button type="button" className="primary-action share-apply-btn" onClick={handleApplyShareOverride} disabled={players.length === 0}>
                         {currentTournament.status === 'ACTIVE' ? 'Apply Live Share Override' : 'Apply Share Overrides'}
                       </button>
+                      {payoutSaveNotice && <p className="payout-save-notice" role="status">{payoutSaveNotice}</p>}
                     </div>
                   </div>
                 )}
