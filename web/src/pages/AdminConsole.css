@@ -1593,9 +1593,9 @@ button.admin-stat:hover {
 .admin-lobby-slide textarea {
   width: 100%;
   padding: 8px;
-  color: inherit;
-  background: #192334;
-  border: 1px solid #66758a;
+  color: var(--admin-text);
+  background: var(--admin-surface);
+  border: 1px solid #d0d5dd;
   border-radius: 4px;
 }
 .admin-account-name {
