@@ -193,12 +193,6 @@ revoke all on function public.get_tdtv_venue_advertising(uuid) from public;
 grant execute on function public.get_tdtv_venue_advertising(uuid) to anon, authenticated;
 
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
-values ('venue-advertising', 'venue-advertising', true, 2097152, array['image/png', 'image/jpeg', 'image/webp']);
-create policy public_reads_venue_advertising_assets on storage.objects for select to anon, authenticated
-  using (bucket_id = 'venue-advertising');
-create policy venue_manager_uploads_advertising_assets on storage.objects for insert to authenticated
-  with check (bucket_id = 'venue-advertising'
-    and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(png|jpg|webp)$'
-    and public.can_upload_venue_advertising(split_part(name, '/', 1)::uuid));
+values ('venue-advertising', 'venue-advertising', false, 2097152, array['image/png', 'image/jpeg', 'image/webp']);
 
 commit;

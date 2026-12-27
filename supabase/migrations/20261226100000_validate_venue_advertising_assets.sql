@@ -11,8 +11,8 @@ begin
 end;
 $$;
 
-drop policy venue_manager_uploads_advertising_assets on storage.objects;
-drop policy public_reads_venue_advertising_assets on storage.objects;
+drop policy if exists venue_manager_uploads_advertising_assets on storage.objects;
+drop policy if exists public_reads_venue_advertising_assets on storage.objects;
 update storage.buckets set public = false where id = 'venue-advertising';
 
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)

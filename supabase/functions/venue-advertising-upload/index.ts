@@ -32,9 +32,14 @@ export async function uploadHandler(request: Request): Promise<Response> {
     const key = required(Deno.env, 'SUPABASE_SERVICE_ROLE_KEY');
     const auth = request.headers.get('authorization')!;
     const body = await boundedBody(request);
-    const form = await new Request('http://localhost', {
-      method: 'POST', headers: { 'content-type': request.headers.get('content-type') ?? '' }, body: Uint8Array.from(body)
-    }).formData();
+    let form: FormData;
+    try {
+      form = await new Request('http://localhost', {
+        method: 'POST', headers: { 'content-type': request.headers.get('content-type') ?? '' }, body: Uint8Array.from(body)
+      }).formData();
+    } catch {
+      throw new HttpError(400, 'Invalid multipart image upload.');
+    }
     const venue = form.get('venue_id');
     const purpose = form.get('purpose');
     const variant = form.get('variant');
@@ -65,7 +70,13 @@ export async function uploadHandler(request: Request): Promise<Response> {
       method: 'POST', headers: { ...headers, 'content-type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({ path, venue_id: venue, purpose, variant, width: image.width, height: image.height })
     });
-    if (!register.ok) throw new HttpError(502, 'Unable to register the validated image.');
+    if (!register.ok) {
+      const cleanup = await fetch(`${url}/storage/v1/object/venue-advertising-validated/${path}`, {
+        method: 'DELETE', headers
+      });
+      if (!cleanup.ok) console.error('[venue-advertising-upload] failed to remove unregistered image', path);
+      throw new HttpError(502, 'Unable to register the validated image.');
+    }
     return response(200, { path });
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message });

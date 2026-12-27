@@ -27,6 +27,18 @@ export function validateImage(bytes: Uint8Array, purpose: Purpose, variant: Vari
   if (info.format !== MagickFormat.Png && info.format !== MagickFormat.Jpeg && info.format !== MagickFormat.WebP) {
     throw new Error('Choose a PNG, JPG or WebP image.');
   }
+  const end = bytes.length;
+  if (info.format === MagickFormat.Png && (end < 12 ||
+      ![0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130].every((b, i) => bytes[end - 12 + i] === b))) {
+    throw new Error('Incomplete PNG image.');
+  }
+  if (info.format === MagickFormat.Jpeg && (end < 2 || bytes[end - 2] !== 255 || bytes[end - 1] !== 217)) {
+    throw new Error('Incomplete JPEG image.');
+  }
+  if (info.format === MagickFormat.WebP && (end < 12 ||
+      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true) + 8 !== end)) {
+    throw new Error('Incomplete WebP image.');
+  }
   if (!validDimensions(purpose, variant, info.width, info.height)) throw new Error('Image dimensions do not match this placement.');
   return ImageMagick.read(bytes, info.format, (image) => {
     if (image.width !== info.width || image.height !== info.height) throw new Error('Image dimensions are inconsistent.');

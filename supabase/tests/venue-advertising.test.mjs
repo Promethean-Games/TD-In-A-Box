@@ -11,10 +11,11 @@ test('venue advertising requires explicit ownership, active subscription and sco
   const venue = '11111111-1111-4111-8111-111111111111';
   const secondVenue = '22222222-2222-4222-8222-222222222222';
   const image = `${venue}/33333333-3333-4333-8333-333333333333.png`;
+  const logo = `${venue}/55555555-5555-4555-8555-555555555555.png`;
   const broadcast = '44444444-4444-4444-8444-444444444444';
   try {
     await db.exec(`
-      create role anon; create role authenticated;
+      create role anon; create role authenticated; create role service_role;
       create schema auth; create schema storage;
       create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql stable as $$
@@ -51,14 +52,18 @@ test('venue advertising requires explicit ownership, active subscription and sco
       insert into public.tdtv_broadcast_directory values ('${broadcast}');
     `);
     await db.exec(await readFile(new URL('../migrations/20261226080000_venue_advertising.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../migrations/20261226100000_validate_venue_advertising_assets.sql', import.meta.url), 'utf8'));
+    await db.exec(`insert into public.venue_advertising_validated_assets values
+      ('${image}', '${venue}', 'TDTV-08', 'desktop', 970, 90),
+      ('${logo}', '${venue}', 'LOGO', 'logo', 100, 100)`);
     await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${manager}', false)`);
     await assert.rejects(db.exec(`select public.assign_venue_advertising_event('independent', '${venue}')`), /owned, synchronized/);
     await assert.rejects(db.exec(`select public.save_venue_advertising_branding('${secondVenue}', 'Other', null, null)`), /access denied/);
     await assert.rejects(db.exec(`insert into storage.objects values ('venue-advertising', '${secondVenue}/33333333-3333-4333-8333-333333333333.png')`), /row-level security/);
-    await db.exec(`insert into storage.objects values ('venue-advertising', '${image}')`);
+    await assert.rejects(db.exec(`insert into storage.objects values ('venue-advertising', '${image}')`), /row-level security/);
     await assert.rejects(db.exec(`select public.save_venue_advertising_placement('${venue}', 'TDTV-08', '${image}', null, 'https://good.example:443@evil.example/', 'Ad', true)`), /check constraint/);
     await db.exec(`
-      select public.save_venue_advertising_branding('${venue}', 'The Parlor Room', '${image}', 'https://example.com');
+      select public.save_venue_advertising_branding('${venue}', 'The Parlor Room', '${logo}', 'https://example.com');
       select public.save_venue_advertising_placement('${venue}', 'TDTV-08', '${image}', null, 'https://example.com', 'Parlor Room', true);
       select public.assign_venue_advertising_event('standard', '${venue}');
       select public.assign_venue_advertising_event('standalone', '${venue}');

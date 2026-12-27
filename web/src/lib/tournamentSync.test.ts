@@ -120,6 +120,22 @@ describe('shared tournament synchronization', () => {
     expect(tournament.db.getById(created.id)?.sync).toMatchObject({ revision: 1, dirty: false });
   });
 
+  it('retains venue ownership when a queued standalone creation is retried', async () => {
+    const venueId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const created = tournament.db.create('Venue match', 'SINGLE_ELIMINATION', { advertisingVenueId: venueId });
+    tournament.db.update({ ...created, eventType: 'STANDALONE_MATCH' });
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'Network unavailable' } });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await sync.syncTournaments();
+    expect(tournament.db.getById(created.id)?.sync?.advertisingVenueId).toBe(venueId);
+    await sync.syncTournaments();
+    log.mockRestore();
+    expect(mocks.rpc).toHaveBeenLastCalledWith('save_director_tournament_with_venue', expect.objectContaining({
+      p_id: created.id, p_venue_id: venueId, p_expected_revision: 0
+    }));
+    expect(sync.getTournamentSyncStatus().error).toBeNull();
+  });
+
   it('retains the authoritative standalone score when a stale local snapshot is uploaded', async () => {
     const created = tournament.db.create('Match', 'SINGLE_ELIMINATION');
     const standalone = tournament.db.update({ ...created, eventType: 'STANDALONE_MATCH' });

@@ -168,7 +168,9 @@ async function performSync(ownerId: string): Promise<void> {
         if (error) throw new Error(`Unable to delete "${tournament.name}": ${error.message}`);
         result = data as typeof result;
       } else {
-        result = await saveStandaloneTournamentSnapshot(tournament, sent.revision);
+        result = await saveStandaloneTournamentSnapshot(
+          tournament, sent.revision, undefined, sent.revision === 0 ? sent.advertisingVenueId : null
+        );
       }
     } else {
       const withVenue = sent.revision === 0 && Boolean(sent.advertisingVenueId);
