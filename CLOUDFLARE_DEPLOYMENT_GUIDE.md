@@ -11,7 +11,7 @@ Create three Pages projects using Git integration with this repository:
 
 | Setting | Director portal | Admin portal | Venue Manager portal |
 |---|---|---|---|
-| Cloudflare Pages project name | `tdiab-directors` | `tdiab-admin` | `tiab-venue` |
+| Cloudflare Pages project name | `tdiab-directors` | `tdiab-admin` | `tdiab-venue` |
 | GitHub repository | `Promethean-Games/TD-In-A-Box` | `Promethean-Games/TD-In-A-Box` | `Promethean-Games/TD-In-A-Box` |
 | Production branch | `main` | `main` | `main` |
 | Root directory | `web` | `web` | `web` |
@@ -21,7 +21,7 @@ Create three Pages projects using Git integration with this repository:
 | Dependency installation | Automatic from `web/package-lock.json` | Automatic from `web/package-lock.json` | Automatic from `web/package-lock.json` |
 | Node.js version | `20` | `20` | `20` |
 | Custom domain | `app.watchtdtv.com` | `admin.watchtdtv.com` | `venue.watchtdtv.com` |
-| Pages hostname | `<project>.pages.dev` | `<project>.pages.dev` | `tiab-venue.pages.dev` |
+| Pages hostname | `<project>.pages.dev` | `<project>.pages.dev` | `tdiab-venue.pages.dev` |
 
 Set `NODE_VERSION=20` in each project's production environment. Configure each
 Pages project independently; its build target and output directory must match
@@ -33,7 +33,7 @@ navigation and refreshes on paths such as
 `https://app.watchtdtv.com/tournament/<id>`,
 `https://admin.watchtdtv.com/admin`, and
 `https://venue.watchtdtv.com/venue/events` serve the app shell and resolve the
-requested route. `tiab-venue.pages.dev` permanently redirects to
+requested route. `tdiab-venue.pages.dev` permanently redirects to
 `venue.watchtdtv.com`, preserving the path and query string. The redirect is
 host-specific and does not redirect requests on the custom domain. The project
 pins Vite 6.4.6, satisfying Cloudflare's
@@ -173,10 +173,10 @@ change the apex or `www` records used by the existing TDTV deployment.
 |---|---|---|---|
 | CNAME | `app` | `tdiab-directors.pages.dev` | Auto (or Hostinger default) |
 | CNAME | `admin` | `tdiab-admin.pages.dev` | Auto (or Hostinger default) |
-| CNAME | `venue` | `tiab-venue.pages.dev` | Already configured; do not modify |
+| CNAME | `venue` | `tdiab-venue.pages.dev` | Set this target in DNS |
 
-The `venue.watchtdtv.com` record is already configured to point to
-`tiab-venue.pages.dev`; do not modify it. If Cloudflare requires different
+The `tdiab-venue.pages.dev` hostname is the responding Venue Pages deployment.
+Set the `venue.watchtdtv.com` CNAME target to this hostname. If Cloudflare requires different
 globally unique project names for the other portals, use the exact
 `<assigned-project>.pages.dev` hostname shown in that project's dashboard as
 the CNAME target. Complete Cloudflare's domain validation and TLS certificate
@@ -207,7 +207,7 @@ the director or admin hostname to the apex, `watchtdtv.com`, or another portal.
    access admin-only rows or perform admin writes even if they bypass the UI.
 7. Verify signup confirmation links return to `app.watchtdtv.com`, and check
    Auth, Realtime, and the existing broadcast relay from each portal origin.
-8. Verify `https://tiab-venue.pages.dev/venue/events?status=active` redirects
+8. Verify `https://tdiab-venue.pages.dev/venue/events?status=active` redirects
    to the same path and query on `https://venue.watchtdtv.com/`.
 9. Recheck `https://watchtdtv.com/` and its broadcast deep links to confirm
    that the existing TDTV deployment was not affected.
@@ -227,8 +227,8 @@ automatic application rollback.
 The repository does not configure Cloudflare Pages projects or Supabase.
 Apply `supabase/migrations/20261227010000_venue_manager_portal.sql` to the
 intended Supabase project and add the Venue Auth redirect URL before using the
-portal. The existing `venue.watchtdtv.com` CNAME is already configured; do not
-modify it. Confirm that the `tiab-venue` Pages project has the custom domain
+portal. Configure the `venue.watchtdtv.com` CNAME to `tdiab-venue.pages.dev`.
+Confirm that the `tdiab-venue` Pages project has the custom domain
 and required production environment variables. Local builds verify packaging
 only; they do not prove hosted authentication, RLS behavior, DNS, TLS, or relay
 connectivity.

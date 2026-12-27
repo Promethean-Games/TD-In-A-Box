@@ -141,17 +141,17 @@ Cloudflare Pages hosts each portal independently from the existing
 `Promethean-Games/TD-In-A-Box` repository. The projects use root-relative
 assets and a Pages SPA fallback; `watchtdtv.com` remains on its current
 deployment. Configure each Cloudflare Pages project independently with its
-own build command and output directory. The Venue project is `tiab-venue`,
+own build command and output directory. The Venue project is `tdiab-venue`,
 uses root directory `web`, build command `npm run build:venue`, and output
-directory `dist-venue`. Its default hostname `tiab-venue.pages.dev` redirects
+directory `dist-venue`. Its default hostname `tdiab-venue.pages.dev` redirects
 to `venue.watchtdtv.com`. The existing DNS CNAME already points
-`venue.watchtdtv.com` to `tiab-venue.pages.dev`; do not modify it. The old
+`venue.watchtdtv.com` to `tdiab-venue.pages.dev`; ensure this is the DNS target. The old
 workflow that published to
 separate GitHub repositories has been replaced with a non-deploying build
 validation workflow. See `CLOUDFLARE_DEPLOYMENT_GUIDE.md` for exact settings.
 
 After creating projects named `tdiab-directors`, `tdiab-admin`, and
-`tiab-venue`, first add
+`tdiab-venue`, first add
 their matching custom domains in each Cloudflare Pages project's **Custom
 domains** settings. Then configure these DNS records at Hostinger:
 
@@ -159,7 +159,7 @@ domains** settings. Then configure these DNS records at Hostinger:
 |---|---|---|---|
 | CNAME | `app` | `tdiab-directors.pages.dev` | Auto (or Hostinger default) |
 | CNAME | `admin` | `tdiab-admin.pages.dev` | Auto (or Hostinger default) |
-| CNAME | `venue` | `tiab-venue.pages.dev` | Already configured; do not modify |
+| CNAME | `venue` | `tdiab-venue.pages.dev` | Correct Venue Pages target |
 
 Wait for Cloudflare validation and TLS provisioning. If the Cloudflare
 project names differ, use their actual `*.pages.dev` hostnames. No DNS was

@@ -4,7 +4,7 @@ import { onRequest } from '../functions/_middleware.js';
 describe('Venue Pages hostname redirect', () => {
   it('permanently redirects the Pages hostname and preserves path and query', async () => {
     const response = await onRequest({
-      request: new Request('https://tiab-venue.pages.dev/venue/events?status=active'),
+      request: new Request('https://tdiab-venue.pages.dev/venue/events?status=active'),
       next: vi.fn()
     });
 
