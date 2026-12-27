@@ -7,6 +7,11 @@ matching VAPID keys in the function and portal builds, and a periodic dispatcher
 Do not deploy the partial feature before verifying the migration history and
 testing a real push on an authorized device.
 
+Production inspection on 2026-12-27 found both notification migrations absent
+from migration history even though their tables and functions already exist.
+Do not replay these `CREATE` migrations against that state or repair migration
+history; reconcile it with a reviewed forward-only migration.
+
 Generate one VAPID key pair in a private terminal:
 
 ```powershell
@@ -84,3 +89,7 @@ supported iOS version and a Home Screen web app; validate installation and
 enrollment on an actual device. This project has not yet verified that flow.
 Unsubscribing removes this player's server-side subscription association; it
 does not unsubscribe unrelated tournaments using the same browser worker.
+The browser stores the private player link in its service worker's IndexedDB to
+open the correct status page when a notification is tapped. It is not included
+in the push payload. Browser data clearing removes that local link and requires
+the player to enroll again.

@@ -83,7 +83,7 @@ export async function enableTournamentPush(token: string): Promise<void> {
 export async function disableTournamentPush(token: string): Promise<void> {
   const { error } = await client().rpc('remove_tournament_push_subscription', { p_credential: token });
   if (error) throw new Error(error.message);
-  const registration = await navigator.serviceWorker.getRegistration();
+  const registration = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
   if (registration?.active) await updateWorkerLink(registration, 'remove-participant-link', token, await credentialHash(token));
 }
 
