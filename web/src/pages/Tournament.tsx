@@ -120,6 +120,7 @@ import { useBroadcastViewerCount } from '@/lib/viewerPresence';
 import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
 import { getBroadcastMatchPlayers, getBroadcastMatchRaceTo, getBroadcastTableMatch, getNextBroadcastMatch } from '@/lib/broadcastMatch';
+import { ParticipantStatusLink } from '@/components/ParticipantStatusLink';
 import { getNumberedRosterName, hasRosterName } from '@/lib/rosterNames';
 import { registerTournamentPlayer } from '@/lib/playerRegistration';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
@@ -3970,6 +3971,8 @@ export default function Tournament() {
 
           {workflowTab === 'ROSTER' && (
             <div className="roster-builder">
+              {!isTournamentReadOnly && isSupabaseConfigured && currentTournament.sync &&
+                <ParticipantStatusLink tournamentId={currentTournament.id} players={players} />}
               <form onSubmit={(event) => void handleAddPlayer(event)} className="add-player-form">
                 <input
                   type="text"

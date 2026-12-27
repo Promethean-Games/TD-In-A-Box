@@ -35,6 +35,7 @@ import VenueAdvertising from '@/pages/VenueAdvertising';
 import VenueDashboard from '@/pages/VenueDashboard';
 import VenueProfile from '@/pages/VenueProfile';
 import VenueEvents from '@/pages/VenueEvents';
+import ParticipantStatus from '@/pages/ParticipantStatus';
 import { resolvePortalTarget } from '@/lib/portal';
 import {
   clearOwnedTdtvBroadcasts,
@@ -47,7 +48,7 @@ import './App.css';
 let appRouter: ReturnType<typeof createBrowserRouter> | null = null;
 
 export function selectsBrowserRouter(portal: ReturnType<typeof resolvePortalTarget>, pathname: string): boolean {
-  return portal === 'directors' || portal === 'admin' || portal === 'venue' ||
+  return pathname === '/participant-status' || portal === 'directors' || portal === 'admin' || portal === 'venue' ||
     (portal === 'tdtv' && /^\/(?:event|tdtv\/channel|tv-guide\/channel|channel)\//.test(pathname));
 }
 
@@ -151,8 +152,10 @@ export function AppLayout() {
     location.pathname === '/privacy-policy';
   const isCameraLink = !isPublicTdtvSite && !isAdminPortal &&
     Boolean(matchPath('/camera-link/:pairCode', location.pathname));
+  const isParticipantStatus = location.pathname === '/participant-status';
   const isViewerOnly = isPublicTdtvSite ||
     isPlayerPortal ||
+    isParticipantStatus ||
     isStandaloneDocument ||
     location.pathname.startsWith('/tdtv') ||
     location.pathname.startsWith('/tv-guide') ||
@@ -169,7 +172,7 @@ export function AppLayout() {
         </div>
       )}
       {(portalTarget === 'directors' || portalTarget === 'venue') && <TournamentSyncStatus />}
-      {!isPublicTdtvSite && !isPlayerPortal && !isCameraLink && !isStandaloneDocument && currentUser.requiresPasswordReset ? (
+      {!isPublicTdtvSite && !isPlayerPortal && !isCameraLink && !isParticipantStatus && !isStandaloneDocument && currentUser.requiresPasswordReset ? (
         <RequiredPasswordReset />
       ) : (
         <>
@@ -209,6 +212,7 @@ export function AppLayout() {
               </Routes>
             ) : isVenuePortal ? (
               <Routes>
+                <Route path="/participant-status" element={<ParticipantStatus />} />
                 <Route path="/login" element={<Login portalTarget="venue" />} />
                 <Route path="/password-reset" element={<RequiredPasswordReset />} />
                 <Route path="/terms-of-service" element={<TermsOfService />} />
@@ -236,6 +240,7 @@ export function AppLayout() {
               </Routes>
             ) : portalTarget === 'directors' ? (
               <Routes>
+                <Route path="/participant-status" element={<ParticipantStatus />} />
                 <Route path="/login" element={<Login portalTarget="directors" />} />
                 <Route path="/viewer-login" element={<ViewerLogin />} />
                 <Route path="/camera-link/:pairCode" element={<CameraSender />} />
@@ -264,6 +269,7 @@ export function AppLayout() {
               </Routes>
             ) : (
               <Routes>
+                <Route path="/participant-status" element={<ParticipantStatus />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/viewer-login" element={<ViewerLogin />} />
                 <Route path="/" element={<Dashboard />} />

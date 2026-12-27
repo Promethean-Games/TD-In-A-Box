@@ -1,0 +1,26 @@
+.participant-status-card {
+  background: #18212b;
+  border: 1px solid #536373;
+  border-radius: 12px;
+  color: #fff;
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+.participant-status-card label { display: grid; gap: 6px; }
+.participant-status-card select, .participant-status-card input {
+  background: #fff;
+  color: #111;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px;
+}
+.participant-status-card button {
+  background: #e6b83f;
+  border: 0;
+  border-radius: 6px;
+  color: #111;
+  min-height: 44px;
+  padding: 8px 16px;
+}
+.participant-status-card img { height: auto; max-width: 100%; }

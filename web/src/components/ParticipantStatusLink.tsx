@@ -1,0 +1,65 @@
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import type { Player } from '@/lib/tournament';
+import { issueParticipantLink, listParticipantAcknowledgments } from '@/lib/participantStatus';
+import './ParticipantStatusLink.css';
+
+export function ParticipantStatusLink({ tournamentId, players }: { tournamentId: string; players: Player[] }) {
+  const [playerId, setPlayerId] = useState('');
+  const [qr, setQr] = useState('');
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [acknowledged, setAcknowledged] = useState<string[]>([]);
+  const [statusError, setStatusError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const values = await listParticipantAcknowledgments(tournamentId);
+        if (active) { setAcknowledged(values); setStatusError(''); }
+      } catch (failure) {
+        if (active) {
+          setAcknowledged([]);
+          setStatusError(failure instanceof Error ? failure.message : 'Unable to load acknowledgments.');
+        }
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 10000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [tournamentId]);
+
+  async function createLink() {
+    if (!playerId) return;
+    if (!window.confirm('Creating a new private link invalidates any previous link for this player. Continue?')) return;
+    setBusy(true); setError(''); setLink(''); setQr('');
+    try {
+      const value = await issueParticipantLink(tournamentId, playerId);
+      setLink(value);
+      setQr(await QRCode.toDataURL(value, { width: 280, margin: 2 }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Unable to create the private link.');
+    } finally { setBusy(false); }
+  }
+
+  return <section className="participant-status-card">
+    <h3>Player notifications</h3>
+    <p>Give each player their private QR code to enable alerts. Creating a replacement invalidates the previous link.</p>
+    <label>Player
+      <select disabled={busy} value={playerId} onChange={(event) => { setPlayerId(event.target.value); setLink(''); setQr(''); }}>
+        <option value="">Select a player</option>
+        {players.map((player) => <option key={player.id} value={player.id}>{player.displayName}</option>)}
+      </select>
+    </label>
+    <button type="button" disabled={!playerId || busy} onClick={() => void createLink()}>
+      {busy ? 'Creating…' : 'Create notification QR code'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    {statusError && <p role="alert">Acknowledgments unavailable: {statusError}</p>}
+    {acknowledged.length > 0 && <p role="status">On the way: {players.filter((player) => acknowledged.includes(player.id)).map((player) => player.displayName).join(', ')}</p>}
+    {qr && <img src={qr} alt="Private participant status QR code" width="280" height="280" />}
+    {link && <p>Private link: <input aria-label="Private participant link" readOnly value={link} /></p>}
+  </section>;
+}

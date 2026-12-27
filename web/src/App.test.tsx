@@ -140,6 +140,11 @@ describe('camera link routing', () => {
     expect(selectsBrowserRouter('tdtv', '/tdtv/channel/channel-1')).toBe(true);
   });
 
+  it('uses the browser router for private participant links on the regular app', () => {
+    expect(selectsBrowserRouter('app', '/participant-status')).toBe(true);
+    expect(selectsBrowserRouter('app', '/')).toBe(false);
+  });
+
   it('uses protected browser routes for the Venue Manager portal', () => {
     vi.stubGlobal('window', { location: { hostname: 'venue.watchtdtv.com' } });
     state.portal = 'venue';

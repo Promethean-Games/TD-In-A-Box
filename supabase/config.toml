@@ -7,3 +7,6 @@ verify_jwt = false
 [functions.venue-advertising-upload]
 verify_jwt = true
 static_files = ["./functions/venue-advertising-upload/node_modules/@imagemagick/magick-wasm/dist/x86/magick.wasm"]
+
+[functions.tournament-push]
+verify_jwt = false

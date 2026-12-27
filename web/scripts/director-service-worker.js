@@ -1,6 +1,8 @@
 const CACHE = 'tdiab-director-shell-__DIRECTOR_CACHE_VERSION__';
 const ASSETS = __DIRECTOR_ASSETS__;
 
+importScripts('/tournament-push-worker.js');
+
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['/index.html', ...ASSETS])));
 });
