@@ -20,7 +20,7 @@ Deno.test('dispatch rejects unauthorized calls and sends a claimed, current assi
       calls.push(path);
       if (path === 'claim_tournament_push_jobs') {
         return Response.json(claims++ === 0 ? [{
-          id: 1, endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'key', auth_secret: 'auth',
+          id: 1, credential_id: 'a'.repeat(64), endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'key', auth_secret: 'auth',
           kind: 'assignment', table_number: '4', opponent: 'Bob', venue: 'Test hall', race: 3
         }] : []);
       }
@@ -42,7 +42,8 @@ Deno.test('dispatch rejects unauthorized calls and sends a claimed, current assi
     const unauthorized = await tournamentPushHandler(request('wrong'));
     if (unauthorized.status !== 401 || calls.length !== 0) throw new Error('Unauthorized dispatch was accepted.');
     const response = await tournamentPushHandler(request('test-value'));
-    if (response.status !== 200 || !payload.includes('Table 4 against Bob.') || !payload.includes('Race to 3 at Test hall.')) {
+    if (response.status !== 200 || !payload.includes('Table 4 against Bob.') || !payload.includes('Race to 3 at Test hall.') ||
+        JSON.parse(payload).credentialId !== 'a'.repeat(64)) {
       throw new Error('Assignment payload was not dispatched.');
     }
     if (!calls.includes('tournament_push_job_is_current') || !calls.includes('finish_tournament_push_job')) {

@@ -27,6 +27,26 @@ async function worker(): Promise<ServiceWorkerRegistration> {
   return navigator.serviceWorker.ready;
 }
 
+async function updateWorkerLink(registration: ServiceWorkerRegistration, action: string, credential: string, credentialId: string): Promise<void> {
+  if (!registration.active) throw new Error('The notification service worker is unavailable.');
+  await new Promise<void>((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => { channel.port1.close(); reject(new Error('Unable to save the private participant link.')); }, 5000);
+    channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean }>) => {
+      window.clearTimeout(timer);
+      channel.port1.close();
+      if (event.data?.ok) resolve();
+      else reject(new Error('Unable to save the private participant link.'));
+    };
+    registration.active!.postMessage({ action, credential, credentialId }, [channel.port2]);
+  });
+}
+
+async function credentialHash(credential: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credential));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export async function enableTournamentPush(token: string): Promise<void> {
   assertSupported();
   const applicationServerKey = publicKey();
@@ -43,18 +63,28 @@ export async function enableTournamentPush(token: string): Promise<void> {
   }
   const subscription = existing ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
   const json = subscription.toJSON();
-  const { error } = await client().rpc('save_tournament_push_subscription', {
+  const { data, error } = await client().rpc('save_tournament_push_subscription', {
     p_credential: token, p_endpoint: json.endpoint, p_p256dh: json.keys?.p256dh, p_auth: json.keys?.auth
   });
   if (error) {
     if (!existing) await subscription.unsubscribe();
     throw new Error(error.message);
   }
+  try {
+    if (typeof data !== 'string' || data !== await credentialHash(token)) throw new Error('Invalid participant registration response.');
+    await updateWorkerLink(registration, 'save-participant-link', token, data);
+  } catch (failure) {
+    const { error: rollbackError } = await client().rpc('remove_tournament_push_subscription', { p_credential: token });
+    if (rollbackError) throw new Error('Unable to save the private link or disable the subscription. Please try disabling notifications.');
+    throw failure;
+  }
 }
 
 export async function disableTournamentPush(token: string): Promise<void> {
   const { error } = await client().rpc('remove_tournament_push_subscription', { p_credential: token });
   if (error) throw new Error(error.message);
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (registration?.active) await updateWorkerLink(registration, 'remove-participant-link', token, await credentialHash(token));
 }
 
 export async function sendTournamentPushTest(token: string): Promise<void> {

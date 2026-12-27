@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash, webcrypto } from 'node:crypto';
 import { disableTournamentPush, enableTournamentPush, sendTournamentPushTest } from './tournamentPush';
 
 const state = vi.hoisted(() => ({
@@ -17,14 +18,23 @@ beforeEach(() => {
   vi.stubGlobal('isSecureContext', true);
   vi.stubGlobal('PushManager', function PushManager() {});
   vi.stubGlobal('Notification', { requestPermission: vi.fn().mockResolvedValue('granted') });
-  const registration = { pushManager: { subscribe: state.subscribe, getSubscription: state.getSubscription } };
+  vi.stubGlobal('crypto', webcrypto);
+  vi.stubGlobal('MessageChannel', class {
+    port1: { onmessage: ((event: { data: { ok: boolean } }) => void) | null; close: () => void } = { onmessage: null, close: () => {} };
+    port2 = { respond: () => this.port1.onmessage?.({ data: { ok: true } }) };
+  });
+  const registration = {
+    active: { postMessage: (_message: unknown, ports: { respond: () => void }[]) => ports[0].respond() },
+    pushManager: { subscribe: state.subscribe, getSubscription: state.getSubscription }
+  };
   Object.defineProperty(navigator, 'serviceWorker', {
-    configurable: true, value: { register: state.register.mockResolvedValue(registration), ready: Promise.resolve(registration) }
+    configurable: true, value: { register: state.register.mockResolvedValue(registration), ready: Promise.resolve(registration),
+      getRegistration: vi.fn().mockResolvedValue(registration) }
   });
   state.getSubscription.mockResolvedValue(null);
   state.subscribe.mockResolvedValue({ toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/a',
     keys: { p256dh: 'public', auth: 'auth' } }), unsubscribe: vi.fn() });
-  state.rpc.mockResolvedValue({ error: null });
+  state.rpc.mockResolvedValue({ error: null, data: createHash('sha256').update('private').digest('hex') });
   state.invoke.mockResolvedValue({ data: { ok: true }, error: null });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.clearAllMocks(); });

@@ -59,7 +59,8 @@ async function dispatch(): Promise<void> {
           .filter(Boolean).join(' ');
       await webpush.sendNotification(
         { endpoint: job.endpoint, keys: { p256dh: job.p256dh, auth: job.auth_secret } },
-        JSON.stringify({ title: job.kind === 'test' ? 'TDTV — Test notification' : "TDTV — You're Up!", body, tag: `tdiab-${job.id}` }),
+        JSON.stringify({ title: job.kind === 'test' ? 'TDTV — Test notification' : "TDTV — You're Up!", body,
+          tag: `tdiab-${job.id}`, credentialId: job.credential_id }),
         { TTL: 120, timeout: 10000, topic: `tdiab-${job.id}` }
       );
       result = 'accepted';
