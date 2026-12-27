@@ -41,3 +41,6 @@ jobs:
 
       - name: Build admin portal
         run: npm run build:admin
+
+      - name: Build Venue Manager portal
+        run: npm run build:venue

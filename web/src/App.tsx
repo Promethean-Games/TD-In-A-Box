@@ -32,6 +32,9 @@ import TermsOfService from '@/pages/TermsOfService';
 import AdminConsole from '@/pages/AdminConsole';
 import AccountPage from '@/pages/AccountPage';
 import VenueAdvertising from '@/pages/VenueAdvertising';
+import VenueDashboard from '@/pages/VenueDashboard';
+import VenueProfile from '@/pages/VenueProfile';
+import VenueEvents from '@/pages/VenueEvents';
 import { resolvePortalTarget } from '@/lib/portal';
 import {
   clearOwnedTdtvBroadcasts,
@@ -44,7 +47,7 @@ import './App.css';
 let appRouter: ReturnType<typeof createBrowserRouter> | null = null;
 
 export function selectsBrowserRouter(portal: ReturnType<typeof resolvePortalTarget>, pathname: string): boolean {
-  return portal === 'directors' || portal === 'admin' ||
+  return portal === 'directors' || portal === 'admin' || portal === 'venue' ||
     (portal === 'tdtv' && /^\/(?:event|tdtv\/channel|tv-guide\/channel|channel)\//.test(pathname));
 }
 
@@ -81,7 +84,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (portalTarget !== 'directors') return;
+    if (portalTarget !== 'directors' && portalTarget !== 'venue') return;
     return startTournamentSync();
   }, [portalTarget]);
 
@@ -108,7 +111,7 @@ function App() {
       if (user.id === 'guest-user') setCameraPresenceError('');
       clearOwnedTdtvBroadcasts();
       hydrate();
-      if (portalTarget === 'directors') window.setTimeout(scheduleTournamentSync, 0);
+      if (portalTarget === 'directors' || portalTarget === 'venue') window.setTimeout(scheduleTournamentSync, 0);
       if (user.id !== 'guest-user') {
         void refreshOwnedTdtvBroadcasts().catch((error: unknown) => {
           console.error('Unable to load director TDTV publications.', error);
@@ -143,6 +146,7 @@ export function AppLayout() {
   const isPublicTdtvSite = portalTarget === 'tdtv';
   const isPlayerPortal = portalTarget === 'players';
   const isAdminPortal = portalTarget === 'admin';
+  const isVenuePortal = portalTarget === 'venue';
   const isStandaloneDocument = location.pathname === '/terms-of-service' ||
     location.pathname === '/privacy-policy';
   const isCameraLink = !isPublicTdtvSite && !isAdminPortal &&
@@ -164,7 +168,7 @@ export function AppLayout() {
           {runtimeStatus.message}
         </div>
       )}
-      {portalTarget === 'directors' && <TournamentSyncStatus />}
+      {(portalTarget === 'directors' || portalTarget === 'venue') && <TournamentSyncStatus />}
       {!isPublicTdtvSite && !isPlayerPortal && !isCameraLink && !isStandaloneDocument && currentUser.requiresPasswordReset ? (
         <RequiredPasswordReset />
       ) : (
@@ -202,6 +206,33 @@ export function AppLayout() {
                   <Route path="/admin/*" element={<AdminConsole />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/admin" replace />} />
+              </Routes>
+            ) : isVenuePortal ? (
+              <Routes>
+                <Route path="/login" element={<Login portalTarget="venue" />} />
+                <Route path="/password-reset" element={<RequiredPasswordReset />} />
+                <Route path="/terms-of-service" element={<TermsOfService />} />
+                <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+                <Route element={<PortalRouteGuard portal="venue" />}>
+                  <Route path="/" element={<VenueDashboard />} />
+                  <Route path="/venue/profile" element={<VenueProfile />} />
+                  <Route path="/venue/advertising" element={<VenueAdvertising />} />
+                  <Route path="/venue/events" element={<VenueEvents />} />
+                  <Route path="/account" element={<AccountPage />} />
+                  <Route path="/tournaments" element={<Tournaments />} />
+                  <Route path="/tournament/new" element={<TournamentSetup />} />
+                  <Route path="/match/new" element={<StandaloneMatchSetup />} />
+                  <Route path="/match/:id/edit" element={<StandaloneMatchSetup />} />
+                  <Route path="/match/:id" element={<LegacyMatchRedirect />} />
+                  <Route path="/tournament/:id" element={<Tournament />} />
+                  <Route path="/tournament/:id/workspace" element={<Workspace />} />
+                  <Route path="/broadcast/:id" element={<BroadcastView />} />
+                  <Route path="/tv-guide" element={<TdtvViewer />} />
+                  <Route path="/tv-guide/channel/:channelId" element={<TdtvViewer />} />
+                  <Route path="/tdtv" element={<TdtvViewer />} />
+                  <Route path="/tdtv/channel/:channelId" element={<TdtvViewer />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Route>
               </Routes>
             ) : portalTarget === 'directors' ? (
               <Routes>

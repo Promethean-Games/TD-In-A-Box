@@ -1,6 +1,6 @@
-export type PortalTarget = 'app' | 'directors' | 'admin' | 'tdtv' | 'players';
+export type PortalTarget = 'app' | 'directors' | 'admin' | 'venue' | 'tdtv' | 'players';
 
-const PORTAL_TARGETS = new Set<PortalTarget>(['app', 'directors', 'admin', 'tdtv', 'players']);
+const PORTAL_TARGETS = new Set<PortalTarget>(['app', 'directors', 'admin', 'venue', 'tdtv', 'players']);
 
 export function resolvePortalTarget(hostname: string, configuredTarget?: string): PortalTarget {
   if (configuredTarget && PORTAL_TARGETS.has(configuredTarget as PortalTarget)) {
@@ -14,10 +14,11 @@ export function resolvePortalTarget(hostname: string, configuredTarget?: string)
   if (normalizedHostname === 'app.watchtdtv.com') return 'directors';
   if (normalizedHostname === 'players.watchtdtv.com') return 'players';
   if (normalizedHostname === 'admin.watchtdtv.com') return 'admin';
+  if (normalizedHostname === 'venue.watchtdtv.com') return 'venue';
   return 'app';
 }
 
 export function usesPathBasedRouting(hostname: string, configuredTarget?: string): boolean {
   const target = resolvePortalTarget(hostname, configuredTarget);
-  return target === 'directors' || target === 'admin';
+  return target === 'directors' || target === 'admin' || target === 'venue';
 }

@@ -5,6 +5,7 @@ import { TDTV_PUBLIC_ORIGIN } from '@/lib/tdtvDomain';
 import {
   canAccessDirectorPortal,
   getCurrentUser,
+  getVenuePortalUser,
   hasTrustedPlatformAdminSession,
   registerExistingDirector,
   signInWithEmail,
@@ -14,7 +15,7 @@ import {
 import './Login.css';
 
 interface LoginProps {
-  portalTarget?: 'app' | 'directors' | 'admin';
+  portalTarget?: 'app' | 'directors' | 'admin' | 'venue';
 }
 
 export default function Login({ portalTarget = 'app' }: LoginProps) {
@@ -63,7 +64,10 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
           setSignedIn(false);
           throw new Error('This account is not authorized to access the Admin portal.');
         }
-        navigate(portalTarget === 'admin' ? '/admin' : portalTarget === 'directors' ? '/' : '/account');
+        if (portalTarget === 'venue' && !(await getVenuePortalUser())) {
+          throw new Error('This account does not have active Venue Manager or platform administrator access.');
+        }
+        navigate(portalTarget === 'admin' ? '/admin' : '/');
       } else if (mode === 'existing-account') {
         const user = await registerExistingDirector(email, password, username);
         setSignedIn(true);
@@ -109,16 +113,20 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
     <div className="login-page">
       <div className="login-card">
         <div className="login-copy">
-          <span className="login-eyebrow">{portalTarget === 'admin' ? 'Restricted administration' : 'Secure access'}</span>
+          <span className="login-eyebrow">          {portalTarget === 'admin' ? 'Restricted administration' : portalTarget === 'venue' ? 'Venue Manager access' : 'Secure access'}</span>
           <h1>
             {mode === 'sign-in'
-              ? portalTarget === 'admin' ? 'Sign in to TDTV Admin' : 'Sign in to the TD portal'
+              ? portalTarget === 'admin'
+                ? 'Sign in to TDTV Admin'
+                : portalTarget === 'venue' ? 'Sign in to Venue Manager' : 'Sign in to the TD portal'
               : 'Create your TD profile'}
           </h1>
           <p>
             {portalTarget === 'admin'
               ? 'Access is restricted to authorized platform administrators.'
-              : 'Use your email to sign in. New TD profiles require a unique username, password, and email confirmation.'}
+              : portalTarget === 'venue'
+                ? 'Use your existing account. Access requires an authorized Venue Manager assignment and an active Venue subscription, or a trusted platform administrator account.'
+                : 'Use your email to sign in. New TD profiles require a unique username, password, and email confirmation.'}
           </p>
         </div>
 
@@ -188,7 +196,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
               Sign Out
             </button>
           )}
-          {portalTarget !== 'admin' && (
+          {portalTarget !== 'admin' && portalTarget !== 'venue' && (
             <button
               type="button"
               className="login-switch"
@@ -201,7 +209,7 @@ export default function Login({ portalTarget = 'app' }: LoginProps) {
               {mode === 'sign-in' ? 'Need a TD profile? Create one' : 'Already registered? Sign in'}
             </button>
           )}
-          {portalTarget !== 'admin' && mode === 'create-account' && (
+          {portalTarget !== 'admin' && portalTarget !== 'venue' && mode === 'create-account' && (
             <button type="button" className="login-switch" onClick={() => { setMode('existing-account'); setError(null); setMessage(null); }}>
               Use an existing platform account
             </button>

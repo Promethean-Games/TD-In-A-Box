@@ -11,6 +11,9 @@ const targets = {
   admin: {
     output: 'dist-admin'
   },
+  venue: {
+    output: 'dist-venue'
+  },
   players: {
     output: 'dist-players'
   }
@@ -18,7 +21,7 @@ const targets = {
 
 const target = targets[process.argv[2]];
 if (!target) {
-  throw new Error('Specify a portal target: directors, admin, or players.');
+  throw new Error('Specify a portal target: directors, admin, venue, or players.');
 }
 
 const scriptDirectory = resolve(fileURLToPath(new URL('.', import.meta.url)));

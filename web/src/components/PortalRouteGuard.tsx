@@ -4,12 +4,13 @@ import {
   canAccessDirectorPortal,
   getAuthenticatedAppUser,
   getDirectorPortalUser,
+  getVenuePortalUser,
   hasTrustedPlatformAdminSession,
   subscribeToAuthChanges,
   type AppUser
 } from '@/lib/auth';
 
-type ProtectedPortal = 'directors' | 'admin';
+type ProtectedPortal = 'directors' | 'admin' | 'venue';
 type GuardState =
   | { status: 'checking' | 'allowed' }
   | { status: 'denied'; message?: string };
@@ -20,6 +21,10 @@ function isAllowed(user: AppUser | null, portal: ProtectedPortal): boolean {
   if (portal === 'admin') {
     return user.role === 'PLATFORM_ADMIN' &&
       user.verified;
+  }
+  if (portal === 'venue') {
+    return (user.role === 'VENUE_ADMIN' && user.tier === 'VENUE') ||
+      (user.role === 'PLATFORM_ADMIN' && user.verified);
   }
   return false;
 }
@@ -62,7 +67,9 @@ export default function PortalRouteGuard({ portal }: { portal: ProtectedPortal }
     };
 
     const verify = (currentRequest: number) => {
-      void (portal === 'directors' ? getDirectorPortalUser() : getAuthenticatedAppUser())
+      void (portal === 'directors'
+        ? getDirectorPortalUser()
+        : portal === 'venue' ? getVenuePortalUser() : getAuthenticatedAppUser())
         .then((user) => accept(user, currentRequest))
         .catch((error: unknown) => {
         console.error(`Unable to verify ${portal} portal access.`, error);

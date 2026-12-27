@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { getCurrentUser } from '@/lib/auth';
 import { useTournamentStore } from '@/store/tournamentStore';
+import { listVenuePortalVenues } from '@/lib/venuePortal';
 import {
-  PLACEMENTS, assignAdvertisingEvent, getAdvertisingSettings, listAdvertisingVenues, saveBranding,
+  PLACEMENTS, assignAdvertisingEvent, getAdvertisingSettings, saveBranding,
   savePlacement, uploadVenueAsset, validateHttpsUrl, venueAssetUrl,
   type AdvertisingVenue, type PlacementId, type VenueBranding, type VenuePlacement
 } from '@/lib/venueAdvertising';
@@ -18,8 +20,8 @@ export default function VenueAdvertising() {
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void listAdvertisingVenues().then((items) => {
-      if (active) { setVenues(items); setVenueId(items[0]?.venue_id ?? ''); }
+    void listVenuePortalVenues().then((items) => {
+      if (active) { setVenues(items.map((item) => ({ venue_id: item.id, name: item.name }))); setVenueId(items[0]?.id ?? ''); }
     }).catch((failure: unknown) => { if (active) setError(message(failure)); });
     return () => { active = false; };
   }, []);
@@ -31,11 +33,12 @@ export default function VenueAdvertising() {
     {venues.length > 0 && <label>Venue <select value={venueId} onChange={(event) => setVenueId(event.target.value)}>
       {venues.map((venue) => <option key={venue.venue_id} value={venue.venue_id}>{venue.name}</option>)}
     </select></label>}
-    {venueId && <VenueEditor key={venueId} venue={venues.find((venue) => venue.venue_id === venueId)!} />}
+    {venueId && <VenueEditor key={venueId} venue={venues.find((venue) => venue.venue_id === venueId)!}
+      readOnly={getCurrentUser().role === 'PLATFORM_ADMIN'} />}
   </main>;
 }
 
-function VenueEditor({ venue }: { venue: AdvertisingVenue }) {
+function VenueEditor({ venue, readOnly }: { venue: AdvertisingVenue; readOnly: boolean }) {
   const tournaments = useTournamentStore((state) => state.tournaments);
   const [settings, setSettings] = useState<VenueBranding | null>(null);
   const [name, setName] = useState(venue.name);
@@ -60,6 +63,27 @@ function VenueEditor({ venue }: { venue: AdvertisingVenue }) {
     setBusy(true); setError(''); setStatus('');
     try { await action(); setStatus(success); } catch (failure) { setError(message(failure)); } finally { setBusy(false); }
   };
+  if (readOnly) {
+    return <>
+      {error && <p role="alert">{error}</p>}
+      {settings && <>
+        <section><h2>Venue identity</h2><p>{settings.branding?.display_name ?? venue.name}</p>
+          <p>{settings.branding?.website_url ?? 'No website set.'}</p>
+          {settings.branding?.logo_path && <img className="venue-advertising__logo"
+            src={venueAssetUrl(settings.branding.logo_path) ?? undefined} alt="Venue logo" />}
+        </section>
+        <section><h2>Advertising placements</h2>
+          {settings.placements.length ? settings.placements.map((placement) => <article key={placement.placement_id}>
+            <h3>{placement.placement_id}</h3><p>{placement.enabled && !placement.admin_disabled ? 'Enabled' : 'Not active'}</p>
+            {placement.desktop_path && <img src={venueAssetUrl(placement.desktop_path) ?? undefined}
+              alt={`${placement.placement_id} desktop placement`} />}
+            {placement.mobile_path && <img src={venueAssetUrl(placement.mobile_path) ?? undefined}
+              alt={`${placement.placement_id} mobile placement`} />}
+          </article>) : <p>No advertising placements are configured.</p>}
+        </section>
+      </>}
+    </>;
+  }
   const upload = (file: File | undefined, purpose: PlacementId | 'LOGO',
     variant: 'logo' | 'desktop' | 'mobile', callback: (path: string) => void) => {
     if (file) void run(async () => callback(await uploadVenueAsset(venue.venue_id, file, purpose, variant)), 'Image uploaded. Save changes to publish it.');

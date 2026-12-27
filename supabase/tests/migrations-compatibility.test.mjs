@@ -336,8 +336,18 @@ for (const environment of ['production-upgrade', 'fresh-staging']) test(`${envir
     await db.exec(`reset role;
       insert into auth.users (id, email) values ('66666666-6666-4666-8666-666666666666', 'manager@example.invalid');
       insert into auth.users (id, email) values ('88888888-8888-4888-8888-888888888888', 'manager-only@example.invalid');
-      update public.profiles set role = 'VENUE_ADMIN', tier = 'PRO_PLUS' where id = '66666666-6666-4666-8666-666666666666';
+      update public.profiles set role = 'VENUE_ADMIN', tier = 'VENUE' where id = '66666666-6666-4666-8666-666666666666';
       update public.profiles set role = 'VENUE_ADMIN' where id = '88888888-8888-4888-8888-888888888888';
+      insert into public.stripe_customers(user_id, stripe_customer_id, livemode)
+        values ('66666666-6666-4666-8666-666666666666', 'cus-venue-manager-fixture', false);
+      insert into public.stripe_subscriptions(
+        stripe_subscription_id, user_id, stripe_customer_id, stripe_price_id, tier, status,
+        current_period_end, livemode
+      ) values (
+        'sub-venue-manager-fixture', '66666666-6666-4666-8666-666666666666',
+        'cus-venue-manager-fixture', 'price-venue-fixture', 'VENUE', 'active',
+        now() + interval '1 day', false
+      );
       set role authenticated;
       select set_config('request.jwt.claim.sub', '66666666-6666-4666-8666-666666666666', false);
       select public.join_viewer_comments('Venue', 'Manager');`);

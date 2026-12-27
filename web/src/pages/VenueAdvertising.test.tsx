@@ -18,6 +18,13 @@ vi.mock('@/lib/venueAdvertising', () => ({
   uploadVenueAsset: vi.fn(), validateHttpsUrl: (url: string) => url.startsWith('https://'),
   venueAssetUrl: (path: string | null) => path ? `https://assets.example/${path}` : null
 }));
+vi.mock('@/lib/venuePortal', () => ({
+  listVenuePortalVenues: vi.fn().mockResolvedValue([{
+    id: 'venue-1', name: 'The Parlor Room', slug: 'parlor', contactEmail: null,
+    region: null, status: 'ACTIVE', canManage: true
+  }])
+}));
+vi.mock('@/lib/auth', () => ({ getCurrentUser: () => ({ role: 'VENUE_ADMIN' }) }));
 
 describe('venue advertising management', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });

@@ -531,6 +531,21 @@ export async function getDirectorPortalUser(): Promise<AppUser | null> {
   return user;
 }
 
+export async function getVenuePortalUser(): Promise<AppUser | null> {
+  const user = await getAuthenticatedAppUser();
+  if (!user || user.status !== 'ACTIVE' || user.id === 'guest-user') return null;
+  if (user.role === 'PLATFORM_ADMIN') {
+    return user.verified && await hasTrustedPlatformAdminSession() ? user : null;
+  }
+  if (user.role !== 'VENUE_ADMIN' || user.tier !== 'VENUE') return null;
+  if (!supabase) throw new Error('Supabase authentication is not configured.');
+
+  const { data, error } = await supabase.rpc('list_venue_portal_venues');
+  if (error) throw new Error(`Unable to verify venue portal access: ${error.message}`);
+  if (!Array.isArray(data)) throw new Error('The venue access service returned an invalid response.');
+  return data.length > 0 ? user : null;
+}
+
 export async function hasTrustedPlatformAdminSession(): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase authentication is not configured.');

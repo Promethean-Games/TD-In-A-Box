@@ -4,12 +4,17 @@ import { getCurrentUser, getUserTierLabel, hasPermission } from '@/lib/auth';
 import './Navigation.css';
 import { trackConversion } from '@/lib/conversionAnalytics';
 import { getPublicAssetPath } from '@/lib/appPaths';
+import { resolvePortalTarget } from '@/lib/portal';
 
 export default function Navigation() {
   const location = useLocation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const currentUser = getCurrentUser();
   const isPlatformAdmin = currentUser.role === 'PLATFORM_ADMIN';
+  const isVenuePortal = resolvePortalTarget(
+    window.location.hostname,
+    import.meta.env.VITE_PORTAL_TARGET
+  ) === 'venue';
   const isSignedIn = currentUser.id !== 'guest-user';
 
   useEffect(() => {
@@ -51,7 +56,16 @@ export default function Navigation() {
           className={`global-nav__links${isMenuOpen ? ' is-open' : ''}`}
           aria-label="Primary navigation"
         >
-          {isPlatformAdmin ? (
+          {isVenuePortal ? (
+            <>
+              <Link className={isActive(['/'])} aria-current={location.pathname === '/' ? 'page' : undefined} to="/">Overview</Link>
+              <Link className={isActive(['/venue/events'])} to="/venue/events">Event History</Link>
+              <Link className={isActive(['/tournaments', '/tournament'])} to="/tournaments">Tournaments &amp; Matches</Link>
+              <Link className={isActive(['/tv-guide', '/broadcast'])} to="/tv-guide">Broadcast Hub</Link>
+              <Link className={isActive(['/venue/profile'])} to="/venue/profile">Venue Profile</Link>
+              {currentUser.role === 'VENUE_ADMIN' && <Link className={isActive(['/venue/advertising'])} to="/venue/advertising">Branding &amp; Advertising</Link>}
+            </>
+          ) : isPlatformAdmin ? (
             <>
               <Link className={isActive(['/admin'])} aria-current={isActive(['/admin']) ? 'page' : undefined} to="/admin">Overview</Link>
               <Link className={isActive(['/admin', '/tournaments'])} aria-current={isActive(['/admin', '/tournaments']) ? 'page' : undefined} to="/admin">Tournaments</Link>

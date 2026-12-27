@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppLayout, selectsBrowserRouter } from './App';
 
 const state = vi.hoisted(() => ({
-  portal: 'directors' as 'directors' | 'app' | 'players' | 'tdtv',
+  portal: 'directors' as 'directors' | 'app' | 'players' | 'tdtv' | 'venue',
   requiresPasswordReset: false
 }));
 
@@ -49,6 +49,10 @@ vi.mock('@/pages/PrivacyPolicy', () => ({ default: () => null }));
 vi.mock('@/pages/TermsOfService', () => ({ default: () => <div>Terms document</div> }));
 vi.mock('@/pages/AdminConsole', () => ({ default: () => null }));
 vi.mock('@/pages/AccountPage', () => ({ default: () => null }));
+vi.mock('@/pages/VenueDashboard', () => ({ default: () => <div>Venue dashboard</div> }));
+vi.mock('@/pages/VenueProfile', () => ({ default: () => <div>Venue profile</div> }));
+vi.mock('@/pages/VenueEvents', () => ({ default: () => <div>Venue events</div> }));
+vi.mock('@/pages/VenueAdvertising', () => ({ default: () => <div>Venue advertising</div> }));
 
 function renderPath(path: string) {
   return renderToStaticMarkup(
@@ -134,5 +138,15 @@ describe('camera link routing', () => {
     expect(renderPath('/event/event-1')).toContain('Public event page');
     expect(selectsBrowserRouter('tdtv', '/')).toBe(false);
     expect(selectsBrowserRouter('tdtv', '/tdtv/channel/channel-1')).toBe(true);
+  });
+
+  it('uses protected browser routes for the Venue Manager portal', () => {
+    vi.stubGlobal('window', { location: { hostname: 'venue.watchtdtv.com' } });
+    state.portal = 'venue';
+    state.requiresPasswordReset = false;
+
+    expect(selectsBrowserRouter('venue', '/venue/events')).toBe(true);
+    expect(renderPath('/venue/events')).toContain('Protected portal');
+    expect(renderPath('/')).toContain('Protected portal');
   });
 });

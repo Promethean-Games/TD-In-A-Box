@@ -126,7 +126,7 @@ authentication initialization and password-reset gates.
   Pages to apply it; use an approved proxy/CDN if custom response headers
   become a requirement.
 
-## Director and administrator portals
+## Director, administrator and Venue Manager portals
 
 The public viewer and authenticated portals are built as separate applications:
 
@@ -135,16 +135,23 @@ The public viewer and authenticated portals are built as separate applications:
 | `watchtdtv.com` | Anonymous TDTV viewing only | `npm run build:tdtv` | Public |
 | `app.watchtdtv.com` | Tournament director workflows | `npm run build:directors` | Supabase login; TD accounts may self-register |
 | `admin.watchtdtv.com` | Platform administration only | `npm run build:admin` | Exact `info@promethean-games.com` identity with trusted `PLATFORM_ADMIN` role and verification |
+| `venue.watchtdtv.com` | Venue Manager workspace | `npm run build:venue` | Active Venue Manager assignment and Venue subscription, or trusted platform administrator |
 
-Cloudflare Pages will host both portals independently from the existing
+Cloudflare Pages hosts each portal independently from the existing
 `Promethean-Games/TD-In-A-Box` repository. The projects use root-relative
 assets and a Pages SPA fallback; `watchtdtv.com` remains on its current
 deployment. Configure each Cloudflare Pages project independently with its
-own build command and output directory. The old workflow that published to
+own build command and output directory. The Venue project is `tiab-venue`,
+uses root directory `web`, build command `npm run build:venue`, and output
+directory `dist-venue`. Its default hostname `tiab-venue.pages.dev` redirects
+to `venue.watchtdtv.com`. The existing DNS CNAME already points
+`venue.watchtdtv.com` to `tiab-venue.pages.dev`; do not modify it. The old
+workflow that published to
 separate GitHub repositories has been replaced with a non-deploying build
 validation workflow. See `CLOUDFLARE_DEPLOYMENT_GUIDE.md` for exact settings.
 
-After creating projects named `tdiab-directors` and `tdiab-admin`, first add
+After creating projects named `tdiab-directors`, `tdiab-admin`, and
+`tiab-venue`, first add
 their matching custom domains in each Cloudflare Pages project's **Custom
 domains** settings. Then configure these DNS records at Hostinger:
 
@@ -152,6 +159,7 @@ domains** settings. Then configure these DNS records at Hostinger:
 |---|---|---|---|
 | CNAME | `app` | `tdiab-directors.pages.dev` | Auto (or Hostinger default) |
 | CNAME | `admin` | `tdiab-admin.pages.dev` | Auto (or Hostinger default) |
+| CNAME | `venue` | `tiab-venue.pages.dev` | Already configured; do not modify |
 
 Wait for Cloudflare validation and TLS provisioning. If the Cloudflare
 project names differ, use their actual `*.pages.dev` hostnames. No DNS was
@@ -168,6 +176,10 @@ address remains the Supabase sign-in identifier.
 
 Add `https://admin.watchtdtv.com/` to the Supabase Auth redirect URL allowlist
 as well.
+
+Add `https://venue.watchtdtv.com/` to the same allowlist. Venue access uses the
+existing Supabase account and trusted manager role; the Venue portal does not
+provide self-signup or a separate authentication system.
 
 The admin portal has no self-signup. The existing `info@promethean-games.com`
 Supabase account must exist before applying
