@@ -62,6 +62,7 @@ export default function Navigation() {
               <Link className={isActive(['/'])} aria-current={location.pathname === '/' ? 'page' : undefined} to="/">Overview</Link>
               <Link className={isActive(['/tournaments', '/tournament'])} aria-current={isActive(['/tournaments', '/tournament']) ? 'page' : undefined} to="/tournaments">Tournaments</Link>
               <Link className={isActive(['/broadcast', '/tv-guide'])} aria-current={isActive(['/broadcast', '/tv-guide']) ? 'page' : undefined} to="/tv-guide">TDTV</Link>
+              {currentUser.role === 'VENUE_ADMIN' && <Link className={isActive(['/venue/advertising'])} to="/venue/advertising">Branding &amp; Advertising</Link>}
             </>
           )}
           {hasPermission(currentUser, 'platform.manage_users') && !isPlatformAdmin && (

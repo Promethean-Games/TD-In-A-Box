@@ -56,7 +56,8 @@ function readSnapshot(value: unknown, id: string): Tournament {
 export async function saveStandaloneTournamentSnapshot(
   tournament: Tournament,
   expectedRevision: number,
-  details?: StandaloneMatchDetails
+  details?: StandaloneMatchDetails,
+  advertisingVenueId?: string | null
 ): Promise<{ status: 'saved' | 'conflict'; revision: number; snapshot: Tournament | null; deleted: boolean }> {
   if (!supabase) throw new Error('Shared tournament storage is not configured.');
   const ownerId = getCurrentUser().id;
@@ -72,12 +73,14 @@ export async function saveStandaloneTournamentSnapshot(
     const errors = validateStandaloneMatch(details);
     if (errors.length) throw new Error(errors.join(' '));
   }
-  const { data, error } = await supabase.rpc('save_director_tournament', {
+  const ownership = Boolean(advertisingVenueId);
+  const { data, error } = await supabase.rpc(ownership ? 'save_director_tournament_with_venue' : 'save_director_tournament', {
     p_owner_id: ownerId,
     p_id: tournament.id,
     p_expected_revision: expectedRevision,
     p_snapshot: { ...snapshot(tournament), ...(details ? { standaloneDetails: details } : {}) },
-    p_delete: false
+    p_delete: false,
+    ...(ownership ? { p_venue_id: advertisingVenueId } : {})
   });
   if (error) throw new Error(`Unable to synchronize "${tournament.name}": ${error.message}`);
   if (!data || typeof data !== 'object' ||
@@ -168,12 +171,14 @@ async function performSync(ownerId: string): Promise<void> {
         result = await saveStandaloneTournamentSnapshot(tournament, sent.revision);
       }
     } else {
-      const { data, error } = await supabase.rpc('save_director_tournament', {
+      const withVenue = sent.revision === 0 && Boolean(sent.advertisingVenueId);
+      const { data, error } = await supabase.rpc(withVenue ? 'save_director_tournament_with_venue' : 'save_director_tournament', {
         p_owner_id: ownerId,
         p_id: tournament.id,
         p_expected_revision: sent.revision,
         p_snapshot: snapshot(tournament),
-        p_delete: sent.deleted
+        p_delete: sent.deleted,
+        ...(withVenue ? { p_venue_id: sent.advertisingVenueId } : {})
       });
       if (error) throw new Error(`Unable to synchronize "${tournament.name}": ${error.message}`);
       result = data as typeof result;

@@ -130,7 +130,7 @@ export type TournamentCreateConfig = Partial<Pick<Tournament,
   'isTemplate' | 'tableCount' | 'seedingMethod' | 'winnersRaceTo' | 'losersRaceTo' |
   'raceShiftStartRound' | 'winnersRaceToAfterShift' | 'losersRaceToAfterShift' |
   'location' | 'city' | 'state' | 'gameFormat' | 'venueId' | 'venueName' | 'date' | 'tocSeasonId' | 'tocEventDate'
->>;
+>> & { advertisingVenueId?: string | null };
 
 export function getTemplateAdditionalSettings(template: Tournament | undefined): TournamentCreateConfig {
   if (!template) return {};
@@ -148,6 +148,7 @@ export interface TournamentSync {
   generation: number;
   dirty: boolean;
   deleted: boolean;
+  advertisingVenueId?: string | null;
   deletionWorkflow?: 'standalone';
   conflict?: { revision: number; snapshot: Tournament | null; deleted: boolean };
 }
@@ -722,7 +723,8 @@ export class TournamentDatabase {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       sync: isSupabaseConfigured && canAccessDirectorPortal(user)
-        ? { ownerId: user.id, revision: 0, generation: 1, dirty: true, deleted: false }
+        ? { ownerId: user.id, revision: 0, generation: 1, dirty: true, deleted: false,
+          advertisingVenueId: config.advertisingVenueId }
         : undefined
     };
 

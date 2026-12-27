@@ -1,8 +1,11 @@
 # TDTV responsive advertising placement audit
 
-**Implementation update:** TDTV-08 is occupied by a fixed Par for the Course
-advertisement below comments, using the supplied desktop and mobile creatives.
-It links to Google Play in a new tab. Other placements remain proposals.
+**Implementation update:** The local venue-advertising implementation adds
+TDTV-03, TDTV-05 and TDTV-06 alongside TDTV-08. Each falls back independently
+to the existing Par for the Course creative and Google Play link. Showing all
+four placements is an implementation choice, not the ad-load recommendation
+below. Venue eligibility and local migration details are in
+[Venue advertising](docs/VENUE_ADVERTISING.md).
 
 **Scope:** public TDTV viewer and integrated Guide, assessed 2026-12-26. No advertising code, tracking, live broadcast, or production changes were made. The commercial values below are relative judgments, not forecasts or measured viewability.
 

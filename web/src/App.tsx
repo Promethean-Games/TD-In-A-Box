@@ -31,6 +31,7 @@ import PrivacyPolicy from '@/pages/PrivacyPolicy';
 import TermsOfService from '@/pages/TermsOfService';
 import AdminConsole from '@/pages/AdminConsole';
 import AccountPage from '@/pages/AccountPage';
+import VenueAdvertising from '@/pages/VenueAdvertising';
 import { resolvePortalTarget } from '@/lib/portal';
 import {
   clearOwnedTdtvBroadcasts,
@@ -213,6 +214,7 @@ export function AppLayout() {
                 <Route element={<PortalRouteGuard portal="directors" />}>
                   <Route path="/" element={<Dashboard />} />
                   <Route path="/account" element={<AccountPage />} />
+                  <Route path="/venue/advertising" element={<VenueAdvertising />} />
                   <Route path="/tournaments" element={<Tournaments />} />
                   <Route path="/toc" element={<Toc />} />
                   <Route path="/tournament/new" element={<TournamentSetup />} />
@@ -237,6 +239,7 @@ export function AppLayout() {
                 <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                 <Route path="/terms-of-service" element={<TermsOfService />} />
                 <Route path="/account" element={<AccountPage />} />
+                <Route path="/venue/advertising" element={<VenueAdvertising />} />
                 <Route element={<PortalRouteGuard portal="admin" />}>
                   <Route path="/admin/*" element={<AdminConsole />} />
                 </Route>

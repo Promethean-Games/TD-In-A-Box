@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="1200" viewBox="0 0 390 1200" role="img" aria-labelledby="title desc">
+  <title id="title">Mobile venue-branded TDTV viewer concept</title>
+  <desc id="desc">Illustrative mobile viewer for The Parlor Room in Kyle, Texas with venue advertising outside the video.</desc>
+  <rect width="390" height="1200" fill="#080f1d"/>
+  <g font-family="Arial, sans-serif">
+    <rect x="12" y="12" width="366" height="68" rx="8" fill="#172337"/>
+    <text x="26" y="54" font-size="25" font-weight="bold" fill="#f3c64f">TDTV</text>
+    <text x="244" y="46" font-size="11" font-weight="bold" fill="#e1e9f4">PROMETHEAN GAMES</text>
+    <rect x="24" y="96" width="342" height="50" rx="8" fill="#5a3826"/>
+    <text x="195" y="126" text-anchor="middle" font-size="14" font-weight="bold" fill="#ffefcb">TDTV-05 · THE PARLOR ROOM</text>
+    <rect x="12" y="160" width="366" height="222" rx="10" fill="#02060b"/>
+    <rect x="38" y="195" width="314" height="130" rx="18" fill="#174e45" stroke="#86683c" stroke-width="8"/>
+    <circle cx="160" cy="254" r="7" fill="#fff"/><circle cx="221" cy="240" r="7" fill="#e8b838"/>
+    <text x="25" y="357" font-size="13" fill="#e2e8f0">LIVE · Sample venue-managed event</text>
+    <rect x="24" y="398" width="342" height="50" rx="8" fill="#384b3b"/>
+    <text x="195" y="429" text-anchor="middle" font-size="14" font-weight="bold" fill="#f7ecd5">TDTV-03 · KYLE, TEXAS</text>
+    <rect x="12" y="464" width="366" height="113" rx="8" fill="#172337"/>
+    <text x="28" y="498" font-size="18" font-weight="bold" fill="#fff">Live chat</text>
+    <text x="28" y="533" font-size="14" fill="#b9c9dc">Join the conversation</text>
+    <rect x="24" y="593" width="342" height="50" rx="8" fill="#5a3826"/>
+    <text x="195" y="624" text-anchor="middle" font-size="14" font-weight="bold" fill="#ffefcb">TDTV-08 · THE PARLOR ROOM</text>
+    <rect x="12" y="659" width="366" height="170" rx="8" fill="#172337"/>
+    <text x="28" y="695" font-size="18" font-weight="bold" fill="#fff">Tournament Schedule</text>
+    <text x="28" y="730" font-size="14" fill="#b9c9dc">Channel 00 - TDTV Lobby</text>
+    <text x="28" y="768" font-size="14" fill="#b9c9dc">LIVE · Sample venue event</text>
+    <rect x="45" y="846" width="300" height="250" rx="8" fill="#384b3b"/>
+    <text x="195" y="960" text-anchor="middle" font-size="16" fill="#f7ecd5">TDTV-06</text>
+    <text x="195" y="992" text-anchor="middle" font-size="18" font-weight="bold" fill="#f7ecd5">THE PARLOR ROOM</text>
+    <text x="12" y="1143" font-size="12" fill="#9aabc0">CONCEPT ONLY · Sample creative; all</text>
+    <text x="12" y="1161" font-size="12" fill="#9aabc0">placements shown for illustration.</text>
+  </g>
+</svg>

@@ -9,6 +9,7 @@ import { db, type Tournament } from '@/lib/tournament';
 import { saveStandaloneTournamentSnapshot } from '@/lib/tournamentSync';
 import { prepareStandaloneTournament } from '@/lib/standaloneTournament';
 import { toLocalDateTimeInput } from '@/lib/tournamentDate';
+import { VenueEventOwnership, useVenueEventOwnership } from '@/components/VenueEventOwnership';
 import './StandaloneMatch.css';
 
 const formats: { value: StandaloneMatchDetails['breakFormat']; label: string }[] = [
@@ -27,11 +28,12 @@ function initialDetails(): StandaloneMatchDetails {
   };
 }
 
-type Pending = { tournamentId: string; requestId: string; details: StandaloneMatchDetails; version: number | null; prepare: boolean; snapshot: Tournament | null; publish: boolean; updateListing: boolean };
+type Pending = { tournamentId: string; requestId: string; details: StandaloneMatchDetails; version: number | null; prepare: boolean; snapshot: Tournament | null; publish: boolean; updateListing: boolean; advertisingVenueId: string | null };
 
 export default function StandaloneMatchSetup() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const ownership = useVenueEventOwnership();
   const [details, setDetails] = useState(initialDetails);
   const [stored, setStored] = useState<StoredStandaloneMatch | null>(null);
   const [loading, setLoading] = useState(Boolean(id));
@@ -77,7 +79,7 @@ export default function StandaloneMatchSetup() {
       if (savedRequest.current !== request.requestId && request.version === null) {
         if (!request.snapshot) throw new Error('The prepared tournament is missing.');
         const ownerId = getCurrentUser().id;
-        const result = await saveStandaloneTournamentSnapshot(request.snapshot, 0, request.details);
+        const result = await saveStandaloneTournamentSnapshot(request.snapshot, 0, request.details, request.advertisingVenueId);
         if (getCurrentUser().id !== ownerId) throw new Error('The signed-in account changed while saving the match.');
         const saved = result.snapshot;
         if (!saved || result.deleted || saved.id !== request.tournamentId ||
@@ -113,6 +115,7 @@ export default function StandaloneMatchSetup() {
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!id && (ownership.loading || ownership.error)) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const date = new Date(details.scheduledStart);
     const preparedDetails = { ...details, scheduledStart: details.scheduledStart && !Number.isNaN(date.getTime()) ? date.toISOString() : '' };
@@ -123,7 +126,7 @@ export default function StandaloneMatchSetup() {
       void submit({ tournamentId, requestId: uuid(), details: preparedDetails, version: stored?.version ?? null,
         snapshot: id ? null : prepareStandaloneTournament(tournamentId, preparedDetails),
         prepare: submitter instanceof HTMLButtonElement && submitter.value === 'prepare',
-        publish: publicListing, updateListing: publicListing || hadListing });
+        publish: publicListing, updateListing: publicListing || hadListing, advertisingVenueId: ownership.venueId || null });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to prepare the match.');
     }
@@ -139,7 +142,8 @@ export default function StandaloneMatchSetup() {
       {error && <p className="match-error" role="alert">{error}</p>}
       {pending && !busy && <button type="button" onClick={() => void submit(pending)}>Retry Save</button>}
       <form onSubmit={onSubmit}>
-        <fieldset disabled={busy || Boolean(pending)}>
+        <fieldset disabled={busy || Boolean(pending) || (!id && (ownership.loading || Boolean(ownership.error)))}>
+          {!id && <VenueEventOwnership {...ownership} />}
           <section className="match-section">
             <h2>Match Details</h2>
             <div className="match-fields">

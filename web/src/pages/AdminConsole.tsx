@@ -31,6 +31,7 @@ import AdminVenueDirectories from '@/components/AdminVenueDirectories';
 import AdminBroadcastChannels from '@/components/AdminBroadcastChannels';
 import AdminRevenue from '@/components/AdminRevenue';
 import PlatformBroadcastOverlays from '@/components/PlatformBroadcastOverlays';
+import AdminVenueAdvertising from '@/components/AdminVenueAdvertising';
 import AdminLobby from '@/components/AdminLobby';
 import { useTournamentStore } from '@/store/tournamentStore';
 import { getPublicAssetPath } from '@/lib/appPaths';
@@ -1072,6 +1073,7 @@ export default function AdminConsole() {
         {page === 'advertisements' && (
           <div className="admin-page-content">
             <PlatformBroadcastOverlays actorId={currentUser.id} />
+            <AdminVenueAdvertising />
           </div>
         )}
 

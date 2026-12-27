@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1040" viewBox="0 0 1440 1040" role="img" aria-labelledby="title desc">
+  <title id="title">Venue Branding and Advertising dashboard concept</title>
+  <desc id="desc">Illustrative manager dashboard for The Parlor Room showing venue branding, advertising controls and desktop and mobile previews.</desc>
+  <rect width="1440" height="1040" fill="#0b1220"/>
+  <g font-family="Arial, sans-serif">
+    <rect width="250" height="1040" fill="#172337"/>
+    <text x="28" y="60" font-size="27" font-weight="bold" fill="#f3c64f">TDTV</text>
+    <text x="28" y="93" font-size="15" fill="#b9c9dc">Venue Manager</text>
+    <text x="28" y="162" font-size="17" fill="#b9c9dc">Overview</text>
+    <rect x="14" y="184" width="222" height="48" rx="8" fill="#354a62"/>
+    <text x="28" y="214" font-size="16" font-weight="bold" fill="#fff">Branding &amp; Advertising</text>
+    <text x="282" y="64" font-size="31" font-weight="bold" fill="#fff">Branding &amp; Advertising</text>
+    <text x="282" y="97" font-size="16" fill="#b9c9dc">The Parlor Room · Kyle, TX · Sample venue</text>
+    <rect x="282" y="125" width="1126" height="243" rx="12" fill="#172337"/>
+    <text x="310" y="164" font-size="21" font-weight="bold" fill="#fff">Venue identity</text>
+    <text x="310" y="201" font-size="14" fill="#b9c9dc">Display name</text>
+    <rect x="310" y="211" width="430" height="44" rx="7" fill="#f7fafc"/>
+    <text x="326" y="239" font-size="16" fill="#172337">The Parlor Room</text>
+    <text x="310" y="282" font-size="14" fill="#b9c9dc">Website URL</text>
+    <rect x="310" y="292" width="430" height="44" rx="7" fill="#f7fafc"/>
+    <text x="326" y="320" font-size="16" fill="#516377">https://example.com</text>
+    <circle cx="846" cy="245" r="61" fill="#5a3826" stroke="#edc877" stroke-width="3"/>
+    <text x="846" y="240" text-anchor="middle" font-size="16" font-weight="bold" fill="#fff1cd">PARLOR</text>
+    <text x="846" y="262" text-anchor="middle" font-size="16" font-weight="bold" fill="#fff1cd">ROOM</text>
+    <rect x="944" y="208" width="200" height="44" rx="7" fill="#e6bf58"/>
+    <text x="1044" y="236" text-anchor="middle" font-size="16" font-weight="bold" fill="#111">Upload venue logo</text>
+    <text x="944" y="280" font-size="14" fill="#b9c9dc">PNG, JPG or WebP</text>
+    <text x="282" y="415" font-size="22" font-weight="bold" fill="#fff">Advertising placements</text>
+    <rect x="282" y="437" width="1126" height="425" rx="12" fill="#172337"/>
+    <text x="310" y="476" font-size="20" font-weight="bold" fill="#fff">TDTV-08 · Below comments</text>
+    <text x="310" y="506" font-size="15" fill="#b9c9dc">Recommended: desktop 970 × 90 · mobile 320 × 50</text>
+    <rect x="310" y="526" width="630" height="70" rx="7" fill="#5a3826"/>
+    <text x="625" y="568" text-anchor="middle" font-size="20" font-weight="bold" fill="#ffefcb">THE PARLOR ROOM · KYLE, TX</text>
+    <text x="310" y="620" font-size="14" fill="#b9c9dc">Desktop preview</text>
+    <rect x="973" y="526" width="217" height="70" rx="7" fill="#5a3826"/>
+    <text x="1082" y="568" text-anchor="middle" font-size="15" font-weight="bold" fill="#ffefcb">PARLOR ROOM</text>
+    <text x="973" y="620" font-size="14" fill="#b9c9dc">Mobile preview</text>
+    <rect x="310" y="646" width="185" height="42" rx="7" fill="#e6bf58"/><text x="402" y="673" text-anchor="middle" font-size="15" font-weight="bold" fill="#111">Replace desktop</text>
+    <rect x="509" y="646" width="185" height="42" rx="7" fill="#e6bf58"/><text x="601" y="673" text-anchor="middle" font-size="15" font-weight="bold" fill="#111">Replace mobile</text>
+    <rect x="708" y="646" width="105" height="42" rx="7" fill="#354a62"/><text x="760" y="673" text-anchor="middle" font-size="15" fill="#fff">Remove</text>
+    <text x="310" y="727" font-size="14" fill="#b9c9dc">Destination URL · HTTPS</text>
+    <rect x="310" y="738" width="430" height="44" rx="7" fill="#f7fafc"/><text x="326" y="766" font-size="15" fill="#516377">https://example.com</text>
+    <text x="768" y="727" font-size="14" fill="#b9c9dc">Image alt text</text>
+    <rect x="768" y="738" width="430" height="44" rx="7" fill="#f7fafc"/><text x="784" y="766" font-size="15" fill="#172337">The Parlor Room in Kyle, Texas</text>
+    <text x="310" y="826" font-size="16" fill="#a6e2ba">● Enabled</text>
+    <text x="282" y="908" font-size="16" fill="#b9c9dc">Also available: TDTV-03 · Under video   |   TDTV-05 · Above video   |   TDTV-06 · Below schedule</text>
+    <rect x="282" y="938" width="170" height="42" rx="7" fill="#e6bf58"/><text x="367" y="965" text-anchor="middle" font-size="15" font-weight="bold" fill="#111">Save changes</text>
+    <rect x="468" y="938" width="210" height="42" rx="7" fill="#354a62"/><text x="573" y="965" text-anchor="middle" font-size="15" fill="#fff">Restore defaults</text>
+    <text x="282" y="1015" font-size="14" fill="#9aabc0">CONCEPT ONLY · Sample venue, placeholder logo and example URL; not a screenshot of a working dashboard.</text>
+  </g>
+</svg>

@@ -14,6 +14,7 @@ import {
 } from '@/lib/subscription';
 import { getChannelRegistry } from '@/lib/channel';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
+import { VenueEventOwnership, useVenueEventOwnership } from '@/components/VenueEventOwnership';
 import { listTocSeasons, tournamentFallsInSeason, type TocSeason } from '@/lib/toc';
 import './TournamentSetup.css';
 
@@ -68,6 +69,7 @@ function FieldLabel({ label, hint, htmlFor }: { label: string; hint: string; htm
 
 export default function TournamentSetup() {
   const navigate = useNavigate();
+  const ownership = useVenueEventOwnership();
   const { tournaments, createTournament } = useTournamentStore();
   const [name, setName] = useState('');
   const [format, setFormat] = useState<TournamentFormat>('SINGLE_ELIMINATION');
@@ -194,6 +196,7 @@ export default function TournamentSetup() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (ownership.loading || ownership.error) return;
     if (!canSubmitTournament) {
       alert(`Enter a tournament name and location, and a whole number of payout positions from 1 to ${payoutPositionLimit}.`);
       return;
@@ -243,6 +246,7 @@ export default function TournamentSetup() {
         state,
         gameFormat: gameFormat || undefined,
         venueId: resolvedVenue?.id ?? (venueId || null),
+        advertisingVenueId: ownership.venueId || null,
         venueName: finalVenueName,
         date: eventDateTime ? new Date(eventDateTime).toISOString() : new Date().toISOString(),
         tocSeasonId: includeInToc ? tocSeasonId : null,
@@ -787,10 +791,11 @@ export default function TournamentSetup() {
           </div>
 
           <div className="form-actions">
+          <VenueEventOwnership {...ownership} />
           <button
             type="submit"
             className={`primary-btn create-tournament-btn ${canSubmitTournament ? 'ready' : ''}`}
-            disabled={loading || !canSubmitTournament}
+            disabled={loading || !canSubmitTournament || ownership.loading || Boolean(ownership.error)}
           >
             {loading ? 'Creating...' : 'Create Tournament'}
           </button>

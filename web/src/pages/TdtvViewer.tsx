@@ -37,6 +37,9 @@ import { useReportViewerPresence } from '@/lib/viewerPresence';
 import { isCompletedTdtvChannel, loadLobbyConfiguration } from '@/lib/tdtvLobby';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { getTdtvBroadcastByChannelId } from '@/lib/broadcastDirectory';
+import VenueAdvertisement from '@/components/VenueAdvertisement';
+import { venueAssetUrl } from '@/lib/venueAdvertising';
+import { useVenueAdvertising } from '@/lib/useVenueAdvertising';
 import { formatScheduledTime, getScheduledEvents, scheduleStatus, type ScheduledEvent } from '@/lib/tdtvEventSchedule';
 import WebrtcDiagnosticsPanel from '@/components/WebrtcDiagnosticsPanel';
 import { initialRelayHealth } from '@/lib/relayHealth';
@@ -272,6 +275,9 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
   const isLobbyChannel = activeChannel.id === TDTV_LOOP_CHANNEL_ID;
   const activeLobbySlide = lobbySlides[lobbySlideIndex % Math.max(1, lobbySlides.length)] ?? null;
   const activePublication = getBroadcastPublicationByChannelId(activeChannel.id, isPublicTdtvSite);
+  const advertisingKey = !selectedEvent && !isLobbyChannel ? activePublication?.broadcastId : undefined;
+  const advertising = useVenueAdvertising(advertisingKey);
+  const venueLogo = venueAssetUrl(advertising?.branding?.logo_path);
   const standalone = usePublicStandaloneMatch(isLobbyChannel ? undefined : activePublication?.broadcastId);
   const directoryEntry = getTdtvBroadcastByChannelId(activeChannel.id);
   const completionKey = `${activeChannel.id}:${directoryEntry?.broadcastId ?? ''}:${directoryEntry?.status ?? ''}:${directoryEntry?.updatedAt ?? ''}`;
@@ -735,6 +741,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
         {isPlayerPortal && <Link className="viewer-account-link" to="/">Player dashboard</Link>}
         <img className="viewer-header-logo viewer-header-logo--promethean" src={getPublicAssetPath('images/promethean-header-logo.png')} alt="Promethean Games" />
       </header>
+      {venueLogo && <div className="viewer-venue-brand"><img src={venueLogo} alt={`${advertising?.branding?.display_name} logo`} /></div>}
 
       <div className="viewer-layout">
         <main className="viewer-main">
@@ -746,6 +753,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
               setSelectedEventId(null);
               navigate(`/tdtv/channel/${target}`);
             }} /> : <>
+          <VenueAdvertisement id="TDTV-05" placement={advertising?.placements.find((item) => item.placement_id === 'TDTV-05')} />
           <section className={`viewer-player ${tdLogos?.bottom_right_path ? 'viewer-player--td-bottom-logo' : ''} ${activeIntro ? 'viewer-player--intro' : ''} ${(isStandalonePresentation || activeIntro) && !isLobbyChannel ? 'viewer-player--standalone' : ''}`} ref={playerRef}
             onPointerMove={controls.show} onPointerDown={controls.start}
             onFocusCapture={controls.focus} onBlurCapture={controls.blur}>
@@ -843,26 +851,14 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
               </button>
             </div>}
           </section>
+          <VenueAdvertisement id="TDTV-03" placement={advertising?.placements.find((item) => item.placement_id === 'TDTV-03')} />
           {!isLobbyChannel && <WebrtcDiagnosticsPanel role="viewer" value={relayHealth} playback={playbackHealth} />}
           <TdtvChat
             key={`chat-${activePublication?.broadcastId ?? 'inactive'}`}
             tournamentId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
             isLive={isChatLive}
           />
-          <a
-            className="viewer-ad-08"
-            href="https://play.google.com/store/apps/details?id=com.parforthecourse.app"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Advertisement: Par for the Course on Google Play (opens in a new tab)"
-          >
-            <picture>
-              <source media="(max-width: 600px)" srcSet={getPublicAssetPath('images/par-for-the-course-mobile.png')}
-                width="320" height="50" />
-              <img src={getPublicAssetPath('images/par-for-the-course-desktop.png')} width="970" height="90"
-                alt="Par for the Course: play 18 holes on your pool table. Get it on Google Play." loading="lazy" />
-            </picture>
-          </a>
+          <VenueAdvertisement id="TDTV-08" placement={advertising?.placements.find((item) => item.placement_id === 'TDTV-08')} />
           {!standalone.record && <TdtvBracket
             key={`bracket-${activePublication?.broadcastId ?? 'inactive'}`}
             broadcastId={isLobbyChannel ? null : activePublication?.broadcastId ?? null}
@@ -927,6 +923,7 @@ export default function TdtvViewer({ eventChannelId }: { eventChannelId?: string
               </div>
             ) : null}
           </div>
+          <VenueAdvertisement id="TDTV-06" placement={advertising?.placements.find((item) => item.placement_id === 'TDTV-06')} />
         </aside>
 
       </div>
