@@ -25,7 +25,15 @@ test('push subscriptions are private and assignments are queued once and fenced 
     `);
     await db.exec(await readFile(new URL('../migrations/20261227020000_tournament_notification_identity.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../migrations/20261227030000_tournament_web_push.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../migrations/20261228010000_tournament_notification_roster_status.sql', import.meta.url), 'utf8'));
     await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${owner}',false)`);
+    const initial = await db.query(`select * from public.list_tournament_notification_roster('${tournament}') order by player_id`);
+    assert.deepEqual(initial.rows, [
+      { player_id: 'a', alert_status: 'not_enrolled' }, { player_id: 'b', alert_status: 'not_enrolled' }
+    ]);
+    await db.exec(`select set_config('request.jwt.claim.sub','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',false)`);
+    await assert.rejects(db.query(`select * from public.list_tournament_notification_roster('${tournament}')`), /authorized/);
+    await db.exec(`select set_config('request.jwt.claim.sub','${owner}',false)`);
     const token = (await db.query(`select public.issue_tournament_notification_credential('${tournament}','a') as value`)).rows[0].value;
     await db.exec('reset role; set role anon');
     await assert.rejects(db.exec('select * from public.tournament_push_subscriptions'), /permission denied/);
@@ -41,6 +49,11 @@ test('push subscriptions are private and assignments are queued once and fenced 
     await db.exec(`update public.tournaments set sync_snapshot=jsonb_set(sync_snapshot,'{matches,0,state}','"READY"')`);
     await db.exec(`update public.tournaments set sync_snapshot=jsonb_set(sync_snapshot,'{name}','"Updated"')`);
     assert.equal((await db.query('select count(*)::int as n from public.tournament_push_queue')).rows[0].n, 1);
+    await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${owner}',false)`);
+    const queued = await db.query(`select * from public.list_tournament_notification_roster('${tournament}') order by player_id`);
+    assert.equal(queued.rows[0].alert_status, 'queued');
+    assert.equal(queued.rows[1].alert_status, 'not_enrolled');
+    await db.exec('reset role');
     await db.exec('set role service_role');
     const jobs = (await db.query('select * from public.claim_tournament_push_jobs()')).rows;
     assert.equal(jobs.length, 1);
@@ -77,5 +90,16 @@ test('push subscriptions are private and assignments are queued once and fenced 
     const active = await db.query(`select table_number from public.tournament_push_queue
       where kind='assignment' and finished_at is null`);
     assert.deepEqual(active.rows.map(row => row.table_number), ['5']);
+    await db.exec('set role service_role');
+    const activeJob = (await db.query('select * from public.claim_tournament_push_jobs()')).rows[0];
+    await db.query(`select public.finish_tournament_push_job($1,'accepted')`, [activeJob.id]);
+    await db.exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub','${owner}',false)`);
+    const accepted = await db.query(`select * from public.list_tournament_notification_roster('${tournament}') where player_id='a'`);
+    assert.equal(accepted.rows[0].alert_status, 'accepted');
+    await db.exec('reset role; set role anon');
+    await db.query('select public.acknowledge_tournament_notification($1,$2,$3)', [token, 'm1', '5']);
+    await db.exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub','${owner}',false)`);
+    const acknowledged = await db.query(`select * from public.list_tournament_notification_roster('${tournament}') where player_id='a'`);
+    assert.equal(acknowledged.rows[0].alert_status, 'acknowledged');
   } finally { await db.close(); }
 });

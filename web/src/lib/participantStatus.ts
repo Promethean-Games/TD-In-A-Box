@@ -64,3 +64,20 @@ export async function listParticipantAcknowledgments(tournamentId: string): Prom
   if (!Array.isArray(data)) throw new Error('Invalid acknowledgment response.');
   return data.map((item: { player_id?: unknown }) => item.player_id).filter((value): value is string => typeof value === 'string');
 }
+
+export type ParticipantAlertStatus = 'not_enrolled' | 'enabled' | 'queued' | 'accepted' | 'failed' | 'acknowledged';
+
+export async function listParticipantAlertStatuses(tournamentId: string): Promise<Record<string, ParticipantAlertStatus>> {
+  const { data, error } = await client().rpc('list_tournament_notification_roster', { p_tournament_id: tournamentId });
+  if (error) throw new Error(error.message);
+  const statuses: ParticipantAlertStatus[] = ['not_enrolled', 'enabled', 'queued', 'accepted', 'failed', 'acknowledged'];
+  if (!Array.isArray(data)) throw new Error('Invalid notification status response.');
+  const result: Record<string, ParticipantAlertStatus> = {};
+  for (const item of data) {
+    if (!item || typeof item.player_id !== 'string' || !statuses.includes(item.alert_status)) {
+      throw new Error('Invalid notification status response.');
+    }
+    result[item.player_id] = item.alert_status;
+  }
+  return result;
+}

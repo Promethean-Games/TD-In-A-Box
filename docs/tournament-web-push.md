@@ -7,10 +7,17 @@ matching VAPID keys in the function and portal builds, and a periodic dispatcher
 Do not deploy the partial feature before verifying the migration history and
 testing a real push on an authorized device.
 
+The local `20261228010000_tournament_notification_roster_status.sql` migration
+adds director-only roster status for enrollment, queued jobs, push-service
+acceptance, failures, and current acknowledgments. The interface polls these
+states; it does not yet provide real-time acknowledgment updates. An enabled
+subscription is not proof of device delivery.
+
 Production inspection on 2026-12-27 found both notification migrations absent
-from migration history even though their tables and functions already exist.
-Do not replay these `CREATE` migrations against that state or repair migration
-history; reconcile it with a reviewed forward-only migration.
+from migration history even though their objects already existed. Their
+definitions were compared with the migrations and the two matching history
+entries were reconciled without replaying the SQL. Do not replay these `CREATE`
+migrations against that production state.
 
 Generate one VAPID key pair in a private terminal:
 
@@ -64,7 +71,7 @@ select cron.schedule(
   $job$
     select net.http_post(
       url := 'https://krzzosdfqsnanaffrbps.supabase.co/functions/v1/tournament-push',
-      headers := '{"Content-Type":"application/json"}'::jsonb,
+      headers := jsonb_build_object('Content-Type', 'application/json'),
       body := jsonb_build_object(
         'action', 'dispatch',
         'secret', (select decrypted_secret from vault.decrypted_secrets

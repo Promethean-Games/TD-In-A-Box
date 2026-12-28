@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import type { Player } from '@/lib/tournament';
-import { issueParticipantLink, listParticipantAcknowledgments } from '@/lib/participantStatus';
+import { issueParticipantLink, listParticipantAlertStatuses, type ParticipantAlertStatus } from '@/lib/participantStatus';
 import './ParticipantStatusLink.css';
 
 export function ParticipantStatusLink({ tournamentId, players }: { tournamentId: string; players: Player[] }) {
@@ -10,19 +10,19 @@ export function ParticipantStatusLink({ tournamentId, players }: { tournamentId:
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [acknowledged, setAcknowledged] = useState<string[]>([]);
+  const [statuses, setStatuses] = useState<Record<string, ParticipantAlertStatus>>({});
   const [statusError, setStatusError] = useState('');
 
   useEffect(() => {
     let active = true;
     const refresh = async () => {
       try {
-        const values = await listParticipantAcknowledgments(tournamentId);
-        if (active) { setAcknowledged(values); setStatusError(''); }
+        const values = await listParticipantAlertStatuses(tournamentId);
+        if (active) { setStatuses(values); setStatusError(''); }
       } catch (failure) {
         if (active) {
-          setAcknowledged([]);
-          setStatusError(failure instanceof Error ? failure.message : 'Unable to load acknowledgments.');
+          setStatuses({});
+          setStatusError(failure instanceof Error ? failure.message : 'Unable to load notification status.');
         }
       }
     };
@@ -57,8 +57,16 @@ export function ParticipantStatusLink({ tournamentId, players }: { tournamentId:
       {busy ? 'Creating…' : 'Create notification QR code'}
     </button>
     {error && <p role="alert">{error}</p>}
-    {statusError && <p role="alert">Acknowledgments unavailable: {statusError}</p>}
-    {acknowledged.length > 0 && <p role="status">On the way: {players.filter((player) => acknowledged.includes(player.id)).map((player) => player.displayName).join(', ')}</p>}
+    {statusError && <p role="alert">Notification status unavailable: {statusError}</p>}
+    {Object.keys(statuses).length > 0 && <ul aria-label="Player notification status">
+      {players.filter((player) => statuses[player.id]).map((player) => {
+        const labels: Record<ParticipantAlertStatus, string> = {
+          not_enrolled: 'Not enrolled', enabled: 'Notifications enabled', queued: 'Queued',
+          accepted: 'Sent to push service', failed: 'Failed', acknowledged: 'On the way'
+        };
+        return <li key={player.id}>{player.displayName}: {labels[statuses[player.id]]}</li>;
+      })}
+    </ul>}
     {qr && <img src={qr} alt="Private participant status QR code" width="280" height="280" />}
     {link && <p>Private link: <input aria-label="Private participant link" readOnly value={link} /></p>}
   </section>;
