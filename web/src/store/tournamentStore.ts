@@ -52,6 +52,7 @@ export interface TournamentStore {
   generateBracket: (tournamentId: string) => void;
   startTournament: (tournamentId: string) => void;
   completeMatch: (tournamentId: string, matchId: string, winnerId: string, score?: string) => void;
+  updateRaceSettings: (tournamentId: string, winnersRaceTo: number, losersRaceTo: number) => void;
   hydrate: () => void;
   reset: () => void;
   clearError: () => void;
@@ -333,6 +334,22 @@ export const useTournamentStore = create<TournamentStore>()(
             }));
           } catch (error) {
             set({ error: `Failed to complete match: ${error}`, loading: false });
+          }
+        },
+
+        updateRaceSettings: (tournamentId, winnersRaceTo, losersRaceTo) => {
+          set({ loading: true, error: null });
+          try {
+            const tournament = db.getById(tournamentId);
+            if (!tournament) throw new Error('Tournament not found');
+            const updated = TournamentEngine.updateRaceSettings(tournament, winnersRaceTo, losersRaceTo);
+            set((state) => ({
+              currentTournament: updated,
+              tournaments: state.tournaments.map((t) => (t.id === updated.id ? updated : t)),
+              loading: false
+            }));
+          } catch (error) {
+            set({ error: `Failed to update race settings: ${error}`, loading: false });
           }
         },
 

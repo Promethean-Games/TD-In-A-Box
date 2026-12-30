@@ -184,7 +184,7 @@ describe('viewer match overlay', () => {
     expect(markup).toContain('Round 2 • Match 3');
     expect(markup).toContain('WAITING FOR LIVE');
     expect(markup.indexOf('WAITING FOR LIVE')).toBeLessThan(markup.indexOf('Alice'));
-    expect(markup).toContain('<span>Race</span><strong>2</strong>');
+    expect(markup).toContain('<span>Race to</span><strong>2</strong>');
     expect(markup).toContain('broadcast-lower-third__center');
   });
 });

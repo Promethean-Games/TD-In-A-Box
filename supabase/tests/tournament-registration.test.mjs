@@ -245,3 +245,44 @@ for (const idType of ['text', 'uuid']) test(`account devices receive assignments
     await assert.rejects(rpc('send_tournament_notification', tid, 'announcement', null, 'late'), /no longer active/);
   } finally { await db.close(); }
 });
+
+for (const idType of ['text', 'uuid']) test(`race targets follow bracket side and pinned matches in notifications and public brackets (${idType} ids)`, async () => {
+  const env = await setup(idType); const { db, as, rpc, admin } = env;
+  try {
+    const code = await open(env, { requiresApproval: false });
+    await join(env, alice, code, 'Alice');
+    await rpc('save_account_push_subscription', endpoint('phone'), KEY, AUTH);
+    await join(env, bob, code, 'Bob');
+    const [a, b] = (await entries(env)).map((row) => row.playerId);
+    await admin(`create table public.tdtv_broadcast_directory (broadcast_id uuid, status text)`);
+    await admin(`alter table public.tdtv_broadcasts add column broadcast_id uuid, add column owner_id uuid`);
+    await db.exec(await readFile(new URL('../migrations/20261231010000_match_race_targets.sql', import.meta.url), 'utf8'));
+    const update = (path, value) => admin(
+      `update public.tournaments set sync_snapshot=jsonb_set(sync_snapshot,'{${path}}',$1::jsonb) where id='${tid}'`,
+      [JSON.stringify(value)]);
+    const drain = async () => {
+      const jobs = [];
+      for (;;) {
+        const job = (await admin('select * from public.claim_participant_push_job()'))[0];
+        if (!job) return jobs;
+        jobs.push(job);
+        await rpc('finish_participant_push_job', job.id, 'accepted');
+      }
+    };
+    await update('format', 'DOUBLE_ELIMINATION');
+    await update('winnersRaceTo', 3);
+    await update('losersRaceTo', 2);
+    await update('players', [{ id: a, displayName: 'Alice Player' }, { id: b, displayName: 'Michael Davis' }]);
+    const match = { id: 'm1', stage: 'LOSERS', state: 'PENDING', round: 1, slot: 0, entrants: [a, b] };
+    await update('matches', [match, { ...match, id: 'm2', stage: 'WINNERS', entrants: [], raceTo: 7 }]);
+    await update('status', 'ACTIVE');
+    await drain();
+    await update('tableAssignments', { 4: 'm1' });
+    const [assigned] = await drain();
+    assert.equal(assigned.body, 'Table 4 against Michael Davis. Race to 2.');
+
+    await as(null);
+    const bracket = await rpc('get_public_tournament_bracket', code);
+    assert.deepEqual(bracket.matches.map((row) => row.raceTo), [2, 7]);
+  } finally { await db.close(); }
+});

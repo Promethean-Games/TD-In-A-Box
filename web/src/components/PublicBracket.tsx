@@ -30,6 +30,7 @@ export default function PublicBracket({ bracket, playerId }: { bracket: Bracket;
                   const name = id ? names.get(id) ?? 'Player' : match.state === 'BYE' ? 'Bye' : 'To be decided';
                   return <span key={index}>{id && id === match.winnerId ? <strong>{name} ✓</strong> : name}</span>;
                 })}
+                {match.raceTo && match.state !== 'BYE' && <span className="join-muted">Race to {match.raceTo}</span>}
                 {match.score && <span className="join-muted">Score {match.score}</span>}
                 {table && match.state !== 'COMPLETE' && match.state !== 'COMPLETED' && <span>Table {table}</span>}
               </div>

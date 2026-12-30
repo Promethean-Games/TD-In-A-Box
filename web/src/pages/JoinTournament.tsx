@@ -9,6 +9,7 @@ import {
   REGISTRATION_STATE_LABELS, canJoin, formatWhen, joinPath, registrationRpc, signInPath,
   type MyTournament, type ParticipantProfile, type PublicBracket as Bracket, type TournamentCard
 } from '@/lib/registration';
+import { formatRaceSummary } from '@/lib/tournament';
 import { usePolled, useSessionUser } from '@/lib/registrationHooks';
 import '@/components/Join.css';
 
@@ -148,7 +149,7 @@ export default function JoinTournament() {
             {match && <>
               <div><dt>Opponent</dt><dd>{match.opponent ?? 'To be decided'}</dd></div>
               <div><dt>Table</dt><dd>{match.table ?? 'Not assigned yet'}</dd></div>
-              <div><dt>Race</dt><dd>{match.race ?? 'Ask the director'}</dd></div>
+              <div><dt>Race</dt><dd>{match.race ? `Race to ${match.race}` : 'Ask the director'}</dd></div>
               <div><dt>Bracket position</dt><dd>{[match.stage && label(match.stage), `Round ${match.round}`].filter(Boolean).join(' · ')}</dd></div>
               <div><dt>Score</dt><dd>{match.score ?? 'Not reported'}</dd></div>
               <div><dt>Status</dt><dd>{label(match.state)}</dd></div>
@@ -216,8 +217,7 @@ export default function JoinTournament() {
           <div><dt>Entry fee</dt><dd>{tournament.entryFee == null || tournament.entryFee === '' ? 'Ask the director' : `$${tournament.entryFee}`}</dd></div>
           <div><dt>Game</dt><dd>{tournament.game ?? '—'}</dd></div>
           <div><dt>Format</dt><dd>{tournament.format ? label(tournament.format) : '—'}</dd></div>
-          <div><dt>Winners race</dt><dd>{tournament.winnersRaceTo ?? '—'}</dd></div>
-          <div><dt>Losers race</dt><dd>{tournament.losersRaceTo ?? '—'}</dd></div>
+          <div><dt>Race</dt><dd>{formatRaceSummary(tournament) ?? '—'}</dd></div>
           <div><dt>Players</dt><dd>{tournament.registered} of {tournament.capacity}</dd></div>
           <div><dt>Director</dt><dd>{tournament.directorSlug
             ? <Link to={`/director/${tournament.directorSlug}`}>{tournament.directorName ?? 'Tournament Director'}</Link>

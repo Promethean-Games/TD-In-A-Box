@@ -1,4 +1,4 @@
-import { getModifiedEliminationRacePlan, type Match, type Player, type Tournament } from '@/lib/tournament';
+import { getMatchRaceTo, type Match, type Player, type Tournament } from '@/lib/tournament';
 import type { BroadcastPlayerScore } from '@/lib/broadcast';
 
 export function getBroadcastTableMatch(matches: Match[], tableNumber: number | null, assignments?: Record<string, string>): Match | null {
@@ -25,7 +25,5 @@ export function getBroadcastMatchPlayers(match: Match | null, players: Player[])
 }
 
 export function getBroadcastMatchRaceTo(match: Match | null, tournament: Tournament): number | undefined {
-  if (!match) return undefined;
-  const plan = getModifiedEliminationRacePlan(tournament, match.round);
-  return match.stage === 'LOSERS' ? plan.losersRaceTo : plan.winnersRaceTo;
+  return match ? getMatchRaceTo(tournament, match) : undefined;
 }

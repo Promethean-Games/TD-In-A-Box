@@ -167,12 +167,11 @@ npx supabase link --project-ref krzzosdfqsnanaffrbps
 npx supabase migration list
 ```
 
-Continue only if the three migrations in section 4 are the only pending ones. Otherwise stop and
-reconcile first; earlier production history did not match the installed objects.
+**Do not run `supabase db push` against production.** On 2026-12-30 all three migrations in
+section 4 were verified as installed and matching, but they and many older migrations are not
+recorded in migration history, so a push would try to replay them.
 
 ```powershell
-npx supabase db push --dry-run
-npx supabase db push
 npx supabase functions deploy tournament-push --project-ref krzzosdfqsnanaffrbps --no-verify-jwt --use-api
 gh secret set VITE_WEB_PUSH_PUBLIC_KEY
 ```

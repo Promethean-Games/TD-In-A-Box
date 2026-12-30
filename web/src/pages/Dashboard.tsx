@@ -7,6 +7,7 @@ import { trackConversion } from '@/lib/conversionAnalytics';
 import { getPublicAssetPath } from '@/lib/appPaths';
 import { getOpenStandaloneMatches, type StoredStandaloneMatch } from '@/lib/standaloneMatchApi';
 import { standaloneMatchTitle } from '@/lib/standaloneMatch';
+import { formatRaceSummary } from '@/lib/tournament';
 import './Dashboard.css';
 
 export default function Dashboard() {
@@ -168,6 +169,7 @@ export default function Dashboard() {
                         <div className="meta">
                           <span className="status-pill">{String(tournament.status)}</span>
                           <span>{tournament.format}</span>
+                          {formatRaceSummary(tournament) && <span>{formatRaceSummary(tournament)}</span>}
                         </div>
                         <h4>{tournament.name}</h4>
                         <div className="item-stats">

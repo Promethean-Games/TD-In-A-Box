@@ -54,6 +54,8 @@ export interface Match {
   loserDestination?: string | null;
   sourceDependencies?: string[];
   resolvedDependencies?: string[];
+  /** Pinned when race settings change after this match started; otherwise derived from the tournament. */
+  raceTo?: number;
 }
 
 export function getTournamentMatchQueue(matches: Match[]): Match[] {
@@ -408,6 +410,28 @@ export function getModifiedEliminationRacePlan(
   };
 }
 
+function isRaceValue(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 11;
+}
+
+export function getMatchRaceTo(
+  tournament: Parameters<typeof getModifiedEliminationRacePlan>[0],
+  match: Pick<Match, 'round' | 'stage' | 'raceTo'>
+): number {
+  if (isRaceValue(match.raceTo)) return match.raceTo;
+  const plan = getModifiedEliminationRacePlan(tournament, match.round);
+  return match.stage === 'LOSERS' ? plan.losersRaceTo : plan.winnersRaceTo;
+}
+
+/** "Race to 3", or "Race 3/2" (winners/losers) when the sides differ. */
+export function formatRaceSummary(tournament: { format?: string | null; winnersRaceTo?: unknown; losersRaceTo?: unknown }): string | null {
+  const winners = Number(tournament.winnersRaceTo);
+  const losers = Number(tournament.losersRaceTo);
+  if (!isRaceValue(winners) || tournament.format === 'CHIP_TOURNAMENT') return null;
+  const twoSided = tournament.format === 'DOUBLE_ELIMINATION' || tournament.format === 'MODIFIED_ELIMINATION';
+  return twoSided && isRaceValue(losers) && losers !== winners ? `Race ${winners}/${losers}` : `Race to ${winners}`;
+}
+
 const VALID_TOURNAMENT_FORMATS = new Set<TournamentFormat>([
   'SINGLE_ELIMINATION',
   'DOUBLE_ELIMINATION',
@@ -459,7 +483,8 @@ export function normalizeMatch(match: Partial<Match> | null | undefined, fallbac
     winnerDestination: match?.winnerDestination ?? null,
     loserDestination: match?.loserDestination ?? null,
     sourceDependencies: Array.isArray(match?.sourceDependencies) ? match.sourceDependencies : [],
-    resolvedDependencies: Array.isArray(match?.resolvedDependencies) ? match.resolvedDependencies : []
+    resolvedDependencies: Array.isArray(match?.resolvedDependencies) ? match.resolvedDependencies : [],
+    ...(isRaceValue(match?.raceTo) ? { raceTo: match.raceTo } : {})
   };
 }
 
@@ -864,7 +889,7 @@ export class TournamentEngine {
     let matches: Match[] = tournament.matches.map((match) => {
       if (match.id === bye.id) return { ...match, entrants: [...match.entrants, player.id], state: 'PENDING', winnerId: null, loserId: null, result: null };
       if (!affected.has(match.id)) return match;
-      return { ...match, entrants: [], state: 'PENDING', winnerId: null, loserId: null, result: null, resolvedDependencies: [] };
+      return { ...match, entrants: [], state: 'PENDING', winnerId: null, loserId: null, result: null, resolvedDependencies: [], raceTo: undefined };
     });
     if (tournament.format === 'DOUBLE_ELIMINATION') {
       for (const source of matches.filter((match) => !affected.has(match.id) && (match.state === 'COMPLETE' || match.state === 'BYE'))) {
@@ -1118,6 +1143,34 @@ export class TournamentEngine {
       }))
     );
     return { totalPool, payouts, calculation };
+  }
+
+  /** Changes race targets for unstarted matches; started and completed matches keep theirs. */
+  static applyRaceSettings(tournament: Tournament, winnersRaceTo: number, losersRaceTo: number): Tournament {
+    if (tournament.format !== 'SINGLE_ELIMINATION' && tournament.format !== 'DOUBLE_ELIMINATION') {
+      throw new Error('Race settings can only be changed for single and double elimination.');
+    }
+    if (tournament.eventType === 'STANDALONE_MATCH' || tournament.status === 'COMPLETED') {
+      throw new Error('Race settings cannot be changed for this event.');
+    }
+    const losers = tournament.format === 'DOUBLE_ELIMINATION' ? losersRaceTo : winnersRaceTo;
+    if (!isRaceValue(winnersRaceTo) || !isRaceValue(losers)) {
+      throw new Error('Race settings must be whole numbers from 1 to 11.');
+    }
+    const onTable = new Set(tournament.status === 'ACTIVE'
+      ? Object.values(assignTournamentTables(tournament.matches, tournament.tableCount, tournament.tableAssignments))
+      : []);
+    const matches = tournament.matches.map((match) => {
+      const started = match.state === 'COMPLETE' || match.state === 'IN_PROGRESS' ||
+        (tournament.status === 'ACTIVE' && match.state === 'READY') ||
+        (match.state !== 'BYE' && onTable.has(match.id));
+      return started ? { ...match, raceTo: getMatchRaceTo(tournament, match) } : { ...match, raceTo: undefined };
+    });
+    return { ...tournament, matches, winnersRaceTo, losersRaceTo: losers };
+  }
+
+  static updateRaceSettings(tournament: Tournament, winnersRaceTo: number, losersRaceTo: number): Tournament {
+    return db.update(this.applyRaceSettings(tournament, winnersRaceTo, losersRaceTo));
   }
 
   static completeMatch(tournament: Tournament, matchId: string, winnerId: string, score: string = ''): Tournament {

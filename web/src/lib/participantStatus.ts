@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { getModifiedEliminationRacePlan, type Tournament } from './tournament';
+import { getMatchRaceTo, type Tournament } from './tournament';
 
 export interface ParticipantStatus {
   tournamentName: string;
@@ -7,7 +7,7 @@ export interface ParticipantStatus {
   game: string | null;
   status: string;
   playerName: string;
-  match: { id: string; state: string; table: string | null; opponent: string | null; round?: number; stage?: string } | null;
+  match: { id: string; state: string; table: string | null; opponent: string | null; round?: number; stage?: string; raceTo?: number | null } | null;
   raceSettings?: Pick<Tournament, 'format' | 'winnersRaceTo' | 'losersRaceTo' | 'raceShiftStartRound' |
     'winnersRaceToAfterShift' | 'losersRaceToAfterShift'>;
 }
@@ -21,8 +21,9 @@ export function participantRaceTo(status: ParticipantStatus): number | null {
     !(settings.raceShiftStartRound === null || (Number.isInteger(settings.raceShiftStartRound) && settings.raceShiftStartRound > 0))) {
     return null;
   }
-  const plan = getModifiedEliminationRacePlan(settings, match.round!);
-  return match.stage === 'LOSERS' ? plan.losersRaceTo : plan.winnersRaceTo;
+  return getMatchRaceTo(settings, {
+    round: match.round!, stage: match.stage === 'LOSERS' ? 'LOSERS' : undefined, raceTo: match.raceTo ?? undefined
+  });
 }
 
 function client() {

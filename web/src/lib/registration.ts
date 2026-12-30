@@ -40,6 +40,7 @@ export interface BracketMatch {
   entrants: (string | null)[];
   winnerId: string | null;
   score: string | null;
+  raceTo?: number | null;
 }
 
 export interface PublicBracket {

@@ -26,7 +26,7 @@ describe('broadcast preview overlay', () => {
     expect(markup).toContain('Bob');
     expect(markup).not.toContain('>2</span>');
     expect(markup).toContain('Round 1 • Match 1');
-    expect(markup).toContain('<span>Race</span><strong>2</strong>');
+    expect(markup).toContain('<span>Race to</span><strong>2</strong>');
     expect(markup).not.toContain('Player A');
   });
 

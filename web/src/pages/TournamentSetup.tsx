@@ -16,6 +16,7 @@ import { getChannelRegistry } from '@/lib/channel';
 import PremiumFeatureOffer from '@/components/PremiumFeatureOffer';
 import { VenueEventOwnership, useVenueEventOwnership } from '@/components/VenueEventOwnership';
 import { listTocSeasons, tournamentFallsInSeason, type TocSeason } from '@/lib/toc';
+import RaceSettingsFields, { type RaceSettings } from '@/components/RaceSettingsFields';
 import './TournamentSetup.css';
 
 const FORMATS: { value: TournamentFormat; label: string; description: string; accent: string }[] = [
@@ -81,6 +82,7 @@ export default function TournamentSetup() {
   const [payoutPositions, setPayoutPositions] = useState<number>(3);
   const [tableCount, setTableCount] = useState<number>(1);
   const [raceTo, setRaceTo] = useState<number>(1);
+  const [doubleRace, setDoubleRace] = useState<RaceSettings>({ independent: false, winners: 1, losers: 1 });
   const [isRaceMenuOpen, setIsRaceMenuOpen] = useState(false);
   const [winnersRaceTo, setWinnersRaceTo] = useState<number>(1);
   const [losersRaceTo, setLosersRaceTo] = useState<number>(1);
@@ -170,6 +172,8 @@ export default function TournamentSetup() {
     setPayoutPositions(Math.max(1, Number(template.payoutPositions || 3)));
     setTableCount(Math.max(1, Number(template.tableCount || 1)));
     setRaceTo(templateRaceTo);
+    const templateLosers = Math.max(1, Math.min(11, Number(template.losersRaceTo) || templateRaceTo));
+    setDoubleRace({ independent: templateLosers !== templateRaceTo, winners: templateRaceTo, losers: templateLosers });
     setLocation(template.location || '');
     setCity(template.city || '');
     setState(template.state || '');
@@ -236,8 +240,10 @@ export default function TournamentSetup() {
         payoutPositions,
         tableCount: Math.max(1, Number(tableCount) || 1),
         isTemplate: canSaveTemplate && saveAsTemplate,
-        winnersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedWinnersRace : raceTo,
-        losersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedLosersRace : raceTo,
+        winnersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedWinnersRace
+          : format === 'DOUBLE_ELIMINATION' ? doubleRace.winners : raceTo,
+        losersRaceTo: format === 'MODIFIED_ELIMINATION' ? normalizedLosersRace
+          : format === 'DOUBLE_ELIMINATION' ? (doubleRace.independent ? doubleRace.losers : doubleRace.winners) : raceTo,
         raceShiftStartRound: format === 'MODIFIED_ELIMINATION' ? normalizedShiftRound : null,
         winnersRaceToAfterShift: format === 'MODIFIED_ELIMINATION' ? normalizedWinnersRaceAfterShift : 1,
         losersRaceToAfterShift: format === 'MODIFIED_ELIMINATION' ? normalizedLosersRaceAfterShift : 1,
@@ -723,31 +729,37 @@ export default function TournamentSetup() {
                 />
               </div>
 
-              <div className="form-group compact">
-                <FieldLabel
-                  htmlFor="race-to"
-                  label="Race"
-                  hint="How many games a player must win to take a match."
-                />
-                <select
-                  id="race-to"
-                  className="form-input"
-                  value={raceTo}
-                  onChange={(event) => {
-                    const nextRace = Number(event.target.value);
-                    setRaceTo(nextRace);
-                    setWinnersRaceTo(nextRace);
-                    setLosersRaceTo(nextRace);
-                    setWinnersRaceToAfterShift(nextRace);
-                    setLosersRaceToAfterShift(nextRace);
-                  }}
-                >
-                  {Array.from(new Set([1, 2, 3, 5, 7, 11, raceTo])).sort((a, b) => a - b).map((race) => (
-                    <option key={race} value={race}>{race}</option>
-                  ))}
-                </select>
-              </div>
+              {format !== 'DOUBLE_ELIMINATION' && (
+                <div className="form-group compact">
+                  <FieldLabel
+                    htmlFor="race-to"
+                    label="Race"
+                    hint="How many games a player must win to take a match."
+                  />
+                  <select
+                    id="race-to"
+                    className="form-input"
+                    value={raceTo}
+                    onChange={(event) => {
+                      const nextRace = Number(event.target.value);
+                      setRaceTo(nextRace);
+                      setWinnersRaceTo(nextRace);
+                      setLosersRaceTo(nextRace);
+                      setWinnersRaceToAfterShift(nextRace);
+                      setLosersRaceToAfterShift(nextRace);
+                    }}
+                  >
+                    {Array.from(new Set([1, 2, 3, 5, 7, 11, raceTo])).sort((a, b) => a - b).map((race) => (
+                      <option key={race} value={race}>{race}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
+
+            {format === 'DOUBLE_ELIMINATION' && (
+              <RaceSettingsFields twoSided value={doubleRace} onChange={setDoubleRace} />
+            )}
 
             <div className="prize-pool-preview" role="status" aria-live="polite">
               <span className="label">Prize Pool Entry / Player</span>

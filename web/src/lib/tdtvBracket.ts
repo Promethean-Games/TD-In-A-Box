@@ -14,6 +14,7 @@ export interface PublicBracketMatch {
   winnerId: string | null;
   state: 'PENDING' | 'READY' | 'IN_PROGRESS' | 'COMPLETE' | 'BYE';
   score: string | null;
+  raceTo?: number;
 }
 
 export interface PublicBracket {
@@ -60,7 +61,8 @@ export async function loadTdtvBracket(broadcastId: string): Promise<PublicBracke
       entrants: match.entrants,
       winnerId: match.winnerId,
       state: match.state as PublicBracketMatch['state'],
-      score: match.score
+      score: match.score,
+      ...(Number.isInteger(match.raceTo) ? { raceTo: match.raceTo as number } : {})
     };
   });
   return { name: data.name, bracketGenerated: data.bracketGenerated, players, matches };

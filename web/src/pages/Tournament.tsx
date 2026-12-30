@@ -72,6 +72,8 @@ import {
   getTournamentMatchQueue,
   getTournamentCityState,
   assignTournamentTables,
+  formatRaceSummary,
+  getMatchRaceTo,
   getModifiedEliminationRacePlan,
   normalizePayoutPercentages
 } from '@/lib/tournament';
@@ -119,6 +121,7 @@ import { useBroadcastController } from '@/lib/useBroadcastController';
 import { useBroadcastViewerCount } from '@/lib/viewerPresence';
 import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
+import RaceSettingsEditor from '@/components/RaceSettingsEditor';
 import { getBroadcastMatchPlayers, getBroadcastMatchRaceTo, getBroadcastTableMatch, getNextBroadcastMatch } from '@/lib/broadcastMatch';
 import { ParticipantStatusLink } from '@/components/ParticipantStatusLink';
 import RegistrationManager from '@/components/RegistrationManager';
@@ -268,6 +271,7 @@ export default function Tournament() {
     startTournament,
     completeMatch,
     updateTournament,
+    updateRaceSettings,
     error,
     clearError
   } = useTournamentStore();
@@ -804,9 +808,7 @@ export default function Tournament() {
       round: activeMatch?.round ?? null,
       stage: activeMatch?.stage ?? null,
       players: replayPlayers,
-      raceTo: activeMatch?.stage === 'LOSERS'
-        ? currentTournament?.losersRaceTo ?? null
-        : currentTournament?.winnersRaceTo ?? null,
+      raceTo: currentTournament ? getBroadcastMatchRaceTo(activeMatch, currentTournament) ?? null : null,
       matchStatus: activeMatch?.state ?? null,
       ...(currentTournament?.eventType === 'STANDALONE_MATCH' ? {
         standalone: previewStandaloneMatch?.tournamentId === currentTournament.id
@@ -2174,7 +2176,8 @@ export default function Tournament() {
     const match = matches.find((entry) => entry.id === matchId);
     const winner = players.find((player) => player.id === winnerId);
     const confirmed = window.confirm(
-      `Confirm winner${winner?.displayName ? `: ${winner.displayName}` : ''} for Round ${match?.round ?? '-'} Match ${(match?.slot ?? 0) + 1}?\n\n` +
+      `Confirm winner${winner?.displayName ? `: ${winner.displayName}` : ''} for Round ${match?.round ?? '-'} Match ${(match?.slot ?? 0) + 1}` +
+        `${match && currentTournament.format !== 'CHIP_TOURNAMENT' ? ` (Race to ${getMatchRaceTo(currentTournament, match)})` : ''}?\n\n` +
         'This updates the bracket and cannot be undone automatically.'
     );
     if (!confirmed) return;
@@ -3723,7 +3726,8 @@ export default function Tournament() {
   const activeProgressRoundMatchCount = activeProgressRound
     ? matches.filter((match) => match.round === activeProgressRound).length
     : 0;
-  const tournamentMetaLine = `${formatLabel(currentTournament.format)} • ${players.length} players • ${tableLimit} table${tableLimit === 1 ? '' : 's'}`;
+  const tournamentMetaLine = `${formatLabel(currentTournament.format)} • ${players.length} players • ${tableLimit} table${tableLimit === 1 ? '' : 's'}${
+    formatRaceSummary(currentTournament) ? ` • ${formatRaceSummary(currentTournament)}` : ''}`;
   const tournamentStatusLabel =
     currentTournament.status === 'ACTIVE'
       ? 'Active'
@@ -3775,10 +3779,8 @@ export default function Tournament() {
   const focusedRacePlan = focusMatch
     ? getModifiedEliminationRacePlan(currentTournament, focusMatch.round)
     : getModifiedEliminationRacePlan(currentTournament, 1);
-  const getFocusedRaceLabel = () => {
-    if (currentTournament.format !== 'MODIFIED_ELIMINATION') return 'Race to 1';
-    return `W ${focusedRacePlan.winnersRaceTo} • L ${focusedRacePlan.losersRaceTo}`;
-  };
+  const getRaceLabel = (match: typeof matches[number] | null) =>
+    currentTournament.format === 'CHIP_TOURNAMENT' || !match ? '' : `Race to ${getMatchRaceTo(currentTournament, match)}`;
   const handleCarouselScroll = () => {
     matchCarouselScrollTracker.onScroll(() => {
       const track = matchCarouselTrackRef.current;
@@ -5313,7 +5315,7 @@ export default function Tournament() {
                               </span>
                             </div>
                           </div>
-                          <small>Round {match.round} • Match {match.slot + 1}</small>
+                          <small>Round {match.round} • Match {match.slot + 1}{getRaceLabel(match) && ` • ${getRaceLabel(match)}`}</small>
                           {getDisplayEntrants(match).map((entrant, entrantIndex) => (
                             <span
                               key={`live-${entrant.key}`}
@@ -5377,7 +5379,7 @@ export default function Tournament() {
                       </div>
                       <div className="match-race-pill">
                         <Info size={15} strokeWidth={2.2} />
-                        <span>{getFocusedRaceLabel()}</span>
+                        <span>{getRaceLabel(focusMatch) || 'Chip play'}</span>
                       </div>
                     </div>
                     <div className="match-score-stage">
@@ -5466,6 +5468,15 @@ export default function Tournament() {
                   <p className="bracket-empty-copy">No actionable matches right now. Winners appear here as rounds progress.</p>
                 )}
               </section>
+
+              {!isStandalone && !isTournamentReadOnly &&
+                (currentTournament.format === 'SINGLE_ELIMINATION' || currentTournament.format === 'DOUBLE_ELIMINATION') && (
+                <RaceSettingsEditor
+                  key={`${currentTournament.id}-${currentTournament.winnersRaceTo}-${currentTournament.losersRaceTo}`}
+                  tournament={currentTournament}
+                  onApply={(winners, losers) => updateRaceSettings(currentTournament.id, winners, losers)}
+                />
+              )}
 
               <details className={`bracket-setup-card bracket-accordion ${!canCreateBracket ? 'bracket-setup-card--locked' : ''}`}>
                 <summary className="bracket-accordion-summary">
@@ -5594,6 +5605,7 @@ export default function Tournament() {
                                 <h4>{bracketGroupTitle(round.stage, round.round)}</h4>
                                 {round.matches.map((match) => (
                                   <div key={match.id} className="bracket-match-card">
+                                    {match.state !== 'BYE' && <small className="bracket-match-race">{getRaceLabel(match)}</small>}
                                     {match.state === 'BYE' && match.entrants.length === 0 && (
                                       <span className="bracket-empty-position">BYE · Empty position</span>
                                     )}
@@ -5640,6 +5652,7 @@ export default function Tournament() {
                     <h4>{bracketGroupTitle(round.stage, round.round)}</h4>
                     {round.matches.map((match) => (
                       <div key={`expanded-${match.id}`} className="bracket-match-card">
+                        {match.state !== 'BYE' && <small className="bracket-match-race">{getRaceLabel(match)}</small>}
                         {match.state === 'BYE' && match.entrants.length === 0 && (
                           <span className="bracket-empty-position">BYE · Empty position</span>
                         )}

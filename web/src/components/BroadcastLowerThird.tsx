@@ -47,7 +47,7 @@ export default function BroadcastLowerThird({ frame, status }: BroadcastLowerThi
             </div>
           ))}
           <div className="broadcast-lower-third__center">
-            {frame.raceTo != null ? <><span>Race</span><strong>{frame.raceTo}</strong></> : null}
+            {frame.raceTo != null ? <><span>Race to</span><strong>{frame.raceTo}</strong></> : null}
           </div>
         </div>
       )}

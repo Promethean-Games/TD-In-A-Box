@@ -4,6 +4,7 @@ import {
   REGISTRATION_STATE_LABELS, formatWhen, joinPath, registrationRpc, signInPath,
   type ParticipationHistory, type TournamentCard
 } from '@/lib/registration';
+import { formatRaceSummary } from '@/lib/tournament';
 import { usePolled, useSessionUser } from '@/lib/registrationHooks';
 import '@/components/Join.css';
 
@@ -46,7 +47,8 @@ export default function TournamentDirectory({ kind }: { kind: 'venue' | 'directo
       {list.data.tournaments.map((tournament) => (
         <article className="join-card" key={tournament.code}>
           <h2>{tournament.name}</h2>
-          <p>{formatWhen(tournament)}{tournament.venueName ? ` · ${tournament.venueName}` : ''}</p>
+          <p>{formatWhen(tournament)}{tournament.venueName ? ` · ${tournament.venueName}` : ''}
+            {formatRaceSummary(tournament) ? ` · ${formatRaceSummary(tournament)}` : ''}</p>
           <p className={`join-badge join-badge--${tournament.registrationState.toLowerCase()}`}>{REGISTRATION_STATE_LABELS[tournament.registrationState]}</p>
           <p className="join-muted">{tournament.registered} of {tournament.capacity} players</p>
           <Link className="join-button join-button--primary" to={joinPath(tournament.code)}>View tournament</Link>

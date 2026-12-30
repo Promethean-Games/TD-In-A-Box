@@ -1,0 +1,7 @@
+.race-settings { display: grid; gap: 12px; margin-bottom: 16px; }
+.race-settings__mode { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.race-settings__mode legend { font-weight: 700; margin-bottom: 4px; }
+.race-settings__mode label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.race-settings__mode input { width: 20px; height: 20px; }
+.race-settings__selects { display: flex; flex-wrap: wrap; gap: 12px; }
+.race-settings__selects > label { display: grid; gap: 4px; min-width: 140px; }

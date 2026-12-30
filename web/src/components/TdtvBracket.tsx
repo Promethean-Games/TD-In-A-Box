@@ -42,6 +42,7 @@ export function TdtvBracketBoard({ bracket }: { bracket: PublicBracket }) {
             <div className="tdtv-bracket__match" key={match.id}>
               <span className="tdtv-bracket__match-label">
                 Match {match.slot + 1} · {match.state.replace('_', ' ')}
+                {match.raceTo && match.state !== 'BYE' ? ` · Race to ${match.raceTo}` : ''}
               </span>
               {[0, 1].map((index) => {
                 const entrant = match.entrants[index];
