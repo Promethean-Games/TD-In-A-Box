@@ -656,6 +656,10 @@ export async function signUpWithEmail(email: string, password: string, username:
 
 export async function signOutCurrentUser(): Promise<void> {
   if (isSupabaseConfigured && supabase) {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const { detachAccountPush } = await import('./accountPush');
+      await detachAccountPush();
+    }
     const { error } = await supabase.auth.signOut();
     if (error) {
       throw new Error(error.message);

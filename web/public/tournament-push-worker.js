@@ -45,8 +45,11 @@ self.addEventListener('push', (event) => {
     await self.registration.showNotification(data.title.slice(0, 100), {
       body: data.body.slice(0, 240),
       tag: typeof data.tag === 'string' ? data.tag.slice(0, 100) : undefined,
-      data: { credentialId: typeof data.credentialId === 'string' && /^[0-9a-f]{64}$/.test(data.credentialId)
-        ? data.credentialId : null }
+      data: {
+        credentialId: typeof data.credentialId === 'string' && /^[0-9a-f]{64}$/.test(data.credentialId)
+          ? data.credentialId : null,
+        path: typeof data.path === 'string' && /^\/join\/[0-9A-F]{8}$/.test(data.path) ? data.path : null
+      }
     });
   })());
 });
@@ -54,11 +57,13 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
+    const path = event.notification.data && event.notification.data.path;
     const id = event.notification.data && event.notification.data.credentialId;
     const credential = typeof id === 'string' && /^[0-9a-f]{64}$/.test(id)
       ? await participantLinkStore('get', id) : null;
-    const destination = typeof credential === 'string' && /^[0-9a-f]{64}$/.test(credential)
-      ? `/participant-status#${credential}` : '/participant-status';
+    const destination = typeof path === 'string' && /^\/join\/[0-9A-F]{8}$/.test(path) ? path
+      : typeof credential === 'string' && /^[0-9a-f]{64}$/.test(credential)
+        ? `/participant-status#${credential}` : '/participant-status';
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const current = windows.find((client) => {
       const url = new URL(client.url);

@@ -104,3 +104,48 @@ Deno.test('participant test requests do not dispatch other players jobs', async 
     }
   }
 });
+
+Deno.test('account notifications are dispatched with their public tournament path and expiry recorded', async () => {
+  const savedFetch = globalThis.fetch;
+  const oldSend = webpush.sendNotification;
+  const oldVapid = webpush.setVapidDetails;
+  const names = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'WEB_PUSH_SUBJECT', 'WEB_PUSH_PUBLIC_KEY',
+    'WEB_PUSH_PRIVATE_KEY', 'TOURNAMENT_PUSH_DISPATCH_SECRET'];
+  const previous = new Map(names.map((name) => [name, Deno.env.get(name)]));
+  let claims = 0;
+  const results: string[] = [];
+  const payloads: string[] = [];
+  try {
+    for (const name of names) Deno.env.set(name, name === 'SUPABASE_URL' ? 'https://db.example.test' : 'test-value');
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const path = String(input).split('/').pop() ?? '';
+      if (path === 'claim_participant_push_job') {
+        return Response.json(claims < 2 ? [{ id: ++claims, endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+          p256dh: 'key', auth_secret: 'auth', title: 'TDTV', body: 'Table 4.', path: '/join/ABCD1234' }] : []);
+      }
+      if (path === 'finish_participant_push_job') results.push(JSON.parse(String(init?.body)).p_result);
+      return Response.json(path === 'claim_tournament_push_jobs' ? [] : null);
+    }) as typeof fetch;
+    webpush.setVapidDetails = () => {};
+    webpush.sendNotification = (_subscription: unknown, data: unknown) => {
+      payloads.push(String(data));
+      return payloads.length === 1 ? Promise.resolve({ statusCode: 201, body: '', headers: {} })
+        : Promise.reject(Object.assign(new Error('gone'), { statusCode: 410 }));
+    };
+    const response = await tournamentPushHandler(new Request('https://function.example.test', {
+      method: 'POST', body: JSON.stringify({ action: 'dispatch', secret: 'test-value' })
+    }));
+    if (response.status !== 200 || JSON.parse(payloads[0]).path !== '/join/ABCD1234' ||
+        results.join() !== 'accepted,expired') {
+      throw new Error('Account notifications were not dispatched correctly.');
+    }
+  } finally {
+    globalThis.fetch = savedFetch;
+    webpush.sendNotification = oldSend;
+    webpush.setVapidDetails = oldVapid;
+    for (const [name, value] of previous) {
+      if (value === undefined) Deno.env.delete(name);
+      else Deno.env.set(name, value);
+    }
+  }
+});

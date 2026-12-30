@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { copyFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,3 +20,5 @@ if (build.error) throw build.error;
 if (build.status !== 0) process.exit(build.status ?? 1);
 
 writeFileSync(resolve(webDirectory, 'dist-tdtv', 'CNAME'), 'watchtdtv.com\n');
+// Static hosting serves 404.html for deep links such as /join/CODE, so it must load the app.
+copyFileSync(resolve(webDirectory, 'dist-tdtv', 'index.html'), resolve(webDirectory, 'dist-tdtv', '404.html'));

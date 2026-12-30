@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { signInWithEmail, signOutCurrentUser } from '@/lib/auth';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { hasViewerProfile, joinViewerComments, registerViewer } from '@/lib/viewerAuth';
+import { safeReturnPath } from '@/lib/registration';
 import './Login.css';
 
 export default function ViewerLogin() {
@@ -22,9 +23,11 @@ export default function ViewerLogin() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [joining, setJoining] = useState(false);
-  const destination = typeof location.state?.returnTo === 'string'
-    && location.state.returnTo.startsWith('/') && !location.state.returnTo.startsWith('//')
-    ? location.state.returnTo : isPlayerPortal ? '/' : '/tdtv';
+  const destination = safeReturnPath(location.state?.returnTo)
+    ?? safeReturnPath(new URLSearchParams(location.search).get('returnTo'))
+    ?? (isPlayerPortal ? '/' : '/tdtv');
+  // Any account can join tournaments, so a viewer (comment) profile is only needed for commenting.
+  const forTournament = /^\/(join|venue|director|my-tournaments)(\/|\?|$)/.test(destination);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -38,7 +41,7 @@ export default function ViewerLogin() {
         await registerViewer({ firstName, lastName, location: viewerLocation, email, password });
       } else {
         const user = await signInWithEmail(email, password);
-        if (!isPlayerPortal && !(await hasViewerProfile(user.id))) {
+        if (!isPlayerPortal && !forTournament && !(await hasViewerProfile(user.id))) {
           setJoining(true);
           setBusy(false);
           return;
@@ -70,9 +73,9 @@ export default function ViewerLogin() {
     <div className="login-page">
       <div className="login-card">
         <div className="login-copy">
-          <span className="login-eyebrow">{isPlayerPortal ? 'Player portal' : 'TDTV comments'}</span>
-          <h1>{isPlayerPortal ? 'Sign in to your player account' : joining || mode === 'register' ? 'Create your viewer profile' : 'Sign in to comment'}</h1>
-          <p>{isPlayerPortal ? 'Manage your account, view your tournament history, and watch TDTV.' : 'Viewer profiles are for commenting. Viewer comments show only your first name. TD accounts can also sign in and comment under their TD name.'}</p>
+          <span className="login-eyebrow">{forTournament ? 'Tournament registration' : isPlayerPortal ? 'Player portal' : 'TDTV comments'}</span>
+          <h1>{forTournament ? (mode === 'register' ? 'Create your account to join' : 'Sign in to join') : isPlayerPortal ? 'Sign in to your player account' : joining || mode === 'register' ? 'Create your viewer profile' : 'Sign in to comment'}</h1>
+          <p>{forTournament ? 'Use one account for every tournament. You will return to the tournament after signing in.' : isPlayerPortal ?  'Manage your account, view your tournament history, and watch TDTV.' : 'Viewer profiles are for commenting. Viewer comments show only your first name. TD accounts can also sign in and comment under their TD name.'}</p>
         </div>
         {!isSupabaseConfigured && <div className="login-notice login-notice--warning">Sign-in is currently unavailable.</div>}
         {error && <div className="login-notice login-notice--error" role="alert">{error}</div>}
@@ -102,7 +105,7 @@ export default function ViewerLogin() {
           </div>
           </>}
           <button type="submit" className="login-submit" disabled={!isSupabaseConfigured || busy}>
-            {busy ? 'Please wait...' : joining || mode === 'register' ? 'Create viewer profile' : 'Sign in'}
+            {busy ? 'Please wait...' : joining || mode === 'register' ? (forTournament ? 'Create account' : 'Create viewer profile') : 'Sign in'}
           </button>
         </form>
         <div className="login-footer">

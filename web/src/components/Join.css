@@ -1,0 +1,39 @@
+.join-page { width: min(100%, 720px); margin: 0 auto; padding: 16px 16px 48px; color: var(--text-primary); display: grid; gap: 16px; font-size: 1.05rem; }
+.join-card { background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px; display: grid; gap: 12px; min-width: 0; }
+.join-card h1, .join-card h2, .join-card h3, .join-card p { margin: 0; overflow-wrap: anywhere; }
+.join-muted { color: var(--text-secondary); }
+.join-badge { justify-self: start; padding: 6px 12px; border-radius: 999px; border: 2px solid var(--info); font-weight: 800; }
+.join-badge--open, .join-badge--enabled, .join-badge--confirmed { border-color: var(--success); }
+.join-badge--waitlist, .join-badge--waitlisted, .join-badge--pending, .join-badge--advance { border-color: var(--warning); }
+.join-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0; }
+.join-facts dt { color: var(--text-muted); font-size: 0.85rem; }
+.join-facts dd { margin: 2px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.join-actions { display: grid; gap: 10px; }
+.join-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.join-button { min-height: 52px; padding: 12px 18px; border-radius: var(--radius-md); border: 2px solid var(--border); background: var(--surface-hover); color: var(--text-primary); font-weight: 800; font-size: 1.05rem; cursor: pointer; text-align: center; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.join-button--primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.join-button:disabled { opacity: 0.55; cursor: not-allowed; }
+.join-button:focus-visible, .join-field input:focus-visible, .join-field select:focus-visible, .join-field textarea:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
+.join-field { display: grid; gap: 6px; font-weight: 700; }
+.join-field input, .join-field select, .join-field textarea { min-height: 50px; width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 2px solid var(--border); background: var(--surface); color: var(--text-primary); font-size: 1.05rem; box-sizing: border-box; }
+.join-check { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.join-check input { width: 24px; height: 24px; }
+.join-error { border: 2px solid var(--error); border-radius: var(--radius-sm); padding: 12px; }
+.join-success { border: 2px solid var(--success); border-radius: var(--radius-sm); padding: 12px; }
+.join-avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
+.join-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.join-list li { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; display: grid; gap: 6px; }
+.join-bracket { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px; }
+.join-bracket__round { min-width: 180px; display: grid; gap: 8px; }
+.join-bracket__match { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px; display: grid; gap: 2px; }
+.join-bracket__match--mine { border: 3px solid var(--warning); background: var(--primary-muted); }
+.join-dialog { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.8); display: grid; place-items: center; padding: 16px; overflow: auto; }
+.join-dialog > div { width: min(100%, 420px); background: var(--surface-elevated); border: 2px solid var(--border); border-radius: var(--radius-lg); padding: 20px; display: grid; gap: 14px; }
+.join-qr { width: min(100%, 320px); justify-self: center; background: #fff; border-radius: var(--radius-sm); }
+.join-qr-fullscreen { position: fixed; inset: 0; z-index: 1001; background: #fff; color: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; }
+.join-qr-fullscreen img { width: min(92vw, 78vh); }
+@media print {
+  body.printing-qr * { visibility: hidden; }
+  body.printing-qr .join-qr-fullscreen, body.printing-qr .join-qr-fullscreen * { visibility: visible; }
+  body.printing-qr .join-qr-fullscreen button { display: none; }
+}

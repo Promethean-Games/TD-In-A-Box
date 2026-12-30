@@ -121,6 +121,7 @@ import TdLogoManager from '@/components/TdLogoManager';
 import type { TdBroadcastLogos } from '@/lib/tdBroadcastLogos';
 import { getBroadcastMatchPlayers, getBroadcastMatchRaceTo, getBroadcastTableMatch, getNextBroadcastMatch } from '@/lib/broadcastMatch';
 import { ParticipantStatusLink } from '@/components/ParticipantStatusLink';
+import RegistrationManager from '@/components/RegistrationManager';
 import { getNumberedRosterName, hasRosterName } from '@/lib/rosterNames';
 import { registerTournamentPlayer } from '@/lib/playerRegistration';
 import LocalHighlightReel from '@/components/LocalHighlightReel';
@@ -3971,8 +3972,19 @@ export default function Tournament() {
 
           {workflowTab === 'ROSTER' && (
             <div className="roster-builder">
-              {!isTournamentReadOnly && isSupabaseConfigured && currentTournament.sync &&
-                <ParticipantStatusLink tournamentId={currentTournament.id} players={players} />}
+              {!isTournamentReadOnly && isSupabaseConfigured && currentTournament.sync && <>
+                <RegistrationManager
+                  key={currentTournament.id}
+                  tournamentId={currentTournament.id}
+                  players={players}
+                  bracketGenerated={currentTournament.bracketGenerated}
+                  onRosterChange={(updated) => updateTournament(currentTournament.id, { players: updated })}
+                />
+                <details>
+                  <summary>Personal player links (legacy)</summary>
+                  <ParticipantStatusLink tournamentId={currentTournament.id} players={players} />
+                </details>
+              </>}
               <form onSubmit={(event) => void handleAddPlayer(event)} className="add-player-form">
                 <input
                   type="text"

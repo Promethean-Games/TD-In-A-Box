@@ -1,0 +1,10 @@
+{
+  "name": "TDTV Tournaments",
+  "short_name": "TDTV",
+  "start_url": "/my-tournaments",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#070d14",
+  "theme_color": "#070d14",
+  "icons": [{ "src": "/favicon-tdtv.png", "sizes": "256x256", "type": "image/png" }]
+}

@@ -73,6 +73,42 @@ async function dispatch(): Promise<void> {
   }
 }
 
+type AccountJob = {
+  id: number;
+  endpoint: string;
+  p256dh: string;
+  auth_secret: string;
+  title: string;
+  body: string;
+  path: string;
+};
+
+async function dispatchAccounts(): Promise<void> {
+  const key = required('SUPABASE_SERVICE_ROLE_KEY');
+  webpush.setVapidDetails(required('WEB_PUSH_SUBJECT'), required('WEB_PUSH_PUBLIC_KEY'), required('WEB_PUSH_PRIVATE_KEY'));
+  const deadline = Date.now() + 45_000;
+  for (let count = 0; count < 200 && Date.now() < deadline; count++) {
+    // Claiming also discards stale jobs, so each claimed job is current.
+    const job = (await rpc('claim_participant_push_job', {}, key) as AccountJob[] | null)?.[0];
+    if (!job) break;
+    let result: 'accepted' | 'expired' | 'retry' | 'failed' = 'failed';
+    try {
+      if (!safeEndpoint(job.endpoint)) throw new Error('Invalid push endpoint.');
+      await webpush.sendNotification(
+        { endpoint: job.endpoint, keys: { p256dh: job.p256dh, auth: job.auth_secret } },
+        JSON.stringify({ title: job.title, body: job.body, tag: `tdtv-${job.id}`, path: job.path }),
+        { TTL: 120, timeout: 10000 }
+      );
+      result = 'accepted';
+    } catch (error) {
+      const status = typeof error === 'object' && error !== null && 'statusCode' in error ? Number(error.statusCode) : 0;
+      result = status === 404 || status === 410 ? 'expired' :
+        status === 0 || status === 429 || status >= 500 ? 'retry' : 'failed';
+    }
+    await rpc('finish_participant_push_job', { p_id: job.id, p_result: result }, key);
+  }
+}
+
 export async function tournamentPushHandler(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return reply(405, { error: 'Method not allowed.' });
@@ -86,6 +122,8 @@ export async function tournamentPushHandler(request: Request): Promise<Response>
       if (!body.secret || body.secret !== required('TOURNAMENT_PUSH_DISPATCH_SECRET')) return reply(401, { error: 'Unauthorized.' });
     } else return reply(400, { error: 'Invalid request.' });
     await dispatch();
+    // A database without the account notification migration must not break personal-link delivery.
+    await dispatchAccounts().catch(() => console.error('[tournament-push] account dispatch failed'));
     return reply(200, { ok: true });
   } catch {
     console.error('[tournament-push] request failed');

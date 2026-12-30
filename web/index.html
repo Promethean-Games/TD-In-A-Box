@@ -19,6 +19,10 @@
           );
           return;
         }
+        const manifest = document.createElement('link');
+        manifest.rel = 'manifest';
+        manifest.href = '/manifest.webmanifest';
+        document.head.appendChild(manifest);
         if (window.location.pathname.startsWith('/event/')) return;
 
         const title = 'TDTV | Live Billiards Tournaments';

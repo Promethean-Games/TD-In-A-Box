@@ -36,6 +36,9 @@ import VenueDashboard from '@/pages/VenueDashboard';
 import VenueProfile from '@/pages/VenueProfile';
 import VenueEvents from '@/pages/VenueEvents';
 import ParticipantStatus from '@/pages/ParticipantStatus';
+import JoinTournament from '@/pages/JoinTournament';
+import TournamentDirectory from '@/pages/TournamentDirectory';
+import MyTournaments from '@/pages/MyTournaments';
 import { resolvePortalTarget } from '@/lib/portal';
 import {
   clearOwnedTdtvBroadcasts,
@@ -49,7 +52,8 @@ let appRouter: ReturnType<typeof createBrowserRouter> | null = null;
 
 export function selectsBrowserRouter(portal: ReturnType<typeof resolvePortalTarget>, pathname: string): boolean {
   return pathname === '/participant-status' || portal === 'directors' || portal === 'admin' || portal === 'venue' ||
-    (portal === 'tdtv' && /^\/(?:event|tdtv\/channel|tv-guide\/channel|channel)\//.test(pathname));
+    (portal === 'tdtv' && (/^\/(?:event|tdtv\/channel|tv-guide\/channel|channel|join|venue|director)\//.test(pathname) ||
+      pathname === '/my-tournaments'));
 }
 
 function App() {
@@ -153,7 +157,11 @@ export function AppLayout() {
   const isCameraLink = !isPublicTdtvSite && !isAdminPortal &&
     Boolean(matchPath('/camera-link/:pairCode', location.pathname));
   const isParticipantStatus = location.pathname === '/participant-status';
+  const isParticipation = !isAdminPortal && !isVenuePortal && portalTarget !== 'directors' &&
+    /^\/(?:join|venue|director)\/[^/]+$|^\/my-tournaments$/.test(location.pathname) &&
+    location.pathname !== '/venue/advertising';
   const isViewerOnly = isPublicTdtvSite ||
+    isParticipation ||
     isPlayerPortal ||
     isParticipantStatus ||
     isStandaloneDocument ||
@@ -193,6 +201,10 @@ export function AppLayout() {
               <Routes>
                 <Route path="/viewer-login" element={<ViewerLogin />} />
                 <Route path="/event/:eventId" element={<PublicEventPage />} />
+                <Route path="/join/:code" element={<JoinTournament />} />
+                <Route path="/venue/:slug" element={<TournamentDirectory kind="venue" />} />
+                <Route path="/director/:slug" element={<TournamentDirectory kind="director" />} />
+                <Route path="/my-tournaments" element={<MyTournaments />} />
                 <Route path="/" element={<TdtvViewer />} />
                 <Route path="/channel/:channelId" element={<TdtvViewer />} />
                 <Route path="/tv-guide" element={<TdtvViewer />} />
@@ -273,6 +285,10 @@ export function AppLayout() {
                 <Route path="/login" element={<Login />} />
                 <Route path="/viewer-login" element={<ViewerLogin />} />
                 <Route path="/" element={<Dashboard />} />
+                <Route path="/join/:code" element={<JoinTournament />} />
+                <Route path="/venue/:slug" element={<TournamentDirectory kind="venue" />} />
+                <Route path="/director/:slug" element={<TournamentDirectory kind="director" />} />
+                <Route path="/my-tournaments" element={<MyTournaments />} />
                 <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                 <Route path="/terms-of-service" element={<TermsOfService />} />
                 <Route path="/account" element={<AccountPage />} />

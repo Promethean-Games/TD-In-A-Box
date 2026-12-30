@@ -5,7 +5,7 @@ function client() {
   return supabase;
 }
 
-function publicKey(): ArrayBuffer {
+export function applicationServerKey(): ArrayBuffer {
   const key = import.meta.env.VITE_WEB_PUSH_PUBLIC_KEY;
   if (!key || !/^[A-Za-z0-9_-]{87}$/.test(key)) throw new Error('Tournament notifications are not configured.');
   const decoded = atob(key.replace(/-/g, '+').replace(/_/g, '/') + '=');
@@ -15,13 +15,15 @@ function publicKey(): ArrayBuffer {
   return buffer;
 }
 
-function assertSupported(): void {
-  if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    throw new Error('Background notifications are not supported on this device or browser.');
-  }
+export function pushSupported(): boolean {
+  return Boolean(window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
 }
 
-async function worker(): Promise<ServiceWorkerRegistration> {
+function assertSupported(): void {
+  if (!pushSupported()) throw new Error('Background notifications are not supported on this device or browser.');
+}
+
+export async function pushWorker(): Promise<ServiceWorkerRegistration> {
   const workerPath = import.meta.env.VITE_PORTAL_TARGET === 'directors' ? '/director-service-worker.js' : '/tournament-push-worker.js';
   await navigator.serviceWorker.register(workerPath);
   return navigator.serviceWorker.ready;
@@ -49,19 +51,19 @@ async function credentialHash(credential: string): Promise<string> {
 
 export async function enableTournamentPush(token: string): Promise<void> {
   assertSupported();
-  const applicationServerKey = publicKey();
+  const serverKey = applicationServerKey();
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new Error('Notification permission was not granted.');
-  const registration = await worker();
+  const registration = await pushWorker();
   const existing = await registration.pushManager.getSubscription();
   if (existing?.options.applicationServerKey) {
     const previous = new Uint8Array(existing.options.applicationServerKey);
-    const expected = new Uint8Array(applicationServerKey);
+    const expected = new Uint8Array(serverKey);
     if (previous.length !== expected.length || previous.some((byte, index) => byte !== expected[index])) {
       throw new Error('This browser uses a different notification key. Contact the tournament director.');
     }
   }
-  const subscription = existing ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+  const subscription = existing ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
   const json = subscription.toJSON();
   const { data, error } = await client().rpc('save_tournament_push_subscription', {
     p_credential: token, p_endpoint: json.endpoint, p_p256dh: json.keys?.p256dh, p_auth: json.keys?.auth
