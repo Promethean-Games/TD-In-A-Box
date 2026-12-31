@@ -459,3 +459,21 @@ function simulateDoubleElimination(
     expect(tournament.players.find((player) => player.id === championId)?.losses).toBe(0);
   }
 }
+
+it('calls players with byes before repeat-only matches when both are available', () => {
+  let event = TournamentEngine.startTournament(TournamentEngine.generateBracket(
+    createTournamentFixture({
+      id: 'de-debut-priority', format: 'DOUBLE_ELIMINATION',
+      players: makePlayers(12), tableCount: 1
+    })
+  ));
+  while (event.status === 'ACTIVE') {
+    const queue = getTournamentMatchQueue(event.matches);
+    const next = queue.find(match => match.state === 'READY')!;
+    const played = new Set(event.matches.filter(m => m.state === 'COMPLETE').flatMap(m => m.entrants));
+    if (queue.some(m => m.entrants.some(id => !played.has(id)))) {
+      expect(next.entrants.some(id => !played.has(id))).toBe(true);
+    }
+    event = TournamentEngine.completeMatch(event, next.id, next.entrants[0]);
+  }
+});
