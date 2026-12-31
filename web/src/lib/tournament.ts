@@ -56,6 +56,7 @@ export interface Match {
   resolvedDependencies?: string[];
   /** Pinned when race settings change after this match started; otherwise derived from the tournament. */
   raceTo?: number;
+  completedAtMs?: number;
 }
 
 export function getTournamentMatchQueue(matches: Match[]): Match[] {
@@ -1287,6 +1288,7 @@ export class TournamentEngine {
     }
 
     const completedMatch: Match = {
+      completedAtMs: Date.now(),
       ...match,
       state: 'COMPLETE',
       winnerId,
@@ -1556,9 +1558,34 @@ export class TournamentEngine {
     const tableLimit = Math.max(1, Math.floor(tableCount));
     const openSlots = Math.max(0, tableLimit - matches.filter((match) => match.state === 'IN_PROGRESS').length);
     const assigned = new Set(Object.values(assignments));
-    const candidates = matches.filter((match) => match.state !== 'COMPLETE' && match.state !== 'BYE' &&
-      match.state !== 'IN_PROGRESS' && match.entrants.length === 2)
-      .sort((a, b) => a.round - b.round || a.slot - b.slot);
+    // Count actual games only. A bye leaves a player waiting for their debut.
+    const played = new Map<string, number>();
+    const lastFinish = new Map<string, number>();
+    for (const match of matches) {
+      if (match.state !== 'COMPLETE' || match.entrants.length !== 2) continue;
+      for (const id of match.entrants) {
+        played.set(id, (played.get(id) ?? 0) + 1);
+        lastFinish.set(id, Math.max(lastFinish.get(id) ?? 0, match.completedAtMs ?? 0));
+      }
+    }
+    // The queue supplies dependency checks and stable round/slot tie breaks.
+    const candidates = getTournamentMatchQueue(matches)
+      .filter(match => match.state !== 'IN_PROGRESS')
+      .map(match => {
+        const counts = match.entrants.map(id => played.get(id) ?? 0);
+        const finishes = match.entrants.map(id => lastFinish.get(id) ?? 0);
+        return {
+          match,
+          debuts: counts.filter(count => count === 0).length,
+          least: Math.min(...counts),
+          most: Math.max(...counts),
+          recent: Math.max(...finishes),
+          oldest: Math.min(...finishes)
+        };
+      })
+      .sort((a, b) => b.debuts - a.debuts || a.least - b.least || a.most - b.most ||
+        a.recent - b.recent || a.oldest - b.oldest)
+      .map(entry => entry.match);
     const ready = new Set([
       ...candidates.filter((match) => assigned.has(match.id)),
       ...candidates.filter((match) => !assigned.has(match.id))
